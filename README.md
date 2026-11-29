@@ -25,8 +25,6 @@ The app runs on your computer. Your bots can talk to each other, and there's no 
 
 Chat one-to-one or in a group. Run routines. Bring your own model providers and MCP connectors. Chats, bots and settings are stored on your computer.
 
-<p align="center"><img alt="faibots group chat with three bots: the user asks Researcher to get Editor to tighten three notes, Researcher asks Editor, Editor confirms the line, and Reviewer says the line covers all three notes. Replies come from a stand-in test model." src="docs/media/faibots-group-chat.png" width="100%"></p>
-
 <p align="center"><img src="docs/media/faibots-demo.gif" width="960" alt="faibots demo: create and name a bot, chat with it one-to-one, put three bots in one group chat, then see what they said to each other. Bot replies in this demo come from a test model."></p>
 
 ## Quick start
