@@ -57,49 +57,36 @@ function sameRequest(call: ToolCallInfo, approval: NonNullable<Entry['approval']
   return !approvalCommand
 }
 
-export interface ApprovalGate {
-  id: string
-  /** The tool calls that belong to this one question, then the approval. */
-  entries: Entry[]
-  approval: Entry
+/** A running call and the one pending approval it is waiting on. */
+export interface RunningApprovalPair {
+  callId: string
+  approvalId: string
 }
 
 /**
- * One pending approval is one gate. A running call is attached to the one
- * approval that names the same command. An approval with no command is not
- * pulled onto a call that has one, and two approvals are not one row.
+ * Each running call pairs with at most one pending approval of the same tool
+ * and the same command. An approval with no command does not pair with a call
+ * that has one. A second approval for that same command stays unpaired.
  */
-export function approvalGates(entries: Entry[]): ApprovalGate[] {
+export function runningApprovalPairs(entries: Entry[]): RunningApprovalPair[] {
   const pending = entries.filter((entry) => entry.approval?.status === 'pending' && entry.approval)
-  if (pending.length === 0) return []
   const used = new Set<string>()
-  const callByApproval = new Map<string, Entry>()
+  const pairs: RunningApprovalPair[] = []
   for (const entry of entries) {
     const call = entry.toolCall
     if (!call || call.status !== 'running' || call.toolName === 'pass_turn') continue
     const match = pending.find((item) => item.approval && !used.has(item.approval.approvalId) && sameRequest(call, item.approval))
     if (!match?.approval) continue
     used.add(match.approval.approvalId)
-    callByApproval.set(match.approval.approvalId, entry)
+    pairs.push({ callId: call.callId || entry.id, approvalId: match.approval.approvalId })
   }
-  const doneTools = pending.length === 1
-    ? entries.filter((entry) => entry.toolCall && entry.toolCall.toolName !== 'pass_turn' && entry.toolCall.status !== 'running')
-    : []
-  return pending.map((approval) => {
-    const call = callByApproval.get(approval.approval!.approvalId)
-    const trail = [...doneTools, ...(call ? [call] : []), approval]
-    const seen = new Set<string>()
-    return {
-      id: approval.approval!.approvalId,
-      entries: trail.filter((entry) => (seen.has(entry.id) ? false : (seen.add(entry.id), true))),
-      approval
-    }
-  })
+  return pairs
 }
 
 /**
- * Steps for one gate. Each tool call is one row, titled with its own plain
- * name. At most one pending approval becomes that row's gate.
+ * Steps for one turn. Each tool call is one row. A running call that paired
+ * with an approval is the waiting row. A pending approval with no running call
+ * is a question under the trail, not a second "Running a command" row.
  */
 export function trailSteps(entries: Entry[], botName: string, activity?: string): TrailStep[] {
   const pending = entries.filter((entry) => entry.approval?.status === 'pending' && entry.approval)
@@ -129,7 +116,7 @@ export function trailSteps(entries: Entry[], botName: string, activity?: string)
 
   for (const entry of entries) {
     const approval = entry.approval
-    if (!approval || used.has(approval.approvalId)) continue
+    if (!approval || approval.status === 'pending' || used.has(approval.approvalId)) continue
     const state = approvalState(approval)
     steps.push({
       id: approval.approvalId,

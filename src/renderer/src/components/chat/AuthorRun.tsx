@@ -9,7 +9,7 @@ import { formatTime } from '../../lib/format'
 import { BotAvatar } from '../avatar/BotAvatar'
 import { ApprovalCard } from './ApprovalCard'
 import { BotHoverCard } from './BotHoverCard'
-import { approvalGates, ChatTrail, showAsTrail } from './ChatTrail'
+import { ChatTrail, showAsTrail } from './ChatTrail'
 import { MessageBubble } from './MessageBubble'
 import { ToolCallRow } from './ToolCallRow'
 
@@ -44,8 +44,15 @@ export function AuthorRun({ author, entries, conv, prompt }: { author: Author; e
   }
 
   const name = bot?.name ?? 'Deleted bot'
-  const gates = bot ? approvalGates(entries) : []
-  const covered = new Set(gates.flatMap((gate) => gate.entries.map((entry) => entry.id)))
+  const pending = entries.filter((entry) => entry.approval?.status === 'pending')
+  const asTrail = !!bot && (pending.length > 0 || showAsTrail(entries))
+  const covered = new Set(
+    asTrail
+      ? entries.flatMap((entry) =>
+          (entry.approval?.status === 'pending' || (entry.kind === 'tool-call' && entry.toolCall?.toolName !== 'pass_turn')) ? [entry.id] : []
+        )
+      : []
+  )
   return (
     <div className={clsx('flex gap-2.5 py-1.5 pr-10', bot && `bot-${bot.avatar.color}`)} aria-label={`${name} message`}>
       <div className="flex w-8 shrink-0 flex-col justify-end pb-0.5">
@@ -73,26 +80,18 @@ export function AuthorRun({ author, entries, conv, prompt }: { author: Author; e
           {bot?.label && conv.kind !== 'dm' && <span className="truncate text-[12px] text-fg-3">{bot.label}</span>}
           <span className="text-2xs text-fg-4">{formatTime(firstAt)}</span>
         </div>
-        {bot && gates.length > 0 && (
-          <div className="flex w-full flex-col gap-3">
-            {gates.map((gate) => (
-              <div key={gate.id} className="trail-unit" data-trail-unit="" data-approval={gate.id}>
-                <ChatTrail bot={bot} entries={gate.entries} title={prompt} activity={live?.activity} />
-                <div className="trail-unit__approval" data-trail-approval="">
-                  <ApprovalCard entry={gate.approval} conversationBotIds={conv.botIds} />
-                </div>
+        {bot && asTrail && (
+          <div className="trail-unit" data-trail-unit="">
+            <ChatTrail bot={bot} entries={entries} title={prompt} activity={live?.activity} />
+            {pending.map((entry) => (
+              <div key={entry.id} className="trail-unit__approval" data-trail-approval="" data-approval={entry.approval?.approvalId}>
+                <ApprovalCard entry={entry} conversationBotIds={conv.botIds} />
               </div>
             ))}
           </div>
         )}
-        {bot && gates.length === 0 && showAsTrail(entries) && (
-          <div className="trail-unit" data-trail-unit="">
-            <ChatTrail bot={bot} entries={entries} title={prompt} activity={live?.activity} />
-          </div>
-        )}
         {entries.map((e, i) => {
           if (covered.has(e.id)) return null
-          if (bot && gates.length === 0 && showAsTrail(entries) && e.kind === 'tool-call' && e.toolCall?.toolName !== 'pass_turn') return null
           return (
             <div key={e.id} className="w-full">
               <EntryView entry={e} conv={conv} first={i === 0} />

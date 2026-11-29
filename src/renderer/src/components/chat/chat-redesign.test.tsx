@@ -13,7 +13,7 @@ import { TOOLS_TAB_STANDING_LINE, ToolsTab } from '../details/ToolsTab'
 import { useData } from '../../store/data'
 import { AuthorRun } from './AuthorRun'
 import { dmHeaderRole } from './ChatView'
-import { approvalGates, ChatTrail, trailSteps } from './ChatTrail'
+import { ChatTrail, runningApprovalPairs, trailSteps } from './ChatTrail'
 import { eventLineText, EventLine } from './EventLine'
 import { RelayRow } from './ExchangeActivity'
 import { installTestDom } from './test-dom'
@@ -352,35 +352,42 @@ describe('trail and approval are one unit', () => {
     }
   }
 
-  it('gives each pending shell approval its own gate and question', async () => {
-    const empty = pendingApproval('ap-empty', 'Run the test suite before we ship.', {})
-    const running = toolEntry('call-shell', 'Running a command', 'shell', 'running', { command: 'npm test', cwd: 'C:\\work' }, 3_000)
-    const command = pendingApproval('ap-real', 'Run `npm test` in `C:\\work`', { command: 'npm test', cwd: 'C:\\work' }, 4_000)
-    const gates = approvalGates([empty, running, command])
-    expect(gates.map((gate) => gate.id)).toEqual(['ap-empty', 'ap-real'])
-    expect(trailSteps(gates[0]!.entries, 'fai').filter((step) => step.state === 'waiting')).toHaveLength(1)
-    expect(trailSteps(gates[1]!.entries, 'fai').filter((step) => step.state === 'waiting')).toHaveLength(1)
-    const view = await mountTurn([empty, running, command], 'Great. Run the test suite before we ship.')
+  it('keeps two pending approvals under one trail', async () => {
+    const prompt = 'Great. Run the test suite before we ship.'
+    const saved = toolEntry('mem', 'Saved to memory', 'update_memory', 'done', { content: 'Thursday' }, 1_000)
+    const messaged = toolEntry('iris', 'Messaged Iris', 'send_to_agent', 'done', { to: '@iris' }, 2_000)
+    const empty = pendingApproval('ap-empty', 'Run the test suite before we ship.', {}, 3_000)
+    const running = toolEntry('call-shell', 'Running a command', 'shell', 'running', { command: 'npm test', cwd: 'C:\\work' }, 4_000)
+    const command = pendingApproval('ap-real', 'Run `npm test` in `C:\\work`', { command: 'npm test', cwd: 'C:\\work' }, 5_000)
+    const steps = trailSteps([saved, messaged, empty, running, command], 'fai', 'Needs your input')
+    expect(steps.map((step) => step.title)).toEqual(['Saved to memory', 'Messaged Iris', 'Running a command'])
+    expect(steps.filter((step) => step.state === 'waiting')).toHaveLength(1)
+    expect(steps.filter((step) => step.state === 'done').map((step) => step.title)).toEqual(['Saved to memory', 'Messaged Iris'])
+    const view = await mountTurn([saved, messaged, empty, running, command], prompt)
     const units = [...view.host.querySelectorAll('[data-trail-unit]')]
-    expect(units).toHaveLength(2)
-    const emptyUnit = units.find((unit) => unit.textContent?.includes('This request has no command.'))
-    const commandUnit = units.find((unit) => unit.textContent?.includes('npm test'))
-    expect(emptyUnit).toBeTruthy()
-    expect(commandUnit).toBeTruthy()
-    expect(emptyUnit).not.toBe(commandUnit)
-    expect(emptyUnit?.textContent).not.toContain('npm test')
-    expect(emptyUnit?.querySelectorAll('[data-trail-approval]')).toHaveLength(1)
-    expect(emptyUnit?.querySelectorAll('.ui-atrc__title')).toHaveLength(1)
-    expect(emptyUnit?.textContent).toContain('0/1')
-    expect(commandUnit?.textContent).toContain('Run npm test in C:\\work')
-    expect(commandUnit?.textContent).not.toContain('This request has no command.')
-    expect(commandUnit?.textContent).not.toContain('`')
-    expect(commandUnit?.querySelectorAll('[data-trail-approval]')).toHaveLength(1)
-    expect(commandUnit?.querySelectorAll('.ui-atrc__title')).toHaveLength(1)
-    expect(commandUnit?.textContent).toContain('0/1')
-    expect(commandUnit?.textContent).toContain('Needs you')
-    expect(commandUnit?.textContent).not.toContain('Needs your input')
+    expect(units).toHaveLength(1)
+    const unit = units[0]
+    const titles = [...(unit?.querySelectorAll('.ui-atrc__task') ?? [])].map((node) => node.textContent)
+    expect(titles).toEqual([prompt])
+    expect([...(unit?.querySelectorAll('.ui-atrc__title') ?? [])].map((node) => node.textContent)).toEqual([
+      'Saved to memory',
+      'Messaged Iris',
+      'Running a command'
+    ])
+    const waiting = [...(unit?.querySelectorAll('.ui-atrc__badge') ?? [])].filter((node) => node.textContent?.includes('Needs you'))
+    expect(waiting).toHaveLength(1)
+    const questions = [...(unit?.querySelectorAll('[data-trail-approval]') ?? [])]
+    expect(questions).toHaveLength(2)
+    expect(questions[0]?.getAttribute('data-approval')).toBe('ap-empty')
+    expect(questions[0]?.textContent).toContain('This request has no command.')
+    expect(questions[0]?.textContent).not.toContain('npm test')
+    expect(questions[1]?.getAttribute('data-approval')).toBe('ap-real')
+    expect(questions[1]?.textContent).toContain('npm test')
+    expect(questions[1]?.textContent).toContain('Run npm test in C:\\work')
+    expect(questions[1]?.textContent).not.toContain('`')
+    expect(questions[1]?.textContent).not.toContain('This request has no command.')
     expect(view.host.querySelector('.ui-tclc')).toBeNull()
+    expect(unit?.textContent).not.toContain('Needs your input')
     const css = readFileSync(resolve(root, 'src/renderer/src/index.css'), 'utf8')
     expect(css).toMatch(/\.trail-unit\s*\{[^}]*box-shadow/)
     expect(css).toMatch(/\.trail-unit \.ui-atrc\s*\{[^}]*box-shadow:\s*none/)
@@ -388,6 +395,33 @@ describe('trail and approval are one unit', () => {
     expect(css).toMatch(/\.trail-unit \.ui-apc\[data-actions="card"\] \.ui-apc__card\s*\{[^}]*box-shadow:\s*none/)
     expect(css).toMatch(/\.trail-unit \.ui-apc\[data-actions="card"\] \.ui-apc__label\s*\{[^}]*padding-left:\s*60px/)
     await view.close()
+  })
+
+  it('does not invent a waiting row for an unpaired approval', async () => {
+    const empty = pendingApproval('ap-empty', 'Run the test suite before we ship.', {})
+    expect(trailSteps([empty], 'fai').filter((step) => step.state === 'waiting')).toHaveLength(0)
+    expect(runningApprovalPairs([empty])).toEqual([])
+    const view = await mountTurn([empty], 'Great. Run the test suite before we ship.')
+    expect(view.host.querySelectorAll('[data-trail-unit]')).toHaveLength(1)
+    expect(view.host.querySelectorAll('.ui-atrc__title')).toHaveLength(0)
+    expect(view.host.textContent).not.toContain('Needs you')
+    expect(view.host.textContent).toContain('This request has no command.')
+    expect(view.host.querySelectorAll('[data-trail-approval]')).toHaveLength(1)
+    await view.close()
+  })
+
+  it('pairs one running call with at most one same-command approval', () => {
+    const empty = pendingApproval('ap-empty', 'Run the test suite before we ship.', {}, 1_000)
+    const running = toolEntry('call-shell', 'Running a command', 'shell', 'running', { command: 'npm test', cwd: 'C:\\work' }, 2_000)
+    const command = pendingApproval('ap-real', 'Run `npm test` in `C:\\work`', { command: 'npm test', cwd: 'C:\\work' }, 3_000)
+    const again = pendingApproval('ap-again', 'Run `npm test` again', { command: 'npm test' }, 4_000)
+    const other = pendingApproval('ap-ls', 'List the folder', { command: 'ls' }, 5_000)
+    const listed = toolEntry('call-ls', 'Running a command', 'shell', 'running', { command: 'ls' }, 6_000)
+    expect(runningApprovalPairs([empty, running, command, again, other, listed])).toEqual([
+      { callId: 'call-shell', approvalId: 'ap-real' },
+      { callId: 'call-ls', approvalId: 'ap-ls' }
+    ])
+    expect(runningApprovalPairs([running, command, again]).map((pair) => pair.approvalId)).toEqual(['ap-real'])
   })
 
   it('uses the real step titles once, and one needs-you wording', () => {
