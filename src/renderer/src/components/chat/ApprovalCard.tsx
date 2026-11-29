@@ -6,7 +6,7 @@ import { useState } from 'react'
 import type { ApprovalDecision, Entry } from '@shared/domain'
 import { useData } from '../../store/data'
 import { resolveApproval } from '../../store/actions'
-import { approvalOutcome, approvalQuestion, commandOf, prettyJson, visibleToolLabel } from '../../lib/tools'
+import { approvalOutcome, approvalQuestion, commandOf, plainApprovalSummary, prettyJson, visibleToolLabel } from '../../lib/tools'
 import { plainPreview } from '../../lib/format'
 import { ApprovalCard as UiApprovalCard } from '../ui/approval-card-clean'
 
@@ -45,7 +45,7 @@ export function ApprovalCard({ entry, conversationBotIds }: { entry: Entry; conv
     <div role="group" aria-label="Review an action" className="w-full max-w-[min(100%,620px)]">
       <UiApprovalCard
         title={approvalQuestion(name, approval.toolName)}
-        description={approval.summary}
+        description={plainApprovalSummary(approval.summary)}
         label={visibleToolLabel(approval.toolName)}
         approveLabel="Allow once"
         denyLabel="Deny"

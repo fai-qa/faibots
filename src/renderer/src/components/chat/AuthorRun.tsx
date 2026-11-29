@@ -9,7 +9,7 @@ import { formatTime } from '../../lib/format'
 import { BotAvatar } from '../avatar/BotAvatar'
 import { ApprovalCard } from './ApprovalCard'
 import { BotHoverCard } from './BotHoverCard'
-import { ChatTrail } from './ChatTrail'
+import { ChatTrail, showAsTrail } from './ChatTrail'
 import { MessageBubble } from './MessageBubble'
 import { ToolCallRow } from './ToolCallRow'
 
@@ -71,12 +71,28 @@ export function AuthorRun({ author, entries, conv, prompt }: { author: Author; e
           {bot?.label && conv.kind !== 'dm' && <span className="truncate text-[12px] text-fg-3">{bot.label}</span>}
           <span className="text-2xs text-fg-4">{formatTime(firstAt)}</span>
         </div>
-        {bot && <ChatTrail bot={bot} entries={entries} title={prompt} activity={live?.activity} />}
-        {entries.map((e, i) => (
-          <div key={e.id} className="w-full">
-            <EntryView entry={e} conv={conv} first={i === 0} />
+        {bot && showAsTrail(entries) && (
+          <div className="trail-unit" data-trail-unit="">
+            <ChatTrail bot={bot} entries={entries} title={prompt} activity={live?.activity} />
+            {entries
+              .filter((entry) => entry.approval?.status === 'pending')
+              .map((entry) => (
+                <div key={entry.id} className="trail-unit__approval" data-trail-approval="">
+                  <ApprovalCard entry={entry} conversationBotIds={conv.botIds} />
+                </div>
+              ))}
+            <span data-trail-end="" hidden />
           </div>
-        ))}
+        )}
+        {entries.map((e, i) => {
+          if (bot && showAsTrail(entries) && e.kind === 'tool-call' && e.toolCall?.toolName !== 'pass_turn') return null
+          if (bot && showAsTrail(entries) && e.approval?.status === 'pending') return null
+          return (
+            <div key={e.id} className="w-full">
+              <EntryView entry={e} conv={conv} first={i === 0} />
+            </div>
+          )
+        })}
       </div>
     </div>
   )

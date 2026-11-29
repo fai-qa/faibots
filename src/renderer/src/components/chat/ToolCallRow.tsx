@@ -42,7 +42,7 @@ export function ToolCallRow({ entry }: { entry: Entry }) {
         result={call.resultText}
         error={error}
         startedAt={call.status === 'running' ? entry.createdAt : undefined}
-        duration={call.status === 'running' || !Number.isFinite(elapsed) || elapsed < 0 ? undefined : elapsed}
+        duration={call.status === 'running' || !Number.isFinite(elapsed) || elapsed <= 0 ? undefined : elapsed}
       />
     </div>
   )

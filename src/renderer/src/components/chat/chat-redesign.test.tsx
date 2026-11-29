@@ -6,13 +6,14 @@ import { fileURLToPath } from 'node:url'
 import { act } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import type { Bot, Entry, ToolCallInfo } from '@shared/domain'
+import type { Bot, Conversation, Entry, ToolCallInfo } from '@shared/domain'
 import type { ExchangeMessage, ExchangeSummary } from '@shared/exchange-activity'
 import { Composer } from '../composer/Composer'
 import { TOOLS_TAB_STANDING_LINE, ToolsTab } from '../details/ToolsTab'
 import { useData } from '../../store/data'
+import { AuthorRun } from './AuthorRun'
 import { dmHeaderRole } from './ChatView'
-import { ChatTrail } from './ChatTrail'
+import { ChatTrail, trailSteps } from './ChatTrail'
 import { eventLineText, EventLine } from './EventLine'
 import { RelayRow } from './ExchangeActivity'
 import { installTestDom } from './test-dom'
@@ -87,7 +88,16 @@ const summary: ExchangeSummary = {
 }
 
 const messages: ExchangeMessage[] = [
-  { id: 'm1', conversationId: 'x1', authorId: fai.id, recipientId: iris.id, text: question, createdAt: 1, isStreaming: false },
+  {
+    id: 'm1',
+    conversationId: 'x1',
+    authorId: fai.id,
+    recipientId: iris.id,
+    text: question,
+    createdAt: 1,
+    isStreaming: false,
+    selectionReason: 'Iris researched competitor pricing for this launch.'
+  },
   { id: 'm2', conversationId: 'x1', authorId: iris.id, recipientId: fai.id, text: answer, createdAt: 2, isStreaming: false }
 ]
 
@@ -131,6 +141,10 @@ describe('exchange relay', () => {
     expect(items).toHaveLength(2)
     expect(html).not.toContain('Idle')
     expect(html).not.toContain('Ready for a task')
+    expect(html).not.toContain('Why Iris was chosen')
+    expect(html).not.toContain('Why ')
+    expect(html).not.toContain('Iris researched competitor pricing for this launch.')
+    expect(html).not.toContain('lost')
     expect(html).not.toMatch(RAW_TOOL)
   })
 
@@ -274,6 +288,138 @@ describe('dark affectUI theme', () => {
     expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\)[\s\S]*\.handoff-relay\s*\{\s*animation:\s*none/)
     expect(card).toContain('@media (prefers-reduced-motion: reduce)')
     expect(trail).toContain('@media (prefers-reduced-motion: reduce)')
+  })
+})
+
+const dm: Conversation = {
+  id: 'c1',
+  kind: 'dm',
+  botIds: [fai.id],
+  title: '',
+  notes: '',
+  lastEntryAt: 0,
+  unreadCount: 0,
+  createdAt: 0,
+  updatedAt: 0
+}
+
+function toolEntry(id: string, title: string, toolName: string, status: ToolCallInfo['status'], input: unknown = {}, at = 1_000): Entry {
+  return entry({
+    id,
+    kind: 'tool-call',
+    author: { kind: 'bot', botId: fai.id },
+    createdAt: at,
+    updatedAt: at,
+    toolCall: { callId: id, toolName, title, input, status }
+  })
+}
+
+function pendingApproval(id: string, summary: string, input: unknown, at = 2_000): Entry {
+  return entry({
+    id,
+    kind: 'approval',
+    author: { kind: 'bot', botId: fai.id },
+    text: summary,
+    createdAt: at,
+    updatedAt: at,
+    approval: { approvalId: id, toolName: 'shell', summary, input, status: 'pending' }
+  })
+}
+
+describe('trail and approval are one unit', () => {
+  async function mountTurn(entries: Entry[], prompt: string) {
+    installTestDom()
+    useData.setState({
+      bots: [fai],
+      botMap: new Map([[fai.id, fai]]),
+      live: {},
+      settings: { botColorInChat: false } as never
+    })
+    const { createRoot } = await import('react-dom/client')
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const view = createRoot(host)
+    await act(async () => {
+      view.render(<AuthorRun author={{ kind: 'bot', botId: fai.id }} entries={entries} conv={dm} prompt={prompt} />)
+    })
+    return {
+      host,
+      async close() {
+        await act(async () => view.unmount())
+      }
+    }
+  }
+
+  it('renders the pending approval inside the trail, including the real command', async () => {
+    const empty = pendingApproval('ap-empty', 'Run the test suite before we ship.', {})
+    const running = toolEntry('call-shell', 'Running a command', 'shell', 'running', { command: 'npm test', cwd: 'C:\\work' }, 3_000)
+    const command = pendingApproval('ap-real', 'Run `npm test` in `C:\\work`', { command: 'npm test', cwd: 'C:\\work' }, 4_000)
+    const view = await mountTurn([empty, running, command], 'Great. Run the test suite before we ship.')
+    const unit = view.host.querySelector('[data-trail-unit]')
+    expect(unit).toBeTruthy()
+    expect(unit?.querySelectorAll('[data-trail-approval]')).toHaveLength(2)
+    expect(unit?.textContent).toContain('Allow once')
+    expect(unit?.textContent).toContain('Deny')
+    expect(unit?.textContent).toContain('This request has no command.')
+    expect(unit?.textContent).toContain('npm test')
+    expect(unit?.textContent).toContain('Run npm test in C:\\work')
+    expect(unit?.textContent).not.toContain('`')
+    expect(view.host.querySelector('.ui-tclc')).toBeNull()
+    expect(unit?.textContent).toContain('Needs you')
+    expect(unit?.textContent).not.toContain('Needs your input')
+    const css = readFileSync(resolve(root, 'src/renderer/src/index.css'), 'utf8')
+    expect(css).toMatch(/\.trail-unit\s*\{[^}]*box-shadow/)
+    expect(css).toMatch(/\.trail-unit \.ui-atrc\s*\{[^}]*box-shadow:\s*none/)
+    expect(css).toMatch(/\.trail-unit \.ui-apc__card\s*\{[^}]*box-shadow:\s*none/)
+    expect(css).toMatch(/\.trail-unit \.ui-apc\[data-actions="card"\] \.ui-apc__card\s*\{[^}]*box-shadow:\s*none/)
+    expect(trailSteps([empty, running, command], 'fai', 'Needs your input').map((step) => step.title)).toEqual(['Running a command'])
+    await view.close()
+  })
+
+  it('uses the real step titles once, and one needs-you wording', () => {
+    const saved = toolEntry('mem', 'Saved to memory', 'update_memory', 'done', { content: 'Thursday' }, 1_000)
+    const messaged = toolEntry('iris', 'Messaged Iris', 'send_to_agent', 'done', { to: '@iris' }, 2_000)
+    const running = toolEntry('shell', 'Running a command', 'shell', 'running', { command: 'npm test' }, 3_000)
+    const approval = pendingApproval('ap', 'Run the test suite before we ship.', { command: 'npm test' }, 4_000)
+    const steps = trailSteps([saved, messaged, running, approval], 'fai', 'Needs your input')
+    expect(steps.map((step) => step.title)).toEqual(['Saved to memory', 'Messaged Iris', 'Running a command'])
+    expect(steps.filter((step) => step.state === 'waiting')).toHaveLength(1)
+    const html = renderToStaticMarkup(<ChatTrail bot={fai} entries={[saved, messaged, running, approval]} title="Great. Run the test suite before we ship." activity="Needs your input" />)
+    expect(html).toContain('Saved to memory')
+    expect(html).toContain('Messaged Iris')
+    expect(html).toContain('Running a command')
+    expect(html).toContain('Needs you')
+    expect(html).not.toContain('Needs your input')
+  })
+
+  it('does not cut a trail title in the middle of a word', () => {
+    const css = readFileSync(resolve(root, 'src/renderer/src/index.css'), 'utf8')
+    expect(css).toMatch(/\.ui-atrc__task\s*\{[^}]*white-space:\s*normal/)
+    const title = 'Can you keep an eye on the launch checklist this week? Thursday is the date.'
+    const html = renderToStaticMarkup(
+      <ChatTrail bot={fai} entries={[toolEntry('mem', 'Saved to memory', 'update_memory', 'done'), toolEntry('iris', 'Messaged Iris', 'send_to_agent', 'done')]} title={title} />
+    )
+    expect(html).toContain(title)
+    expect(html).not.toContain('launch ch…')
+  })
+
+  it('shows a one-step turn once, as the tool card', async () => {
+    const saved = toolEntry('mem', 'Saved to memory', 'update_memory', 'done', { content: 'Thursday' })
+    const reply = entry({
+      id: 'reply',
+      kind: 'message',
+      author: { kind: 'bot', botId: fai.id },
+      text: 'Will do. I saved Thursday as the launch date.',
+      createdAt: 2_000,
+      updatedAt: 2_000
+    })
+    const view = await mountTurn([saved, reply], 'Can you keep an eye on the launch checklist this week? Thursday is the date.')
+    expect(view.host.querySelector('.ui-atrc')).toBeNull()
+    expect(view.host.textContent).toContain('Saved to memory')
+    expect(view.host.textContent).toContain('Will do. I saved Thursday as the launch date.')
+    expect(view.host.querySelectorAll('.ui-tclc')).toHaveLength(1)
+    expect(view.host.querySelector('.ui-tclc__time')?.textContent ?? '').toBe('')
+    await view.close()
   })
 })
 

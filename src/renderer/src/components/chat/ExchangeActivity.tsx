@@ -6,7 +6,6 @@ import { ChevronDown, ChevronRight } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
 import type { Bot, ToolCallInfo } from '@shared/domain'
 import type { ExchangeMessage, ExchangeSummary } from '@shared/exchange-activity'
-import type { SelectionComparison } from '@shared/specialist-work'
 import { invoke } from '../../lib/bridge'
 import { findBotByRef } from '../../lib/bots'
 import { useData } from '../../store/data'
@@ -43,8 +42,6 @@ export function peerLabelOf(peers: Bot[]): string {
 export interface RelayLineCopy {
   authorId: string
   text: string
-  selectionReason?: string
-  selectionComparison?: SelectionComparison
 }
 
 export interface RelayCopy {
@@ -59,12 +56,12 @@ export function relayCopy(messages: ExchangeMessage[], callerId: string, peerIds
   const input = call?.input as { message?: unknown } | undefined
   const asked = typeof input?.message === 'string' ? input.message.trim() : ''
   const question: RelayLineCopy | undefined = questionMsg
-    ? { authorId: questionMsg.authorId, text: questionMsg.text, selectionReason: questionMsg.selectionReason, selectionComparison: questionMsg.selectionComparison }
+    ? { authorId: questionMsg.authorId, text: questionMsg.text }
     : asked
       ? { authorId: callerId, text: asked }
       : undefined
   const answer: RelayLineCopy | undefined = answerMsg
-    ? { authorId: answerMsg.authorId, text: answerMsg.text, selectionReason: answerMsg.selectionReason, selectionComparison: answerMsg.selectionComparison }
+    ? { authorId: answerMsg.authorId, text: answerMsg.text }
     : call?.resultText?.trim()
       ? { authorId: peerIds[0] ?? callerId, text: call.resultText }
       : undefined
@@ -77,17 +74,6 @@ export function relayEscape(event: { key: string; preventDefault(): void; stopPr
   event.preventDefault()
   event.stopPropagation()
   return true
-}
-
-function selectionHistory(sample: SelectionComparison): string {
-  const scope = 'in this chat on the same model and provider'
-  if (!sample.count || sample.medianMs === null) return `At selection, there were no earlier matching ${sample.kind} jobs ${scope}.`
-  const duration = sample.medianMs < 1000 ? `${sample.medianMs} ms` : `${(sample.medianMs / 1000).toLocaleString(undefined, { maximumFractionDigits: 1 })} s`
-  const usage = sample.medianTokens === null ? 'Token use unknown.' : `Median ${sample.medianTokens.toLocaleString()} tokens (${sample.metered} of ${sample.count} measured).`
-  const history = sample.count === 20
-    ? `the sample covered the 20 most recent ${sample.kind} jobs ${scope}.`
-    : `${sample.count} earlier ${sample.kind} ${sample.count === 1 ? 'job' : 'jobs'} in this chat used the same model and provider.`
-  return `At selection, ${history} Median turnaround ${duration}. ${usage}`
 }
 
 async function readExchange(conversationId: string, row: ExchangeSummary): Promise<ExchangeMessage[]> {
@@ -249,13 +235,6 @@ function RelayLine({ from, fromName, toName, line }: { from?: Bot; fromName: str
         <div className="mt-1 text-[13px] leading-5 text-fg">
           <Markdown text={line.text} className="!text-[13px] !leading-5" />
         </div>
-        {(line.selectionReason || line.selectionComparison) && (
-          <div className="selectable mt-1.5 max-w-prose break-words text-[12px] text-fg-3">
-            <span className="font-semibold">Why {toName} was chosen</span>
-            {line.selectionReason && <p className="whitespace-pre-wrap">{line.selectionReason}</p>}
-            {line.selectionComparison && <p>{selectionHistory(line.selectionComparison)}</p>}
-          </div>
-        )}
       </div>
     </li>
   )

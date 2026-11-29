@@ -39,14 +39,14 @@ function bot(partial: Partial<Bot> & Pick<Bot, 'id' | 'name'>): Bot {
   }
 }
 
-function approvalEntry(input: unknown): Entry {
+function approvalEntry(input: unknown, summary = 'Run the test suite before we ship.'): Entry {
   return {
     id: 'e-ap',
     conversationId: 'c1',
     seq: 1,
     kind: 'approval',
     author: { kind: 'bot', botId: 'b-fai' },
-    text: 'Run the test suite before we ship.',
+    text: summary,
     mentions: [],
     mentionsEveryone: false,
     attachments: [],
@@ -56,7 +56,7 @@ function approvalEntry(input: unknown): Entry {
     approval: {
       approvalId: 'ap-1',
       toolName: 'shell',
-      summary: 'Run the test suite before we ship.',
+      summary,
       input,
       status: 'pending'
     }
@@ -127,6 +127,15 @@ describe('approval card', () => {
     expect(html).not.toContain('exact command shown here')
   })
 
+  it('shows the approval description as words, without markdown backticks', () => {
+    const html = renderToStaticMarkup(
+      <ApprovalCard entry={approvalEntry({ command: 'npm test', cwd: 'C:\\work' }, 'Run `npm test` in `C:\\work`')} conversationBotIds={['b-fai']} />
+    )
+    expect(html).toContain('Run npm test in C:\\work')
+    expect(html).toContain('npm test')
+    expect(html).not.toContain('`')
+  })
+
   it('calls the existing allow and deny handlers', async () => {
     const { installTestDom } = await import('./test-dom')
     installTestDom()
@@ -161,12 +170,16 @@ describe('approval card', () => {
 })
 
 describe('who said what', () => {
-  const lines = overviewLines(entries, bots)
+  const added = {
+    ...message('m-added', { kind: 'system' }, 'Juno was added to the chat'),
+    kind: 'event' as const
+  }
+  const lines = overviewLines([added, ...entries], bots, 'Launch crew')
   const graph = overviewGraph(conv, bots, entries, new Map())
 
   it('defaults to the list of real lines', () => {
     const html = renderToStaticMarkup(
-      <WhoSaidWhatView title="Launch crew" lines={lines} graph={graph} onMap={() => undefined} onBack={() => undefined} />
+      <WhoSaidWhatView title="Launch crew" lines={lines} graph={graph} bots={bots} userInitial="A" onMap={() => undefined} onBack={() => undefined} />
     )
     expect(html).toContain('Who said what')
     expect(html).toContain('This conversation, in order.')
@@ -178,6 +191,24 @@ describe('who said what', () => {
     expect(html).not.toContain('claude-opus')
     expect(html).not.toContain('send_to_agent')
     expect(html).not.toContain('passed')
+    expect(html).toContain('You → Launch crew')
+    expect(html).toContain('fai → Launch crew')
+    expect(html).toContain('Juno → Launch crew')
+    expect(html).toContain('data-overview-line')
+    expect(html).toContain('data-overview-avatar')
+    expect(html).toContain('>A<')
+    expect(html).not.toContain('faibots')
+    expect(html).not.toContain('Juno was added to the chat')
+  })
+
+  it('fills the map pane instead of a short fixed stage', () => {
+    const html = renderToStaticMarkup(
+      <WhoSaidWhatView title="Launch crew" lines={lines} graph={graph} map paneHeight={720} onMap={() => undefined} onBack={() => undefined} />
+    )
+    const height = Number(/data-stage-height="(\d+)"/.exec(html)?.[1] ?? 0)
+    expect(height).toBeGreaterThan(600)
+    expect(height).not.toBe(440)
+    expect(html).toContain('3 bots')
   })
 
   it('shows the map of the real bots when asked', () => {

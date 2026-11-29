@@ -105,6 +105,11 @@ export function toolTitle(name: string): string {
   return titles[name] ?? name
 }
 
+/** Summaries from the runtime sometimes wrap a command in markdown backticks. Show the words. */
+export function plainApprovalSummary(summary: string): string {
+  return summary.replace(/`([^`]*)`/g, '$1').replace(/`/g, '').trim()
+}
+
 /** "Allow Atlas to …?" */
 export function approvalQuestion(botName: string, toolName: string): string {
   const mcp = parseMcpName(toolName)

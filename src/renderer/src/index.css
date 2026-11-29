@@ -643,6 +643,50 @@ html.dark .ui-atrc__agent .ui-atrc__logo,
   .handoff-relay { animation: none; }
 }
 
+/* Trail title wraps on word boundaries. The component's nowrap ellipsis cuts mid-word. */
+.ui-atrc .ui-atrc__head {
+  height: auto;
+  min-height: 36px;
+  align-items: flex-start;
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+.ui-atrc .ui-atrc__task {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: unset;
+  line-height: 1.35;
+}
+
+/* The trail and the approval are one card: one border, a divider before the question. */
+.trail-unit {
+  width: 100%;
+  max-width: min(100%, 620px);
+  overflow: hidden;
+  border-radius: 16px;
+  background: #111111;
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.1);
+}
+.trail-unit .ui-atrc {
+  max-width: none;
+  background: transparent;
+  box-shadow: none;
+  border-radius: 0;
+}
+.trail-unit .ui-apc__card {
+  background: transparent;
+  box-shadow: none;
+  border-radius: 0;
+}
+.trail-unit .ui-apc[data-actions="card"] .ui-apc__card {
+  background: transparent;
+  box-shadow: none;
+  border-radius: 0;
+}
+.trail-unit__approval {
+  border-top: 1px solid rgb(255 255 255 / 0.1);
+}
+
 /* The graph's own header says "agents" and counts tools and dollars. Ours says bots. */
 .overview-map .ui-aggc__sum,
 .overview-map .ui-aggc__legend,

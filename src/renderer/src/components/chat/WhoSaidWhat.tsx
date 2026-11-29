@@ -1,7 +1,7 @@
 // Group overview. The list is the default. The map is the affectUI graph, behind Show as map.
 // Every line and every node comes from this conversation. Nothing is invented.
 
-import { useMemo, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import type { Bot, BotPhase, Conversation, Entry } from '@shared/domain'
 import { findBotByRef } from '../../lib/bots'
 import { approvalQuestion, visibleToolLabel } from '../../lib/tools'
@@ -13,7 +13,15 @@ import { eventLineText } from './EventLine'
 export interface OverviewLine {
   id: string
   who: string
+  target: string
   text: string
+  botId?: string
+}
+
+/** Stage height for a map pane. A short fixed stage leaves an empty band under the graph. */
+export function mapStageHeight(paneHeight: number, barHeight: number): number {
+  if (paneHeight <= 0) return 0
+  return Math.max(280, Math.round(paneHeight - barHeight))
 }
 
 export interface OverviewGraph {
@@ -23,38 +31,35 @@ export interface OverviewGraph {
   botCount: number
 }
 
-function whoOf(entry: Entry, bots: Map<string, Bot>): string {
-  if (entry.author.kind === 'user') return 'You'
-  if (entry.author.kind === 'system') return 'faibots'
-  return bots.get(entry.author.botId)?.name ?? 'A bot'
-}
-
 function firstLine(text: string): string {
   const line = text.split('\n').map((part) => part.trim()).find(Boolean) ?? ''
   return line.length > 80 ? `${line.slice(0, 77).trimEnd()}…` : line
 }
 
-/** The conversation in order. Pass lines use the same words as the chat. */
-export function overviewLines(entries: Entry[], bots: Map<string, Bot>): OverviewLine[] {
+/** The conversation in order. A system event is not someone speaking. Pass lines use the same words as the chat. */
+export function overviewLines(entries: Entry[], bots: Map<string, Bot>, target: string): OverviewLine[] {
   const lines: OverviewLine[] = []
   for (const entry of entries) {
-    const who = whoOf(entry, bots)
-    const botName = entry.author.kind === 'bot' ? bots.get(entry.author.botId)?.name : undefined
+    if (entry.author.kind === 'system') continue
+    const botId = entry.author.kind === 'bot' ? entry.author.botId : undefined
+    const who = entry.author.kind === 'user' ? 'You' : bots.get(botId ?? '')?.name ?? 'A bot'
+    const botName = botId ? bots.get(botId)?.name : undefined
+    const line = (text: string): OverviewLine => ({ id: entry.id, who, target, text, botId })
     if (entry.kind === 'event' || (entry.kind === 'tool-call' && entry.toolCall?.toolName === 'pass_turn')) {
       const text = eventLineText(entry, botName)
-      if (text.trim()) lines.push({ id: entry.id, who, text })
+      if (text.trim()) lines.push(line(text))
       continue
     }
     if (entry.kind === 'message' && entry.text.trim()) {
-      lines.push({ id: entry.id, who, text: entry.text })
+      lines.push(line(entry.text))
       continue
     }
     if (entry.kind === 'tool-call' && entry.toolCall && entry.toolCall.toolName !== 'pass_turn') {
-      lines.push({ id: entry.id, who, text: visibleToolLabel(entry.toolCall.toolName, entry.toolCall.title) })
+      lines.push(line(visibleToolLabel(entry.toolCall.toolName, entry.toolCall.title)))
       continue
     }
     if (entry.kind === 'approval' && entry.approval) {
-      lines.push({ id: entry.id, who, text: approvalQuestion(botName ?? 'This bot', entry.approval.toolName) })
+      lines.push(line(approvalQuestion(botName ?? 'This bot', entry.approval.toolName)))
     }
   }
   return lines
@@ -119,23 +124,74 @@ export function overviewGraph(
   return { nodes, calls, edges, botCount: members.length }
 }
 
+function useMapStage(active: boolean, paneHeight?: number): { ref: RefObject<HTMLDivElement | null>; stage: number } {
+  const ref = useRef<HTMLDivElement>(null)
+  const [measured, setMeasured] = useState(0)
+  useLayoutEffect(() => {
+    if (!active || paneHeight !== undefined) return
+    const el = ref.current
+    if (!el) return
+    const read = () => {
+      const bar = el.querySelector('.ui-aggc__bar')
+      const style = getComputedStyle(el)
+      const pad = (Number.parseFloat(style.paddingTop) || 0) + (Number.parseFloat(style.paddingBottom) || 0)
+      const barHeight = (bar?.getBoundingClientRect().height || 36) + 16
+      setMeasured(mapStageHeight(el.clientHeight - pad, barHeight))
+    }
+    read()
+    if (typeof ResizeObserver !== 'function') return
+    const observer = new ResizeObserver(read)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [active, paneHeight])
+  const stage = paneHeight !== undefined ? mapStageHeight(paneHeight, 36) : measured
+  return { ref, stage }
+}
+
+function LineAvatar({ line, bots, userInitial }: { line: OverviewLine; bots?: Map<string, Bot>; userInitial: string }) {
+  const bot = line.botId ? bots?.get(line.botId) : undefined
+  if (bot) {
+    return (
+      <span data-overview-avatar="" className="mt-0.5 shrink-0">
+        <BotAvatar bot={bot} size={32} />
+      </span>
+    )
+  }
+  if (!line.botId) {
+    return (
+      <span data-overview-avatar="" className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-full bg-white text-[13px] font-semibold text-black" aria-hidden="true">
+        {userInitial}
+      </span>
+    )
+  }
+  return <span data-overview-avatar="" className="mt-0.5 size-8 shrink-0 rounded-full bg-active" />
+}
+
 export function WhoSaidWhatView({
   title,
   lines,
   graph,
+  bots,
+  userInitial = 'Y',
   map = false,
+  paneHeight,
   onMap,
   onBack
 }: {
   title: string
   lines: OverviewLine[]
   graph: OverviewGraph
+  bots?: Map<string, Bot>
+  userInitial?: string
   map?: boolean
+  /** Pane height in px. The live view measures this. A test can pass it. */
+  paneHeight?: number
   onMap: (map: boolean) => void
   onBack: () => void
 }) {
   const count = graph.botCount === 1 ? '1 bot' : `${graph.botCount} bots`
   const clock = graph.calls.reduce((latest, call) => Math.max(latest, call.at), 0)
+  const mapStage = useMapStage(map, paneHeight)
   return (
     <section className="flex min-h-0 flex-1 flex-col bg-pane" aria-label="Who said what">
       <div className="flex items-center gap-3 border-b border-line-soft px-5 py-3">
@@ -151,14 +207,14 @@ export function WhoSaidWhatView({
         </button>
       </div>
       {map ? (
-        <div className="overview-map flex min-h-0 flex-1 flex-col px-4 py-3">
+        <div ref={mapStage.ref} className="overview-map flex min-h-0 flex-1 flex-col px-5 pb-5 pt-4" data-stage-height={mapStage.stage > 0 ? mapStage.stage : undefined}>
           <AgentGraph
             title={title}
             nodes={graph.nodes}
             calls={graph.calls}
             edges={graph.edges}
             now={clock || undefined}
-            height={440}
+            height={mapStage.stage > 0 ? mapStage.stage : undefined}
             formatCost={() => ''}
             className="min-h-0 flex-1"
           />
@@ -166,10 +222,14 @@ export function WhoSaidWhatView({
       ) : (
         <ol className="scroll-y min-h-0 flex-1 space-y-3 px-5 py-4">
           {lines.map((line) => (
-            <li key={line.id} className="text-[13px] leading-5 text-fg">
-              <span className="font-semibold">{line.who}</span>
-              <span className="text-fg-4"> · </span>
-              <span className="whitespace-pre-wrap text-fg-2">{line.text}</span>
+            <li key={line.id} data-overview-line="" className="rounded-2xl border border-line-soft bg-sunken px-3.5 py-3">
+              <div className="flex items-start gap-3">
+                <LineAvatar line={line} bots={bots} userInitial={userInitial} />
+                <div className="min-w-0">
+                  <p className="text-[13px] font-medium text-fg">{`${line.who} → ${line.target}`}</p>
+                  <p className="mt-1 whitespace-pre-wrap text-[13.5px] leading-5 text-fg-2">{line.text}</p>
+                </div>
+              </div>
             </li>
           ))}
         </ol>
@@ -188,7 +248,9 @@ export function WhoSaidWhat({ conv, onBack }: { conv: Conversation; onBack: () =
     for (const id of conv.botIds) next.set(id, live[`${conv.id}:${id}`]?.phase)
     return next
   }, [conv.botIds, conv.id, live])
-  const lines = useMemo(() => overviewLines(entries, bots), [entries, bots])
+  const userName = useData((state) => state.settings?.userName ?? '')
+  const userInitial = (userName.trim().charAt(0) || 'Y').toUpperCase()
+  const lines = useMemo(() => overviewLines(entries, bots, conv.title.trim() || 'Group'), [entries, bots, conv.title])
   const graph = useMemo(() => overviewGraph(conv, bots, entries, phases), [conv, bots, entries, phases])
-  return <WhoSaidWhatView title={conv.title || 'Group'} lines={lines} graph={graph} map={map} onMap={setMap} onBack={onBack} />
+  return <WhoSaidWhatView title={conv.title || 'Group'} lines={lines} graph={graph} bots={bots} userInitial={userInitial} map={map} onMap={setMap} onBack={onBack} />
 }

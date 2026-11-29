@@ -35,47 +35,68 @@ function facts(call: ToolCallInfo): TrailSubstep[] {
 
 function runningWord(call: ToolCallInfo, activity?: string): string {
   const plain = visibleToolLabel(call.toolName, call.title)
-  if (activity && !activity.includes(call.toolName) && !activity.includes('mcp__')) return activity
-  return plain
+  // The waiting badge already says "Needs you". A second phrase would sit on the same row.
+  if (!activity || /needs your input/i.test(activity)) return plain
+  if (activity.includes(call.toolName) || activity.includes('mcp__')) return plain
+  return activity
 }
 
-/** Steps for one bot turn. Titles are plain words. Nothing here is a raw tool id or a model id. */
+function approvalState(approval: NonNullable<Entry['approval']>): TrailStepState {
+  if (approval.status === 'pending') return 'waiting'
+  if (approval.status === 'expired') return 'failed'
+  if (approval.decision === 'deny' || approval.decision === 'never') return 'declined'
+  return 'done'
+}
+
+/**
+ * Steps for one bot turn. Each tool call is one row, titled with its own plain
+ * name. A pending approval for a running call is that row's gate, not another
+ * row with the same title.
+ */
 export function trailSteps(entries: Entry[], botName: string, activity?: string): TrailStep[] {
+  const pending = entries.filter((entry) => entry.approval?.status === 'pending' && entry.approval)
+  const used = new Set<string>()
   const steps: TrailStep[] = []
+
   for (const entry of entries) {
     const call = entry.toolCall
-    if (call && call.toolName !== 'pass_turn') {
-      const state = stepState(call)
-      const elapsed = entry.updatedAt - entry.createdAt
-      steps.push({
-        id: call.callId || entry.id,
-        title: visibleToolLabel(call.toolName, call.title),
-        state,
-        substeps: facts(call),
-        ...(state === 'done' && Number.isFinite(elapsed) && elapsed >= 0 ? { duration: elapsed } : {}),
-        ...(state === 'running' ? { startedAt: entry.createdAt, status: runningWord(call, activity) } : {})
-      })
-    }
+    if (!call || call.toolName === 'pass_turn') continue
+    const matches = call.status === 'running'
+      ? pending.filter((item) => item.approval!.toolName === call.toolName && !used.has(item.approval!.approvalId))
+      : []
+    for (const item of matches) used.add(item.approval!.approvalId)
+    const waiting = matches.length > 0
+    const state = waiting ? 'waiting' : stepState(call)
+    const elapsed = entry.updatedAt - entry.createdAt
+    steps.push({
+      id: call.callId || entry.id,
+      title: visibleToolLabel(call.toolName, call.title),
+      state,
+      substeps: waiting ? [] : facts(call),
+      ...(waiting ? { gate: true, ask: approvalQuestion(botName, call.toolName) } : {}),
+      ...(state === 'done' && Number.isFinite(elapsed) && elapsed > 0 ? { duration: elapsed } : {}),
+      ...(state === 'running' ? { startedAt: entry.createdAt, status: runningWord(call, activity) } : {})
+    })
+  }
+
+  for (const entry of entries) {
     const approval = entry.approval
-    if (!approval) continue
-    const decision = approval.decision
-    const state: TrailStepState =
-      approval.status === 'pending'
-        ? 'waiting'
-        : approval.status === 'expired'
-          ? 'failed'
-          : decision === 'deny' || decision === 'never'
-            ? 'declined'
-            : 'done'
+    if (!approval || used.has(approval.approvalId)) continue
+    const state = approvalState(approval)
     steps.push({
       id: approval.approvalId,
       title: visibleToolLabel(approval.toolName),
       state,
-      gate: approval.status === 'pending',
-      ask: approvalQuestion(botName, approval.toolName)
+      ...(state === 'waiting' ? { gate: true, ask: approvalQuestion(botName, approval.toolName) } : {})
     })
   }
   return steps
+}
+
+/** A single finished tool call is the tool card. A pending approval, or two or more steps, is a trail. */
+export function showAsTrail(entries: Entry[]): boolean {
+  if (entries.some((entry) => entry.approval?.status === 'pending')) return true
+  return entries.filter((entry) => entry.toolCall && entry.toolCall.toolName !== 'pass_turn').length >= 2
 }
 
 export function ChatTrail({ bot, entries, title, activity }: { bot: Bot; entries: Entry[]; title?: string; activity?: string }) {
