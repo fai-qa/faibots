@@ -13,7 +13,7 @@ import { TOOLS_TAB_STANDING_LINE, ToolsTab } from '../details/ToolsTab'
 import { useData } from '../../store/data'
 import { AuthorRun } from './AuthorRun'
 import { dmHeaderRole } from './ChatView'
-import { ChatTrail, trailSteps } from './ChatTrail'
+import { approvalGates, ChatTrail, trailSteps } from './ChatTrail'
 import { eventLineText, EventLine } from './EventLine'
 import { RelayRow } from './ExchangeActivity'
 import { installTestDom } from './test-dom'
@@ -96,7 +96,8 @@ const messages: ExchangeMessage[] = [
     text: question,
     createdAt: 1,
     isStreaming: false,
-    selectionReason: 'Iris researched competitor pricing for this launch.'
+    selectionReason: 'Iris researched competitor pricing for this launch.',
+    selectionComparison: { kind: 'research', count: 3, medianMs: 1200, metered: 2, medianTokens: 424242 }
   },
   { id: 'm2', conversationId: 'x1', authorId: iris.id, recipientId: fai.id, text: answer, createdAt: 2, isStreaming: false }
 ]
@@ -144,6 +145,7 @@ describe('exchange relay', () => {
     expect(html).not.toContain('Why Iris was chosen')
     expect(html).not.toContain('Why ')
     expect(html).not.toContain('Iris researched competitor pricing for this launch.')
+    expect(html).not.toContain('424242')
     expect(html).not.toContain('lost')
     expect(html).not.toMatch(RAW_TOOL)
   })
@@ -350,29 +352,41 @@ describe('trail and approval are one unit', () => {
     }
   }
 
-  it('renders the pending approval inside the trail, including the real command', async () => {
+  it('gives each pending shell approval its own gate and question', async () => {
     const empty = pendingApproval('ap-empty', 'Run the test suite before we ship.', {})
     const running = toolEntry('call-shell', 'Running a command', 'shell', 'running', { command: 'npm test', cwd: 'C:\\work' }, 3_000)
     const command = pendingApproval('ap-real', 'Run `npm test` in `C:\\work`', { command: 'npm test', cwd: 'C:\\work' }, 4_000)
+    const gates = approvalGates([empty, running, command])
+    expect(gates.map((gate) => gate.id)).toEqual(['ap-empty', 'ap-real'])
+    expect(trailSteps(gates[0]!.entries, 'fai').filter((step) => step.state === 'waiting')).toHaveLength(1)
+    expect(trailSteps(gates[1]!.entries, 'fai').filter((step) => step.state === 'waiting')).toHaveLength(1)
     const view = await mountTurn([empty, running, command], 'Great. Run the test suite before we ship.')
-    const unit = view.host.querySelector('[data-trail-unit]')
-    expect(unit).toBeTruthy()
-    expect(unit?.querySelectorAll('[data-trail-approval]')).toHaveLength(2)
-    expect(unit?.textContent).toContain('Allow once')
-    expect(unit?.textContent).toContain('Deny')
-    expect(unit?.textContent).toContain('This request has no command.')
-    expect(unit?.textContent).toContain('npm test')
-    expect(unit?.textContent).toContain('Run npm test in C:\\work')
-    expect(unit?.textContent).not.toContain('`')
+    const units = [...view.host.querySelectorAll('[data-trail-unit]')]
+    expect(units).toHaveLength(2)
+    const emptyUnit = units.find((unit) => unit.textContent?.includes('This request has no command.'))
+    const commandUnit = units.find((unit) => unit.textContent?.includes('npm test'))
+    expect(emptyUnit).toBeTruthy()
+    expect(commandUnit).toBeTruthy()
+    expect(emptyUnit).not.toBe(commandUnit)
+    expect(emptyUnit?.textContent).not.toContain('npm test')
+    expect(emptyUnit?.querySelectorAll('[data-trail-approval]')).toHaveLength(1)
+    expect(emptyUnit?.querySelectorAll('.ui-atrc__title')).toHaveLength(1)
+    expect(emptyUnit?.textContent).toContain('0/1')
+    expect(commandUnit?.textContent).toContain('Run npm test in C:\\work')
+    expect(commandUnit?.textContent).not.toContain('This request has no command.')
+    expect(commandUnit?.textContent).not.toContain('`')
+    expect(commandUnit?.querySelectorAll('[data-trail-approval]')).toHaveLength(1)
+    expect(commandUnit?.querySelectorAll('.ui-atrc__title')).toHaveLength(1)
+    expect(commandUnit?.textContent).toContain('0/1')
+    expect(commandUnit?.textContent).toContain('Needs you')
+    expect(commandUnit?.textContent).not.toContain('Needs your input')
     expect(view.host.querySelector('.ui-tclc')).toBeNull()
-    expect(unit?.textContent).toContain('Needs you')
-    expect(unit?.textContent).not.toContain('Needs your input')
     const css = readFileSync(resolve(root, 'src/renderer/src/index.css'), 'utf8')
     expect(css).toMatch(/\.trail-unit\s*\{[^}]*box-shadow/)
     expect(css).toMatch(/\.trail-unit \.ui-atrc\s*\{[^}]*box-shadow:\s*none/)
     expect(css).toMatch(/\.trail-unit \.ui-apc__card\s*\{[^}]*box-shadow:\s*none/)
     expect(css).toMatch(/\.trail-unit \.ui-apc\[data-actions="card"\] \.ui-apc__card\s*\{[^}]*box-shadow:\s*none/)
-    expect(trailSteps([empty, running, command], 'fai', 'Needs your input').map((step) => step.title)).toEqual(['Running a command'])
+    expect(css).toMatch(/\.trail-unit \.ui-apc\[data-actions="card"\] \.ui-apc__label\s*\{[^}]*padding-left:\s*60px/)
     await view.close()
   })
 

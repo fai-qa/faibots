@@ -44,7 +44,7 @@ export function overviewLines(entries: Entry[], bots: Map<string, Bot>, target: 
     const botId = entry.author.kind === 'bot' ? entry.author.botId : undefined
     const who = entry.author.kind === 'user' ? 'You' : bots.get(botId ?? '')?.name ?? 'A bot'
     const botName = botId ? bots.get(botId)?.name : undefined
-    const line = (text: string): OverviewLine => ({ id: entry.id, who, target, text, botId })
+    const line = (text: string, lineTarget = target): OverviewLine => ({ id: entry.id, who, target: lineTarget, text, botId })
     if (entry.kind === 'event' || (entry.kind === 'tool-call' && entry.toolCall?.toolName === 'pass_turn')) {
       const text = eventLineText(entry, botName)
       if (text.trim()) lines.push(line(text))
@@ -55,7 +55,14 @@ export function overviewLines(entries: Entry[], bots: Map<string, Bot>, target: 
       continue
     }
     if (entry.kind === 'tool-call' && entry.toolCall && entry.toolCall.toolName !== 'pass_turn') {
-      lines.push(line(visibleToolLabel(entry.toolCall.toolName, entry.toolCall.title)))
+      const call = entry.toolCall
+      const asked = call.toolName === 'send_to_agent' && typeof (call.input as { message?: unknown } | undefined)?.message === 'string'
+        ? (call.input as { message: string }).message.trim()
+        : ''
+      const peer = call.toolName === 'send_to_agent'
+        ? findBotByRef((call.input as { to?: unknown } | undefined)?.to, [...bots.values()])
+        : undefined
+      lines.push(line(asked || visibleToolLabel(call.toolName, call.title), peer?.name ?? target))
       continue
     }
     if (entry.kind === 'approval' && entry.approval) {
@@ -222,7 +229,7 @@ export function WhoSaidWhatView({
       ) : (
         <ol className="scroll-y min-h-0 flex-1 space-y-3 px-5 py-4">
           {lines.map((line) => (
-            <li key={line.id} data-overview-line="" className="rounded-2xl border border-line-soft bg-sunken px-3.5 py-3">
+            <li key={line.id} data-overview-line="" className="mx-auto w-full max-w-[680px] rounded-2xl border border-line-soft bg-sunken px-3.5 py-3">
               <div className="flex items-start gap-3">
                 <LineAvatar line={line} bots={bots} userInitial={userInitial} />
                 <div className="min-w-0">

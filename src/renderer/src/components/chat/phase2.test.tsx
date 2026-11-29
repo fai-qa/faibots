@@ -196,9 +196,38 @@ describe('who said what', () => {
     expect(html).toContain('Juno → Launch crew')
     expect(html).toContain('data-overview-line')
     expect(html).toContain('data-overview-avatar')
+    expect(html).toContain('max-w-[680px]')
+    expect(html).toContain('mx-auto')
     expect(html).toContain('>A<')
     expect(html).not.toContain('faibots')
     expect(html).not.toContain('Juno was added to the chat')
+  })
+
+  it('addresses a group send_to_agent to the peer, not the group title', () => {
+    const asked = 'What did you find on competitor pricing for the launch?'
+    const send: Entry = {
+      ...message('m-send', { kind: 'bot', botId: fai.id }, ''),
+      kind: 'tool-call',
+      toolCall: {
+        callId: 'c-group',
+        toolName: 'send_to_agent',
+        title: 'Messaged Iris',
+        input: { to: '@iris', message: asked },
+        status: 'done'
+      }
+    }
+    const groupLines = overviewLines([...entries, send], bots, 'Launch crew')
+    const handoff = groupLines.find((line) => line.id === 'm-send')
+    expect(handoff).toMatchObject({ who: 'fai', target: 'Iris' })
+    expect(handoff?.text).toBe(asked)
+    expect(groupLines.find((line) => line.who === 'You')?.target).toBe('Launch crew')
+    expect(groupLines.some((line) => line.text.includes('Northwind'))).toBe(false)
+    const html = renderToStaticMarkup(
+      <WhoSaidWhatView title="Launch crew" lines={groupLines} graph={graph} bots={bots} userInitial="A" onMap={() => undefined} onBack={() => undefined} />
+    )
+    expect(html).toContain('fai → Iris')
+    expect(html).toContain('You → Launch crew')
+    expect(html).toContain('fai → Launch crew')
   })
 
   it('fills the map pane instead of a short fixed stage', () => {
