@@ -9,6 +9,7 @@ import { formatTime } from '../../lib/format'
 import { BotAvatar } from '../avatar/BotAvatar'
 import { ApprovalCard } from './ApprovalCard'
 import { BotHoverCard } from './BotHoverCard'
+import { ChatTrail, showAsTrail } from './ChatTrail'
 import { MessageBubble } from './MessageBubble'
 import { ToolCallRow } from './ToolCallRow'
 
@@ -23,7 +24,7 @@ function EntryView({ entry, conv, first, colored }: { entry: Entry; conv: Conver
   }
 }
 
-export function AuthorRun({ author, entries, conv }: { author: Author; entries: Entry[]; conv: Conversation }) {
+export function AuthorRun({ author, entries, conv, prompt }: { author: Author; entries: Entry[]; conv: Conversation; prompt?: string }) {
   const bot = useData((s) => (author.kind === 'bot' ? s.botMap.get(author.botId) : undefined))
   const live = useData((s) => (author.kind === 'bot' ? s.live[`${conv.id}:${author.botId}`] : undefined))
   const botColorInChat = useData((s) => s.settings?.botColorInChat ?? false)
@@ -43,6 +44,15 @@ export function AuthorRun({ author, entries, conv }: { author: Author; entries: 
   }
 
   const name = bot?.name ?? 'Deleted bot'
+  const pending = entries.filter((entry) => entry.approval?.status === 'pending')
+  const asTrail = !!bot && (pending.length > 0 || showAsTrail(entries))
+  const covered = new Set(
+    asTrail
+      ? entries.flatMap((entry) =>
+          (entry.approval?.status === 'pending' || (entry.kind === 'tool-call' && entry.toolCall?.toolName !== 'pass_turn')) ? [entry.id] : []
+        )
+      : []
+  )
   return (
     <div className={clsx('flex gap-2.5 py-1.5 pr-10', bot && `bot-${bot.avatar.color}`)} aria-label={`${name} message`}>
       <div className="flex w-8 shrink-0 flex-col justify-end pb-0.5">
@@ -70,11 +80,24 @@ export function AuthorRun({ author, entries, conv }: { author: Author; entries: 
           {bot?.label && conv.kind !== 'dm' && <span className="truncate text-[12px] text-fg-3">{bot.label}</span>}
           <span className="text-2xs text-fg-4">{formatTime(firstAt)}</span>
         </div>
-        {entries.map((e, i) => (
-          <div key={e.id} className="w-full">
-            <EntryView entry={e} conv={conv} first={i === 0} />
+        {bot && asTrail && (
+          <div className="trail-unit" data-trail-unit="">
+            <ChatTrail bot={bot} entries={entries} title={prompt} activity={live?.activity} />
+            {pending.map((entry) => (
+              <div key={entry.id} className="trail-unit__approval" data-trail-approval="" data-approval={entry.approval?.approvalId}>
+                <ApprovalCard entry={entry} conversationBotIds={conv.botIds} />
+              </div>
+            ))}
           </div>
-        ))}
+        )}
+        {entries.map((e, i) => {
+          if (covered.has(e.id)) return null
+          return (
+            <div key={e.id} className="w-full">
+              <EntryView entry={e} conv={conv} first={i === 0} />
+            </div>
+          )
+        })}
       </div>
     </div>
   )
