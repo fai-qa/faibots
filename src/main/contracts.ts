@@ -568,6 +568,7 @@ export interface WebhookStatus {
 // ---------------------------------------------------------------------------
 
 export interface Services {
+  marketplace?: import('./marketplace/service').MarketplaceHandoff
   meetings?: import('./meetings/service').MeetingService
   knowledge?: import('./knowledge/service').KnowledgeService
   contextCapture?: ReturnType<typeof import('./platform/context-capture').createContextCapture>

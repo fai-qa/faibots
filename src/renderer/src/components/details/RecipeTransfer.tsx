@@ -1,6 +1,7 @@
 import { Download, Upload } from 'lucide-react'
 import { useRef, useState } from 'react'
 import type { Bot, BotRecipe } from '@shared/domain'
+import type { MarketplaceRequest } from '@shared/marketplace'
 import { MAX_RECIPE_BYTES, type RecipePreview, type RecipeTransferOptions } from '@shared/recipes'
 import { errorMessage, invoke } from '../../lib/bridge'
 import { openBot } from '../../store/actions'
@@ -74,10 +75,16 @@ export function RecipeExportDialog({ bot, onClose }: { bot: Bot; onClose: () => 
   </Dialog>
 }
 
-export function RecipeImportDialog({ onClose, onImported }: { onClose: () => void; onImported?: (bot: Bot) => void }) {
-  const [preview, setPreview] = useState<RecipePreview>()
-  const [options, setOptions] = useState<RecipeTransferOptions>({})
-  const [busy, setBusy] = useState(false)
+export function RecipeImportDialog({ onClose, onImported, marketplace, closing, externalError }: {
+  onClose: () => void; onImported?: (bot: Bot) => void
+  marketplace?: Extract<MarketplaceRequest, { kind: 'recipe' }>
+  closing?: boolean; externalError?: string
+}) {
+  const [preview, setPreview] = useState<RecipePreview | undefined>(marketplace?.preview)
+  const [options, setOptions] = useState<RecipeTransferOptions>(() => marketplace
+    ? { connectorNames: marketplace.preview.connectors.filter(c => c.status === 'available').map(c => c.name) } : {})
+  const [working, setBusy] = useState(false)
+  const busy = working || !!closing
   const [error, setError] = useState('')
   const generation = useRef(0)
   const pending = useRef(false)
@@ -98,21 +105,24 @@ export function RecipeImportDialog({ onClose, onImported }: { onClose: () => voi
     finally { if (request === generation.current) { pending.current = false; setBusy(false) } }
   }
   const importRecipe = async () => {
-    if (!preview || pending.current) return
+    if (!preview || pending.current || closing) return
     pending.current = true
     setBusy(true); setError('')
     try {
-      const bot = await invoke('bots:import-recipe', { recipe: preview.recipe, options })
+      const bot = marketplace
+        ? await invoke('marketplace:import', { token: marketplace.token, options })
+        : await invoke('bots:import-recipe', { recipe: preview.recipe, options })
       toast(`Imported ${bot.name}. Choose a model in Profile.`, 'success')
       onImported?.(bot); onClose(); void openBot(bot.id)
     } catch (err) { setError(errorMessage(err)); pending.current = false; setBusy(false) }
   }
-  return <Dialog title="Import bot recipe" onClose={close} width={600}
+  return <Dialog title={marketplace ? "Review marketplace recipe" : "Import bot recipe"} onClose={close} width={600}
     description="Preview a local recipe, then create a new bot. Importing does not run its instructions."
     footer={<><Button onClick={close} disabled={busy}>Cancel</Button><Button icon={Upload} variant="primary" disabled={!preview || busy} onClick={() => void importRecipe()}>{busy ? 'Working…' : 'Create bot from recipe'}</Button></>}>
     <div className="space-y-4">
-      <Field label="Recipe file" hint="faibots recipe JSON, up to 5 MB."><input type="file" accept=".json,application/json" disabled={busy} onChange={e => void chooseFile(e.target.files?.[0])} className="block w-full text-[12.5px]" /></Field>
+      {marketplace ? <p className="text-[12.5px] text-fg-3">{marketplace.entry.name} · by {marketplace.entry.creator} · version {marketplace.entry.version}. Bundled with this app. After import, choose a model in Profile before chatting.</p> : <Field label="Recipe file" hint="faibots recipe JSON, up to 5 MB."><input type="file" accept=".json,application/json" disabled={busy} onChange={e => void chooseFile(e.target.files?.[0])} className="block w-full text-[12.5px]" /></Field>}
       {error && <p role="alert" className="text-[12px] text-danger-fg">{error}</p>}
+      {externalError && <p role="alert" className="text-[12px] text-danger-fg">{externalError}</p>}
       {preview && <>
         <div><h3 className="font-semibold">{preview.recipe.profile.name}</h3><p className="text-[12.5px] text-fg-3">{preview.recipe.skills.length} skills · {preview.memory.profile + preview.memory.log} optional memory entries</p></div>
         <MemoryChoices options={options} onChange={setOptions} counts={preview.memory} disabled={busy} />

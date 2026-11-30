@@ -7,6 +7,11 @@ appId: com.faibots.app
 productName: faibots
 copyright: Copyright © 2026 fai.qa
 
+# Links only open a local, reviewed recipe preview in the installed app.
+protocols:
+  - name: faibots marketplace
+    schemes: [faibots]
+
 directories:
   buildResources: build
   output: dist

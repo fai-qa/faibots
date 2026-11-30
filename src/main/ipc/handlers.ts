@@ -34,6 +34,9 @@ export function buildHandlers(s: Services, getWindow: () => BrowserWindow | null
   const store = s.store as PlatformStore
 
   return {
+    'marketplace:pending': () => s.marketplace!.pending(),
+    'marketplace:dismiss': ({ token }) => s.marketplace!.dismiss(token),
+    'marketplace:import': ({ token, options }) => s.marketplace!.importRecipe(token, options),
     'knowledge:list': ({ botId }) => s.knowledge!.list(botId),
     'knowledge:propose': ({ botId, change }) => s.knowledge!.propose(botId, change),
     'knowledge:decide': req => s.knowledge!.decide(req),

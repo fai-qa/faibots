@@ -823,6 +823,7 @@ export function createMockBridge(): FaiBotsBridge {
 
   const desktopContent = (): never => { throw new Error('Open the desktop app to use the local project Library and Space.') }
   const handlers: Handlers = {
+    'marketplace:pending': () => null, 'marketplace:dismiss': () => {}, 'marketplace:import': desktopContent,
     'knowledge:list': () => [], 'knowledge:propose': desktopContent, 'knowledge:decide': desktopContent,
     'capture:previews': desktopContent, 'capture:save': desktopContent, 'capture:discard': () => {},
     'activity:tags': () => [], 'activity:save-tag': desktopContent, 'activity:delete-tag': desktopContent,

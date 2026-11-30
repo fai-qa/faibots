@@ -42,7 +42,7 @@ npm run dev
 
 Give each bot a role and a model. Talk to one directly, or bring several into a group chat, where they can ask each other for help. You choose which tools and connectors each bot can use, and which actions need your approval.
 
-The [capability guide](docs/CAPABILITIES.md) covers bot recipes, skill and knowledge review, Activity tags and pull request links, meeting notes, local plugin bundles and window or screen capture.
+The [capability guide](docs/CAPABILITIES.md) covers marketplace starters and reviewed bot imports, skill and knowledge review, Activity tags and pull request links, meeting notes, local plugin bundles and window or screen capture.
 
 ## Run from source
 

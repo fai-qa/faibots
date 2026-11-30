@@ -12,6 +12,16 @@ Missing, disabled or ambiguous connectors are omitted. A local denial remains de
 
 Recipes exclude provider accounts, keys, connector commands, schedules and chat history. Instructions and selected memory are free text: review them for personal information before sharing the file.
 
+## Add a marketplace bot
+
+Open a bot in the website's **Marketplace**, review its instructions and skills, then choose **Add to faibots**. If your browser asks to open faibots, confirm the application choice. In the desktop app, review the recipe and choose **Create bot from recipe**. Select a model in the new bot's **Profile** before using it.
+
+The first catalogue contains eight original fai starter recipes. They do not include accounts, memory, scheduled jobs or connector access. Import creates a new local bot; it does not run a prompt or connect a provider. A link selects a recipe already bundled with the app and checks its version and digest. It cannot download an arbitrary recipe or execute a command.
+
+If the browser does not open the app, choose **Download recipe** on the same detail page. Open faibots, choose **Import recipe**, select the saved JSON file, review it and confirm creation. This also works with a development copy that has no registered website link handler. Keep the detail page open while installing an updated app. Open the app once after setup to register its website link handler, then return and try **Add to faibots** again; installation alone does not transfer a pending selection. Test profiles with an explicit data directory never register the handler.
+
+Unknown or outdated links show an error without creating a bot. Use the current recipe download or update the app. Cancelling the desktop review leaves your bots unchanged. Repeated delivery of a pending link reuses the same review.
+
 ## Review skills and knowledge
 
 In **Skills**, create or open a skill, edit its name, description and instructions, then choose **Review changes**. Compare **Original** and **Modified** before selecting **Apply reviewed changes**. If the saved skill changed while you were editing, **Load latest for comparison** refreshes the original while keeping your draft. Review the comparison again before applying. Read-only skills remain read-only.

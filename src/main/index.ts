@@ -18,6 +18,8 @@ import { createSkillReviewService } from './skills/review'
 import { installMeetingCapture } from './platform/meeting-capture'
 import { createPluginService } from './plugins/service'
 import { createMeetingService } from './meetings/service'
+import { createMarketplaceHandoff } from './marketplace/service'
+import { installMarketplaceProtocol } from './marketplace/protocol'
 
 let mainWindow: BrowserWindow | null = null
 let services: Services | undefined
@@ -38,7 +40,22 @@ const bus: EventBus = {
   }
 }
 
+let marketplaceFocusRequested = false
+const marketplace = createMarketplaceHandoff({
+  recipes: () => {
+    if (!services) throw new Error('faibots is still starting.')
+    return services.recipes
+  },
+  notify: () => bus.emit('marketplace:changed', { at: Date.now() }),
+  imported: () => { if (services) bus.emit('bots:changed', { bots: services.store.bots.list() }) },
+  focus: () => {
+    marketplaceFocusRequested = true
+    if (app.isReady() && services) focusWindow()
+  }
+})
+
 function createWindow(): BrowserWindow {
+  marketplace.rendererUnavailable()
   const win = new BrowserWindow({
     width: 1280,
     height: 820,
@@ -56,8 +73,10 @@ function createWindow(): BrowserWindow {
   })
 
   installMeetingCapture(win)
+  win.webContents.on('did-start-loading', () => marketplace.rendererUnavailable())
   win.once('ready-to-show', () => {
-    if (!(startHidden && keepRunning()) || shownOnce) win.show()
+    if (!(startHidden && keepRunning()) || shownOnce || marketplaceFocusRequested) win.show()
+    if (marketplaceFocusRequested) { win.focus(); marketplaceFocusRequested = false }
     shownOnce = true
   })
 
@@ -96,7 +115,7 @@ function createWindow(): BrowserWindow {
   }
   win.webContents.once('did-finish-load', () => win.webContents.send('app:ready', { at: Date.now() }))
   win.on('closed', () => {
-    if (mainWindow === win) mainWindow = null
+    if (mainWindow === win) { mainWindow = null; marketplace.rendererUnavailable() }
   })
   return win
 }
@@ -167,7 +186,7 @@ function startServices(): Services {
   })
   const base = { ...platform, bus, dataDir }
   const runtime = createRuntimeServices(base)
-  const all: Services = { ...base, ...runtime }
+  const all: Services = { ...base, ...runtime, marketplace }
   all.meetings = createMeetingService({ ...all, store: platform.store })
   all.meetings.recover()
   all.knowledge = createKnowledgeService({ store: platform.store, memory: all.memory, skills: all.skills })
@@ -262,7 +281,13 @@ if (profileError) {
 } else if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
-  app.on('second-instance', () => focusWindow())
+  installMarketplaceProtocol(app, marketplace, {
+    argv: process.argv, smoke: !!process.env['FAIBOTS_SMOKE_ELECTRON'], customProfile: !!explicitProfile(),
+    focus: () => {
+      if (app.isReady() && services) focusWindow()
+      else marketplaceFocusRequested = true
+    }
+  })
 
   // Windows ties toasts to this id; it must match the installer's appId.
   if (process.platform === 'win32') app.setAppUserModelId('com.faibots.app')

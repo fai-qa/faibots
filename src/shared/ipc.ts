@@ -1,3 +1,4 @@
+import { MARKETPLACE_CHANNELS, type MarketplaceInvoke } from './marketplace'
 import { KNOWLEDGE_CHANNELS, type KnowledgeReviewInvoke } from './knowledge-review'
 import { CAPTURE_CHANNELS, type CaptureInvoke } from './capture'
 import { TASK_METADATA_CHANNELS, type TaskMetadataInvoke } from './task-metadata'
@@ -110,7 +111,7 @@ export interface ArtifactWithRevisions {
   content?: string
 }
 
-export interface InvokeMap extends KnowledgeReviewInvoke, CaptureInvoke, MeetingInvoke, PluginInvoke, ActivityInvoke, TaskMetadataInvoke, SkillReviewInvoke, ContentInvoke, TurnContextInvoke, SessionInvoke, ImprovementInvoke, EscalationInvoke, ExchangeActivityInvoke {
+export interface InvokeMap extends MarketplaceInvoke, KnowledgeReviewInvoke, CaptureInvoke, MeetingInvoke, PluginInvoke, ActivityInvoke, TaskMetadataInvoke, SkillReviewInvoke, ContentInvoke, TurnContextInvoke, SessionInvoke, ImprovementInvoke, EscalationInvoke, ExchangeActivityInvoke {
   'work:list': { req: { conversationId: Id }; res: WorkBrief[] }
   'work:scope': { req: { conversationId: Id; id: Id }; res: WorkScope }
   'work:decide': { req: WorkReply & { conversationId: Id }; res: WorkBrief }
@@ -238,6 +239,7 @@ export interface InvokeMap extends KnowledgeReviewInvoke, CaptureInvoke, Meeting
 }
 
 export interface EventMap {
+  'marketplace:changed': { at: number }
   'meetings:changed': { botId: string }
   'work:changed': { conversationId: Id }
   'app:ready': { at: number }
@@ -268,6 +270,7 @@ export type EventChannel = keyof EventMap
 
 
 export const INVOKE_CHANNELS = [
+  ...MARKETPLACE_CHANNELS,
   ...KNOWLEDGE_CHANNELS, ...CAPTURE_CHANNELS, ...MEETING_CHANNELS, ...PLUGIN_CHANNELS, ...TASK_METADATA_CHANNELS, ...SKILL_REVIEW_CHANNELS, 'activity:list', 'bots:preview-recipe',
   ...CONTENT_CHANNELS,
   'work:list', 'work:scope', 'work:decide',
@@ -298,6 +301,7 @@ export const INVOKE_CHANNELS = [
 ] as const satisfies readonly InvokeChannel[]
 
 export const EVENT_CHANNELS = [
+  'marketplace:changed',
   'meetings:changed',
   'work:changed',
   'app:ready', 'conv:entry', 'conv:delta', 'conv:changed', 'conv:deleted', 'bot:state',
