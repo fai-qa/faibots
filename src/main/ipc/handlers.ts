@@ -1,6 +1,8 @@
 // Maps every IPC channel in src/shared/ipc.ts to a main-process service call.
 // Handlers stay thin: validation and behaviour live in the services.
 
+import { taskMetadataHandlers } from '../activity/task-metadata'
+import { listActivity } from '../activity/activity'
 import { app, BrowserWindow, ipcMain } from 'electron'
 import { MAX_GROUP_BOTS } from '@shared/domain'
 import type { InvokeChannel, InvokeMap } from '@shared/ipc'
@@ -32,6 +34,24 @@ export function buildHandlers(s: Services, getWindow: () => BrowserWindow | null
   const store = s.store as PlatformStore
 
   return {
+    'knowledge:list': ({ botId }) => s.knowledge!.list(botId),
+    'knowledge:propose': ({ botId, change }) => s.knowledge!.propose(botId, change),
+    'knowledge:decide': req => s.knowledge!.decide(req),
+    'capture:previews': () => s.contextCapture!.previews(),
+    'capture:save': ({ token, region }) => s.contextCapture!.save(token, region),
+    'capture:discard': () => s.contextCapture!.discard(),
+    'meetings:list': ({ botId }) => s.meetings!.list(botId),
+    'meetings:start': req => s.meetings!.start(req),
+    'meetings:append': req => s.meetings!.append(req),
+    'meetings:stop': ({ id, interrupted }) => s.meetings!.stop(id, interrupted),
+    'meetings:transcribe': req => s.meetings!.transcribe(req),
+    'meetings:transcript': ({ id, text }) => s.meetings!.saveTranscript(id, text),
+    'meetings:summarize': ({ id }) => s.meetings!.summarize(id),
+    'meetings:review': ({ id, summary, revision }) => s.meetings!.review(id, summary, revision),
+    'meetings:cancel': ({ id }) => s.meetings!.cancel(id),
+    'meetings:delete-audio': ({ id }) => s.meetings!.deleteAudio(id),
+    'meetings:delete': ({ id }) => s.meetings!.delete(id),
+    'meetings:save-project': ({ id, projectId }) => s.meetings!.saveProject(id, projectId),
     ...exchangeActivityHandlers(store.db,(room,entryId) => s.runtime.streamingText(room,entryId)),
     ...projectContentHandlers(s, store),
     'work:scope': ({ conversationId, id }) => workScope(store, s, conversationId, id),
@@ -79,9 +99,21 @@ export function buildHandlers(s: Services, getWindow: () => BrowserWindow | null
       s.store.bots.delete(id)
       emitBots()
     },
-    'bots:export-recipe': ({ id }) => s.recipes.exportRecipe(id),
-    'bots:import-recipe': ({ recipe }) => {
-      const bot = s.recipes.importRecipe(recipe)
+    'activity:list': req => listActivity(store.db, req),
+    ...taskMetadataHandlers(store.db),
+    'skills:read-for-edit': ({ id }) => s.skillReview!.read(id),
+    'skills:preview-edit': req => s.skillReview!.preview(req),
+    'skills:apply-edit': ({ token }) => s.skillReview!.apply(token),
+    'skills:delete-reviewed': ({ id, expectedRevision }) => s.skillReview!.delete(id, expectedRevision),
+    'plugins:list': () => s.plugins!.list(),
+    'plugins:catalog': () => s.plugins!.catalog(),
+    'plugins:preview': ({ manifest }) => s.plugins!.preview(manifest),
+    'plugins:preview-action': ({ id, action }) => s.plugins!.previewAction(id, action),
+    'plugins:apply': ({ token }) => s.plugins!.apply(token),
+    'bots:preview-recipe': ({ recipe }) => s.recipes.previewRecipe(recipe),
+    'bots:export-recipe': ({ id, options }) => s.recipes.exportRecipe(id, options),
+    'bots:import-recipe': ({ recipe, options }) => {
+      const bot = s.recipes.importRecipe(recipe, options)
       emitBots()
       return bot
     },

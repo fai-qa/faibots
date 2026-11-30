@@ -823,6 +823,18 @@ export function createMockBridge(): FaiBotsBridge {
 
   const desktopContent = (): never => { throw new Error('Open the desktop app to use the local project Library and Space.') }
   const handlers: Handlers = {
+    'knowledge:list': () => [], 'knowledge:propose': desktopContent, 'knowledge:decide': desktopContent,
+    'capture:previews': desktopContent, 'capture:save': desktopContent, 'capture:discard': () => {},
+    'activity:tags': () => [], 'activity:save-tag': desktopContent, 'activity:delete-tag': desktopContent,
+    'activity:metadata': () => [], 'activity:set-tags': desktopContent, 'activity:save-pr': desktopContent, 'activity:delete-pr': desktopContent,
+    'skills:read-for-edit': desktopContent, 'skills:preview-edit': desktopContent, 'skills:apply-edit': desktopContent, 'skills:delete-reviewed': desktopContent,
+    'activity:list': () => ({ records: [] }),
+    'bots:preview-recipe': desktopContent,
+    'plugins:list': () => [], 'plugins:catalog': () => [], 'plugins:preview': desktopContent, 'plugins:preview-action': desktopContent, 'plugins:apply': desktopContent,
+    'meetings:list': () => [], 'meetings:start': desktopContent, 'meetings:append': desktopContent, 'meetings:stop': desktopContent,
+    'meetings:transcribe': desktopContent, 'meetings:transcript': desktopContent, 'meetings:summarize': desktopContent,
+    'meetings:review': desktopContent, 'meetings:cancel': desktopContent, 'meetings:delete-audio': desktopContent,
+    'meetings:delete': desktopContent, 'meetings:save-project': desktopContent,
     'improvement:list': () => ({ active: null, cases: [], candidates: [], trials: [], history: [], production: [] }),
     'improvement:propose': desktopContent, 'improvement:review': desktopContent, 'improvement:trial': desktopContent,
     'improvement:publish': desktopContent, 'improvement:rollback': desktopContent,
@@ -922,25 +934,7 @@ export function createMockBridge(): FaiBotsBridge {
       }
       return recipe
     },
-    'bots:import-recipe': ({ recipe }) => {
-      const bot = handlers['bots:create']({
-        name: recipe.profile.name,
-        label: recipe.profile.label,
-        description: recipe.profile.description,
-        soul: recipe.soul,
-        avatar: { shape: recipe.profile.avatarShape, color: recipe.profile.avatarColor }
-      }) as Bot
-      const at = now()
-      for (const m of recipe.memory) {
-        if (m.tier === 'profile') db.profiles[bot.id] = { botId: bot.id, content: m.content, updatedAt: at }
-        else db.facts.push({ id: uid('f'), botId: bot.id, tier: 'log', text: m.content, pinned: false, createdBy: 'user', createdAt: at, updatedAt: at })
-      }
-      for (const s of recipe.skills) {
-        const name = slugify(s.name) || 'imported-skill'
-        db.skills.push({ id: uid('s'), name, description: s.description, body: s.content, source: 'bot', ownerBotId: bot.id, dir: `${DATA_DIR}\\bot-skills\\${bot.id}\\${name}`, readOnly: false, resources: [], updatedAt: at })
-      }
-      return bot
-    },
+    'bots:import-recipe': desktopContent,
 
     // Conversations ---------------------------------------------------------
     'conv:list': () => db.conversations,

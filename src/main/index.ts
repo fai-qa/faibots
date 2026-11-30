@@ -11,6 +11,13 @@ import { resolveDefaultUserData } from './platform/user-data'
 import { createPlatformServices } from './platform-services'
 import { deliverWorkReplies } from './agent/work-brief-tools'
 import { createRuntimeServices } from './runtime-services'
+import { createKnowledgeService } from './knowledge/service'
+import { knowledgeProposalTool } from './knowledge/tool'
+import { createContextCapture } from './platform/context-capture'
+import { createSkillReviewService } from './skills/review'
+import { installMeetingCapture } from './platform/meeting-capture'
+import { createPluginService } from './plugins/service'
+import { createMeetingService } from './meetings/service'
 
 let mainWindow: BrowserWindow | null = null
 let services: Services | undefined
@@ -48,6 +55,7 @@ function createWindow(): BrowserWindow {
     }
   })
 
+  installMeetingCapture(win)
   win.once('ready-to-show', () => {
     if (!(startHidden && keepRunning()) || shownOnce) win.show()
     shownOnce = true
@@ -160,6 +168,13 @@ function startServices(): Services {
   const base = { ...platform, bus, dataDir }
   const runtime = createRuntimeServices(base)
   const all: Services = { ...base, ...runtime }
+  all.meetings = createMeetingService({ ...all, store: platform.store })
+  all.meetings.recover()
+  all.knowledge = createKnowledgeService({ store: platform.store, memory: all.memory, skills: all.skills })
+  all.tools.register(knowledgeProposalTool(all.knowledge))
+  all.contextCapture = createContextCapture(dataDir)
+  all.skillReview = createSkillReviewService({ skills: all.skills })
+  all.plugins = createPluginService({ dataDir, db: platform.store.db, skills: all.skills, mcp: all.mcp, bus })
 
   const notifier = createNotifier({
     store: all.store,
@@ -213,6 +228,7 @@ async function shutdown(): Promise<void> {
   // Routines and webhooks first (they start turns), then turns (they use the bridge and MCP
   // servers); every step runs even if one fails, so MCP child processes never outlive the app.
   const steps = (async () => {
+    s.meetings?.shutdown()
     await Promise.allSettled([s.routines.shutdown(), s.webhooks.close()])
     await s.runtime.shutdown().catch((err) => console.error('[main] runtime shutdown failed:', err))
     await Promise.allSettled([s.mcp.shutdown(), s.bridge.shutdown()])

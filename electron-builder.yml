@@ -23,6 +23,8 @@ afterPack: scripts/windows-notices.cjs
 electronDist: node_modules/electron/dist
 # No native modules to compile (the database is Node's built-in node:sqlite).
 npmRebuild: false
+# A package with unresolved production dependencies is not a runnable release.
+allowMissingDependencies: false
 
 # Everything else is packed into resources/app.asar, an archive Electron reads like a folder.
 # Windows cannot start programs from inside it, so the two engine CLIs stay outside, in

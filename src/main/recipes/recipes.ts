@@ -1,128 +1,142 @@
-// Bot recipes: export a bot (profile, soul, memory, skills, which connectors it uses) as JSON, and
-// import one as a new bot. Import writes memory and skills directly; nothing in a recipe runs.
-
+// Recipes contain portable instructions, never provider credentials or connector configuration.
 import { z } from 'zod'
-import { AVATAR_SHAPES, BOT_COLORS, type Bot, type BotRecipe, type Id } from '@shared/domain'
+import { AVATAR_SHAPES, BOT_COLORS, MAX_SKILL_CHARS, MAX_SKILLS_PER_BOT, type BotRecipe, type Id } from '@shared/domain'
+import { MAX_RECIPE_BYTES, type RecipePreview, type RecipeTransferOptions } from '@shared/recipes'
 import type { McpHost, RecipeService, Store } from '../contracts'
 import type { PlatformMemoryService } from '../memory/memory'
-import { slugifySkillName, uniqueName } from '../skills/naming'
+import { MAX_SKILL_DESCRIPTION, slugifySkillName, uniqueName } from '../skills/naming'
 import type { PlatformSkillService } from '../skills/skills'
 
-const MAX_MEMORIES = 5000
-const MAX_FACT_CHARS = 4000
 const MAX_PROFILE_CHARS = 20_000
-
 const recipeSchema = z.object({
-  format: z.literal('faibots.bot-recipe'),
-  version: z.literal(1),
+  format: z.literal('faibots.bot-recipe'), version: z.literal(1),
   profile: z.object({
-    name: z.string().trim().min(1).max(80),
-    label: z.string().default(''),
-    description: z.string().default(''),
-    // Unknown colours or shapes fall back to a random avatar rather than failing the import.
-    avatarColor: z.enum(BOT_COLORS).optional().catch(undefined),
-    avatarShape: z.enum(AVATAR_SHAPES).optional().catch(undefined)
+    name: z.string().trim().min(1).max(80), label: z.string().max(200).default(''),
+    description: z.string().max(4000).default(''),
+    avatarColor: z.enum(BOT_COLORS).catch('blue'), avatarShape: z.enum(AVATAR_SHAPES).catch('blob')
   }),
-  soul: z.string().default(''),
+  soul: z.string().max(100_000).default(''),
   memory: z.array(z.object({
-    tier: z.enum(['profile', 'log']).default('log'),
-    content: z.string(),
-    createdAt: z.string().optional()
-  })).max(MAX_MEMORIES).default([]),
-  skills: z.array(z.object({ name: z.string(), description: z.string().default(''), content: z.string() })).max(250).default([]),
-  mcpServers: z.array(z.object({ name: z.string(), description: z.string().optional() })).default([])
-})
+    tier: z.enum(['profile', 'log']).default('log'), content: z.string().max(MAX_PROFILE_CHARS),
+    createdAt: z.string().max(64).optional()
+  }).refine(m => m.tier !== 'log' || m.content.length <= 4000, 'A memory fact is at most 4000 characters')).max(5000).default([]),
+  skills: z.array(z.object({
+    name: z.string().min(1).max(200), description: z.string().max(MAX_SKILL_DESCRIPTION).default(''),
+    content: z.string().min(1).max(MAX_SKILL_CHARS).refine(s => !!s.trim(), 'A skill needs instructions')
+  })).max(MAX_SKILLS_PER_BOT).default([]),
+  mcpServers: z.array(z.object({ name: z.string().trim().min(1).max(200), description: z.string().max(4000).optional() })).max(250).default([]),
+  connectorScope: z.enum(['all', 'selected']).optional(),
+  toolPermissions: z.record(z.string().min(1).max(250), z.enum(['always', 'ask', 'never'])).refine(p => Object.keys(p).length <= 500, 'Too many permissions').optional()
+}).refine(r => r.memory.filter(m => m.tier === 'profile').reduce((n, m) => n + m.content.length + 2, 0) <= MAX_PROFILE_CHARS + 2,
+  'The combined profile memory is too large')
+
+const optionsSchema = z.object({
+  includeProfileMemory: z.boolean().optional(), includeLogMemory: z.boolean().optional(),
+  connectorNames: z.array(z.string().min(1).max(200)).max(250).optional(),
+  permissionOverrides: z.record(z.string().min(1).max(250), z.enum(['ask', 'never'])).optional()
+}).strict()
+
+function parseRecipe(input: unknown): BotRecipe {
+  let json: string | undefined
+  try { json = JSON.stringify(input) } catch { throw new Error('This is not a faibots bot recipe: invalid JSON.') }
+  if (!json || Buffer.byteLength(json, 'utf8') > MAX_RECIPE_BYTES) throw new Error('Recipes must be smaller than 5 MB.')
+  const parsed = recipeSchema.safeParse(input)
+  if (!parsed.success) throw new Error('This is not a faibots bot recipe: ' + z.prettifyError(parsed.error))
+  return parsed.data
+}
 
 export function createRecipeService(deps: {
-  store: Pick<Store, 'bots'>
-  memory: PlatformMemoryService
-  skills: PlatformSkillService
-  mcp: Pick<McpHost, 'list'>
+  store: Pick<Store, 'bots' | 'settings'>; memory: PlatformMemoryService; skills: PlatformSkillService; mcp: Pick<McpHost, 'list'>
 }): RecipeService {
   const { store, memory, skills, mcp } = deps
+  const previewRecipe = (input: unknown): RecipePreview => {
+    const recipe = parseRecipe(input)
+    const servers = mcp.list().map(s => s.server)
+    const defaults = store.settings.get().toolPermissions
+    const all = recipe.connectorScope === 'all' || (recipe.connectorScope === undefined && !recipe.mcpServers.length)
+    const names = [...new Set((all ? servers : recipe.mcpServers).map(s => s.name))]
+    const connectors: RecipePreview['connectors'] = names.map(name => {
+      const matches = servers.filter(s => s.name.toLowerCase() === name.toLowerCase())
+      return { name, status: matches.length > 1 ? 'ambiguous' : !matches.length ? 'missing' : matches[0]!.enabled ? 'available' : 'disabled' }
+    })
+    return {
+      recipe, connectors,
+      memory: { profile: recipe.memory.filter(m => m.tier === 'profile').length, log: recipe.memory.filter(m => m.tier === 'log').length },
+      permissions: Object.entries(recipe.toolPermissions ?? {}).map(([toolName, requested]) => ({ toolName, requested,
+        effective: defaults[toolName] === 'never' || requested === 'never' ? 'never' : 'ask',
+        ...(defaults[toolName] === 'never' && { locked: true }) })),
+      warnings: [
+        'Provider accounts, keys, connector commands, schedules and chat history are not imported. Choose a model after import.',
+        'Review the instructions and any included memory before sharing. Free text may contain personal information.',
+        ...(all ? ['This recipe uses all connectors. Choose the local connectors to give the new bot.'] : []),
+        ...(connectors.some(c => c.status !== 'available') ? ['Missing, disabled or ambiguous connectors will be omitted.'] : []),
+        'Imported tool overrides ask for approval or deny access. Other tools use your local defaults.'
+      ]
+    }
+  }
 
   return {
-    exportRecipe(botId) {
+    previewRecipe,
+    exportRecipe(botId: Id, inputOptions?: RecipeTransferOptions) {
+      const options = optionsSchema.parse(inputOptions ?? {})
       const bot = store.bots.get(botId)
       if (!bot) throw new Error('Bot not found')
-      const profile = memory.getProfile(botId).content.trim()
-      const facts = memory.list(botId).sort((a, b) => a.createdAt - b.createdAt)
-      const servers = mcp.list().map((s) => s.server)
-      return {
-        format: 'faibots.bot-recipe',
-        version: 1,
-        profile: {
-          name: bot.name,
-          label: bot.label,
-          description: bot.description,
-          avatarColor: bot.avatar.color,
-          avatarShape: bot.avatar.shape
-        },
+      const profile = options.includeProfileMemory ? memory.getProfile(botId).content.trim() : ''
+      const facts = options.includeLogMemory ? memory.list(botId).sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id)) : []
+      const selectedIds = bot.mcpServerIds
+      const recipe: BotRecipe = {
+        format: 'faibots.bot-recipe', version: 1,
+        profile: { name: bot.name, label: bot.label, description: bot.description, avatarColor: bot.avatar.color, avatarShape: bot.avatar.shape },
         soul: bot.soul,
-        memory: [
-          ...(profile ? [{ tier: 'profile' as const, content: profile }] : []),
-          ...facts.map((f) => ({ tier: 'log' as const, content: f.text, createdAt: new Date(f.createdAt).toISOString() }))
-        ],
-        skills: skills.list(botId).map((s) => {
-          const full = skills.get(s.id)
-          return { name: full.name, description: full.description, content: full.body }
-        }),
-        // 'all' exports as no specific servers; importing that gives the default ('all').
-        mcpServers: bot.mcpServerIds === 'all'
-          ? []
-          : servers.filter((s) => (bot.mcpServerIds as Id[]).includes(s.id)).map((s) => ({ name: s.name }))
-      } satisfies BotRecipe
+        memory: [...(profile ? [{ tier: 'profile' as const, content: profile }] : []),
+          ...facts.map(f => ({ tier: 'log' as const, content: f.text, createdAt: new Date(f.createdAt).toISOString() }))],
+        skills: skills.list(botId).map(s => { const full = skills.get(s.id); return { name: full.name, description: full.description, content: full.body } }),
+        mcpServers: selectedIds === 'all' ? [] : mcp.list().map(s => s.server).filter(s => selectedIds.includes(s.id)).map(s => ({ name: s.name })),
+        connectorScope: selectedIds === 'all' ? 'all' : 'selected',
+        toolPermissions: { ...bot.toolPermissions }
+      }
+      return parseRecipe(recipe)
     },
-
-    importRecipe(input) {
-      const parsed = recipeSchema.safeParse(input)
-      if (!parsed.success) throw new Error(`This is not a faibots bot recipe: ${z.prettifyError(parsed.error)}`)
-      const recipe = parsed.data
-
-      // Connectors are matched by name; ones the user does not have are left out.
-      let mcpServerIds: Bot['mcpServerIds'] = 'all'
-      if (recipe.mcpServers.length > 0) {
-        const byName = new Map(mcp.list().map((s) => [s.server.name.toLowerCase(), s.server.id]))
-        mcpServerIds = recipe.mcpServers.map((s) => byName.get(s.name.toLowerCase())).filter((id): id is Id => !!id)
+    importRecipe(input: unknown, inputOptions?: RecipeTransferOptions) {
+      const options = optionsSchema.parse(inputOptions ?? {})
+      const preview = previewRecipe(input), recipe = preview.recipe
+      const available = preview.connectors.filter(c => c.status === 'available')
+      const selected = options.connectorNames ?? available.map(c => c.name)
+      if (selected.some(name => !available.some(c => c.name === name))) throw new Error('Choose only available recipe connectors.')
+      const byName = new Map(mcp.list().map(s => [s.server.name.toLowerCase(), s.server.id]))
+      const permissions = Object.fromEntries(preview.permissions.map(p => [p.toolName, p.effective]))
+      for (const [name, mode] of Object.entries(options.permissionOverrides ?? {})) {
+        if (!Object.hasOwn(permissions, name)) throw new Error('Only recipe tool permissions can be changed during import.')
+        if (mode !== 'never' && preview.permissions.some(p => p.toolName === name && p.locked)) throw new Error('Local denied permissions cannot be changed by a recipe.')
+        permissions[name] = mode
       }
-
       const bot = store.bots.create({
-        name: recipe.profile.name,
-        label: recipe.profile.label,
-        description: recipe.profile.description,
-        soul: recipe.soul,
-        ...(recipe.profile.avatarColor && recipe.profile.avatarShape && {
-          avatar: { color: recipe.profile.avatarColor, shape: recipe.profile.avatarShape }
-        }),
-        isPrimary: false,
-        mcpServerIds
+        name: recipe.profile.name, label: recipe.profile.label, description: recipe.profile.description, soul: recipe.soul,
+        avatar: { color: recipe.profile.avatarColor, shape: recipe.profile.avatarShape }, isPrimary: false,
+        mcpServerIds: [...new Set(selected.map(n => byName.get(n.toLowerCase())!))], toolPermissions: permissions
       })
-
-      const profile = recipe.memory.filter((m) => m.tier === 'profile').map((m) => m.content.trim()).filter(Boolean).join('\n\n')
-      if (profile) memory.setProfile(bot.id, profile.slice(0, MAX_PROFILE_CHARS))
-      for (const entry of recipe.memory.filter((m) => m.tier === 'log')) {
-        const text = entry.content.trim().slice(0, MAX_FACT_CHARS)
-        if (!text) continue
-        const createdAt = entry.createdAt ? Date.parse(entry.createdAt) : NaN
-        memory.add({ botId: bot.id, text, createdBy: 'user', ...(Number.isFinite(createdAt) && { createdAt }) })
-      }
-
-      const names = new Set<string>()
-      for (const skill of recipe.skills) {
-        const name = uniqueName(slugifySkillName(skill.name) || 'skill', (n) => names.has(n))
-        try {
-          skills.save({
-            name,
-            description: skill.description.trim() || `Imported with ${recipe.profile.name}`,
-            body: skill.content,
-            ownerBotId: bot.id
-          })
-          names.add(name)
-        } catch (err) {
-          console.warn(`[recipes] skipped skill ${skill.name}:`, err instanceof Error ? err.message : err)
+      try {
+        const profile = options.includeProfileMemory ? recipe.memory.filter(m => m.tier === 'profile').map(m => m.content.trim()).filter(Boolean).join('\n\n') : ''
+        if (profile) memory.setProfile(bot.id, profile)
+        if (options.includeLogMemory) for (const entry of recipe.memory.filter(m => m.tier === 'log')) {
+          const text = entry.content.trim()
+          if (!text) continue
+          const createdAt = entry.createdAt ? Date.parse(entry.createdAt) : NaN
+          memory.add({ botId: bot.id, text, createdBy: 'user', ...(Number.isFinite(createdAt) && { createdAt }) })
         }
+        const names = new Set<string>()
+        for (const skill of recipe.skills) {
+          const name = uniqueName(slugifySkillName(skill.name) || 'skill', n => names.has(n))
+          skills.save({ name, description: skill.description.trim() || 'Imported with ' + recipe.profile.name, body: skill.content, ownerBotId: bot.id })
+          names.add(name)
+        }
+        return store.bots.get(bot.id)!
+      } catch (error) {
+        // Failed transfers must not look successful with missing instructions.
+        skills.deleteOwnedBy(bot.id)
+        store.bots.delete(bot.id)
+        throw error
       }
-      return store.bots.get(bot.id)!
     }
   }
 }

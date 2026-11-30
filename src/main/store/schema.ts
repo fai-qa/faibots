@@ -1,5 +1,9 @@
 // Schema migrations, applied in order. PRAGMA user_version holds how many have run.
 // Never edit a shipped migration: append a new one.
+import { PLUGIN_SCHEMA } from '../plugins/schema'
+import { KNOWLEDGE_SCHEMA } from '../knowledge/schema'
+import { TASK_METADATA_SCHEMA } from '../activity/task-metadata-schema'
+import { MEETING_SCHEMA } from '../meetings/schema'
 import { TURN_CONTEXT_SCHEMA } from './turn-context-schema'
 import { PAGE_REQUEST_SCHEMA } from './page-request-schema'
 import { DELEGATION_ATTEMPT_SCHEMA } from './delegation-attempt-schema'
@@ -396,5 +400,9 @@ export const MIGRATIONS: string[] = [
       and exists(select 1 from chief_work w where w.id=chief_wakes.work_id and w.state='waiting' and w.revision=chief_wakes.revision+1);
   end;
   `,
-  /* 27: keep project missions out of ordinary model history. */ PROJECT_HISTORY_SCHEMA
+  /* 27: keep project missions out of ordinary model history. */ PROJECT_HISTORY_SCHEMA,
+  /* 28: local recording sessions and reviewed meeting Pages. */ MEETING_SCHEMA,
+  /* 29: local activity labels and code-review references. */ TASK_METADATA_SCHEMA,
+  /* 30: owner-reviewed knowledge suggestions. */ KNOWLEDGE_SCHEMA,
+  /* 31: local plugin ownership and interrupted file recovery. */ PLUGIN_SCHEMA
 ]

@@ -106,7 +106,7 @@ const stubAttachments: AttachmentStore = {
   read: () => Buffer.from('abc')
 }
 
-const stubRecipes: RecipeService = { exportRecipe: unused('recipes.export'), importRecipe: unused('recipes.import') }
+const stubRecipes: RecipeService = { previewRecipe: unused('recipes.preview'), exportRecipe: unused('recipes.export'), importRecipe: unused('recipes.import') }
 
 export type TestServices = Omit<Services, 'providers' | 'runtime' | 'routines' | 'webhooks' | 'missions'> & {
   store: PlatformStore

@@ -1,6 +1,9 @@
 // Right pane: the bot's profile, memory, skills, tools and connectors, or the group's
 // members and settings.
 
+import { KnowledgeReviewTab } from './KnowledgeReviewTab'
+import { MeetingsTab } from '../meetings/MeetingsTab'
+import { ActivityView } from '../activity/ActivityView'
 import clsx from 'clsx'
 import { ArrowLeft, MessageSquare, X } from 'lucide-react'
 import type { Bot, Conversation } from '@shared/domain'
@@ -22,7 +25,10 @@ import { ToolsTab } from './ToolsTab'
 
 const TABS: { id: DetailsTab; label: string }[] = [
   { id: 'profile', label: 'Profile' },
+  { id: 'activity', label: 'Activity' },
+  { id: 'meetings', label: 'Meetings' },
   { id: 'memory', label: 'Memory' },
+  { id: 'review', label: 'Review' },
   { id: 'skills', label: 'Skills' },
   { id: 'routines', label: 'Routines' },
   { id: 'tools', label: 'Tools' },
@@ -72,7 +78,7 @@ function BotPanel({ bot, onClose, backLabel, onBack }: { bot: Bot; onClose: () =
         </div>
         <IconButton icon={X} label="Close details" onClick={onClose} />
       </header>
-      {/* Six tabs fill the 360px pane; on tight font metrics the row scrolls instead of clipping. */}
+      {/* Tabs share the 360px pane; on tight font metrics the row scrolls instead of clipping. */}
       <nav className="flex shrink-0 overflow-x-auto border-b border-line-soft px-1.5 [scrollbar-width:none]" role="tablist" aria-label={`${bot.name} settings`}>
         {TABS.map((t) => (
           <button
@@ -91,7 +97,10 @@ function BotPanel({ bot, onClose, backLabel, onBack }: { bot: Bot; onClose: () =
         ))}
       </nav>
       <div className="scroll-y min-h-0 flex-1" role="tabpanel">
+        {tab === 'activity' && <ActivityView key={bot.id} bot={bot} />}
+        {tab === 'meetings' && <MeetingsTab key={bot.id} bot={bot} />}
         {tab === 'profile' && <ProfileTab bot={bot} />}
+        {tab === 'review' && <KnowledgeReviewTab key={bot.id} bot={bot} />}
         {tab === 'memory' && <MemoryTab bot={bot} />}
         {tab === 'skills' && <SkillsTab bot={bot} />}
         {tab === 'routines' && <RoutinesTab bot={bot} />}

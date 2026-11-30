@@ -1,8 +1,9 @@
 // Message box: Enter sends, Shift+Enter adds a line, @ opens the mention menu,
 // files attach through the native picker. Drafts are kept per conversation.
 
+import { ContextCapture } from './ContextCapture'
 import clsx from 'clsx'
-import { ArrowUp, AtSign, CornerUpLeft, FileText, Paperclip, Square, X } from 'lucide-react'
+import { ArrowUp, AtSign, CornerUpLeft, FileText, Paperclip, Scan, Square, X } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Bot, Id } from '@shared/domain'
 import { invoke } from '../../lib/bridge'
@@ -41,6 +42,7 @@ export function Composer({ draftKey, placeholder, members, allowEveryone, busy, 
   const ref = useRef<HTMLTextAreaElement>(null)
   const [mention, setMention] = useState<{ query: string; start: number } | null>(null)
   const [active, setActive] = useState(0)
+  const [capturing, setCapturing] = useState(false)
   const options = mention ? mentionOptions(mention.query, members, allowEveryone) : []
 
   const replyTarget = useData((s) => (draft.replyToId && conversationId ? s.entries[conversationId]?.find((e) => e.id === draft.replyToId) : undefined))
@@ -227,6 +229,11 @@ export function Composer({ draftKey, placeholder, members, allowEveryone, busy, 
         />
 
         <div className="flex items-center gap-0.5 px-2 pb-2">
+          {capturing && <ContextCapture onClose={() => setCapturing(false)} onAttach={path => {
+            const current = useUi.getState().drafts[draftKey] ?? EMPTY
+            setDraft(draftKey, { ...current, attachmentPaths: [...current.attachmentPaths, path].slice(0, MAX_ATTACHMENTS) })
+          }} />}
+          <ToolbarButton label="Capture context" onClick={() => setCapturing(true)} disabled={disabled || draft.attachmentPaths.length >= MAX_ATTACHMENTS}><Scan size={16} /></ToolbarButton>
           <ToolbarButton label="Attach files" onClick={() => void attach()} disabled={disabled}>
             <Paperclip size={16} />
           </ToolbarButton>

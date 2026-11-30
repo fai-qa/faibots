@@ -744,6 +744,8 @@ export interface UsageSummary {
 // ---------------------------------------------------------------------------
 
 export interface BotRecipe {
+  connectorScope?: 'all' | 'selected'
+  toolPermissions?: Record<string, PermissionMode>
   format: 'faibots.bot-recipe'
   version: 1
   profile: { name: string; label: string; description: string; avatarColor: BotColor; avatarShape: AvatarShape }

@@ -1,9 +1,9 @@
-import { Download, Maximize2, RotateCcw, Trash } from 'lucide-react'
+import { Download, Maximize2, RotateCcw, Trash, Upload } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { Bot } from '@shared/domain'
 import { useData } from '../../store/data'
-import { toast, useUi } from '../../store/ui'
-import { attempt, updateBot } from '../../store/actions'
+import { useUi } from '../../store/ui'
+import { updateBot } from '../../store/actions'
 import { findDm, mainBotRole } from '../../lib/bots'
 import { useDraftValue } from '../../lib/hooks'
 import { BotAvatar } from '../avatar/BotAvatar'
@@ -14,6 +14,7 @@ import { Markdown } from '../chat/Markdown'
 import { confirmDeleteBot, confirmReset } from '../sidebar/SidebarRow'
 import { ModelPicker } from './ModelPicker'
 import { SoulDialog } from './SoulDialog'
+import { RecipeExportDialog, RecipeImportDialog } from './RecipeTransfer'
 
 /** Number field for Bot.dailyRunLimit that saves on blur or Enter. */
 function DailyLimitInput({ bot }: { bot: Bot }) {
@@ -175,18 +176,7 @@ export function ProfileTab({ bot }: { bot: Bot }) {
   const conversations = useData((s) => s.conversations)
   const dm = findDm(conversations, bot.id)
 
-  const exportRecipe = async () => {
-    const recipe = await attempt('bots:export-recipe', { id: bot.id }, "Couldn't export the bot.")
-    if (!recipe) return
-    const blob = new Blob([JSON.stringify(recipe, null, 2)], { type: 'application/json' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `${bot.handle}.faibots-bot.json`
-    a.click()
-    setTimeout(() => URL.revokeObjectURL(url), 1000)
-    toast(`Exported ${bot.name}`, 'success')
-  }
+  const [transfer, setTransfer] = useState<'export' | 'import' | null>(null)
 
   return (
     <div className={`bot-${bot.avatar.color} space-y-5 p-4`}>
@@ -242,9 +232,10 @@ export function ProfileTab({ bot }: { bot: Bot }) {
       </div>
 
       <div className="flex flex-wrap gap-2 border-t border-line-soft pt-4">
-        <Button size="sm" icon={Download} onClick={() => void exportRecipe()}>
+        <Button size="sm" icon={Download} onClick={() => setTransfer('export')}>
           Export recipe
         </Button>
+        <Button size="sm" icon={Upload} onClick={() => setTransfer('import')}>Import recipe</Button>
         {dm && (
           <Button size="sm" icon={RotateCcw} onClick={() => void confirmReset(dm)}>
             Reset conversation
@@ -256,6 +247,8 @@ export function ProfileTab({ bot }: { bot: Bot }) {
           </Button>
         )}
       </div>
+      {transfer === 'export' && <RecipeExportDialog bot={bot} onClose={() => setTransfer(null)} />}
+      {transfer === 'import' && <RecipeImportDialog onClose={() => setTransfer(null)} />}
     </div>
   )
 }

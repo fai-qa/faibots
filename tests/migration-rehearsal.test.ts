@@ -2,7 +2,7 @@
 // with synthetic data only (docs/fai-qa/DATABASE.md). No real profile is ever touched.
 import { createHash } from 'node:crypto'
 import { copyFileSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
-import { DatabaseSync } from 'node:sqlite'
+import { DatabaseSync, type SQLInputValue } from 'node:sqlite'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -40,6 +40,15 @@ const LATEST = MIGRATIONS.length
 // Every user-data table, the version that introduced it, and the columns we seed and hash
 // (columns added by later migrations are deliberately left out so the hash is comparable).
 const TABLES: { name: string; since: number; cols: string[]; order: string }[] = [
+  { name:'meetings', since:28, cols:['id','bot_id','data'], order:'id' },
+  { name:'meeting_chunks', since:28, cols:['meeting_id','sequence','bytes','sha256'], order:'meeting_id,sequence' },
+  { name:'meeting_pages', since:28, cols:['id','space_id','meeting_id','transcript_revision','summary_sha256','revision_id','review_id','body','created_at'], order:'id' },
+  { name:'activity_tags', since:29, cols:['id','name','color'], order:'id' },
+  { name:'activity_tag_links', since:29, cols:['activity_key','tag_id'], order:'activity_key,tag_id' },
+  { name:'activity_pr_refs', since:29, cols:['id','activity_key','url','title','number','status'], order:'id' },
+  { name:'knowledge_proposals', since:30, cols:['id','bot_id','change','before_text','baseline','status','error','request_id','created_at','updated_at'], order:'id' },
+  { name:'plugin_bundles', since:31, cols:['id','data'], order:'id' },
+  { name:'plugin_file_journal', since:31, cols:['id','data'], order:'id' },
   { name: 'project_request_instructions', since: CHAT_INSTRUCTION_VERSION, cols: ['entry_id','project_id','candidate_id'], order: 'entry_id' },
   { name:'accepted_work_pages', since:WORK_PAGE_VERSION, order:'id',
     cols:['id','space_id','work_id','work_revision','chat_id','entry_id','revision_id','review_id','inputs','body','partial','created_at'] },
@@ -98,7 +107,7 @@ const TABLES: { name: string; since: number; cols: string[]; order: string }[] =
 /** Insert synthetic rows into every table that exists at schema version v (ids are tagged by v). */
 function seed(db: DatabaseSync, v: number): void {
   const t = `v${v}`
-  const run = (sql: string, ...args: (string | number)[]) => db.prepare(sql).run(...args)
+  const run = (sql: string, ...args: SQLInputValue[]) => db.prepare(sql).run(...args)
   if (v === 1) run(`insert into settings (id, data) values (1, ?)`, '{"synthetic":true}')
   run(`insert into bots (id, name, handle, avatar, model, tool_permissions, created_at, updated_at) values (?, ?, ?, 'a', 'm', ?, 1, 2)`,
     `bot-${t}`, `Bot ${t}`, `bot_${t}`, `{"read":"allow","${t}":"ask"}`)
@@ -196,6 +205,21 @@ function seed(db: DatabaseSync, v: number): void {
   if (v >= CHAT_INSTRUCTION_VERSION) {
     run('insert into project_request_instructions values(?,?,?)',`entry-${t}`,`proj-${t}`,`candidate-${t}`)
   }
+  if (v >= 28) {
+    run('insert into meetings values (?,?,?)', `meeting-${t}`,`bot-${t}`,JSON.stringify({title:'Synthetic meeting',state:'recorded',bytes:3}))
+    run('insert into meeting_chunks values (?,?,?,?)',`meeting-${t}`,0,Buffer.from([1,2,3]),'e'.repeat(64))
+    run('insert into meeting_pages values (?,?,?,?,?,?,?,?,?)',`meeting-page-${t}`,`proj-${t}`,`meeting-${t}`,1,'f'.repeat(64),`rev-${t}`,`dec-${t}`,'Reviewed summary',1)
+  }
+  if (v >= 29) {
+    run('insert into activity_tags values (?,?,?)',`tag-${t}`,`Review ${t}`,'blue')
+    run('insert into activity_tag_links values (?,?)',`turn:turn-${t}`,`tag-${t}`)
+    run('insert into activity_pr_refs values (?,?,?,?,?,?)',`pr-${t}`,`turn:turn-${t}`,'https://example.test/pull/1','Fixture review',1,'open')
+  }
+  if (v >= 30) run('insert into knowledge_proposals values (?,?,?,?,?,?,?,?,?,?)',`knowledge-${t}`,`bot-${t}`,'{"kind":"memory-fact","text":"Fixture fact"}','','baseline','pending',null,`request-${t}`,1,1)
+  if (v >= 31) {
+    run('insert into plugin_bundles values (?,?)',`bundle-${t}`,'{"manifest":{"id":"fixture"},"owned":[]}')
+    run('insert into plugin_file_journal values (?,?)',`journal-${t}`,'[]')
+  }
 }
 
 interface Snapshot { counts: Record<string, number>; hash: string }
@@ -261,6 +285,18 @@ describe('migration rehearsal (disposable data)', () => {
     expect(hit).toEqual([{ id: 'fact-v1' }])
     expect(db.prepare(`select engine_session_id, engine_binding from bot_context where bot_id = 'bot-v1'`).get())
       .toEqual({ engine_session_id: 'session-v1', engine_binding: null })
+  })
+
+  it('reopens the fully populated current schema without altering any user table', () => {
+    const path = join(dir, 'current.db'), db = track(build(path, LATEST))
+    const before = snapshot(db, LATEST)
+    for (const table of TABLES) expect(before.counts[table.name]).toBeGreaterThan(0)
+    assertClean(db)
+    db.close()
+    const reopened = track(openDatabase(path))
+    expect(schemaVersion(reopened)).toBe(LATEST)
+    expect(snapshot(reopened, LATEST)).toEqual(before)
+    assertClean(reopened)
   })
 
   it.each(Array.from({ length: LATEST }, (_, v) => v))('upgrades from version %i to latest cleanly', (from) => {
