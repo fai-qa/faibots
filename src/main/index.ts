@@ -20,6 +20,7 @@ import { createPluginService } from './plugins/service'
 import { createMeetingService } from './meetings/service'
 import { createMarketplaceHandoff } from './marketplace/service'
 import { installMarketplaceProtocol } from './marketplace/protocol'
+import { registerHtmlPreviewScheme, installHtmlPreviewProtocol, installHtmlPreviewWindow } from './platform/html-preview'
 
 let mainWindow: BrowserWindow | null = null
 let services: Services | undefined
@@ -68,11 +69,13 @@ function createWindow(): BrowserWindow {
       preload: join(__dirname, '../preload/index.cjs'),
       contextIsolation: true,
       sandbox: true,
-      nodeIntegration: false
+      nodeIntegration: false,
+      nodeIntegrationInSubFrames: false
     }
   })
 
   installMeetingCapture(win)
+  installHtmlPreviewWindow(win)
   win.webContents.on('did-start-loading', () => marketplace.rendererUnavailable())
   win.once('ready-to-show', () => {
     if (!(startHidden && keepRunning()) || shownOnce || marketplaceFocusRequested) win.show()
@@ -281,6 +284,7 @@ if (profileError) {
 } else if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
+  registerHtmlPreviewScheme()
   installMarketplaceProtocol(app, marketplace, {
     argv: process.argv, smoke: !!process.env['FAIBOTS_SMOKE_ELECTRON'], customProfile: !!explicitProfile(),
     focus: () => {
@@ -298,6 +302,7 @@ if (profileError) {
 
   app.whenReady().then(() => {
     try {
+      installHtmlPreviewProtocol()
       services = startServices()
       const getWindow = () => mainWindow
       registerHandlers(buildHandlers(services, getWindow), getWindow)

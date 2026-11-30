@@ -2,6 +2,14 @@
 
 Open a bot’s details to find **Profile**, **Skills**, **Review**, **Activity** and **Meetings**. Plugin bundles are in **Settings → Plugins**. Screen capture is in the message composer.
 
+## Preview a page or visual report
+
+Ask a bot to create a self-contained HTML page, interactive report or scorecard. Completed `html` code blocks have a **Preview HTML** action. Choose it to open the page inside faibots. **Desktop** and **Mobile** change the preview width; **Code** shows the exact source, and **Save HTML** downloads that source as `page.html`. **Restart** restores the page to its initial state, including after a blocked external navigation.
+
+The desktop preview supports inline CSS, JavaScript and embedded images. It is isolated from the app and cannot access your bots, files, credentials, clipboard or network. Remote images, fonts, libraries, APIs, frames and form submissions are blocked. Use a self-contained page for this preview; a multi-file app still needs its own development environment. Previews open only when you choose the action and are limited to 1 MiB each. Closing a preview releases its temporary document; reopening it creates a fresh preview.
+
+The browser-only UI demonstration offers a static preview, clearly labelled. Interactive previews run in the desktop app. Creating or previewing an output does not publish it, and illustrative scores are not measured business results.
+
 ## Transfer a bot recipe
 
 In **Profile**, choose **Export recipe**. Profile memory and remembered facts are separate options, both off by default. Choose **Preview export**, review the included instructions, then **Save recipe**.

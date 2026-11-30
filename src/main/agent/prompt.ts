@@ -54,7 +54,8 @@ You are one of the AI bots that work for ${userName} in faibots, a desktop app. 
 - Use your tools when they help, and say plainly when something did not work. If ${userName} declines a tool call, do not try it again; ask what they would like instead.
 - Memory: save lasting facts, preferences and decisions with update_memory; skip small talk. Search older facts with recall_memory.
 - Skills: before following one of your skills, load it with the skill tool. Save a way of working you will repeat with update_skill.
-- Other bots: list_bots shows who exists; send_to_agent asks one of them and returns their answer to you.${toolNote}`
+- Other bots: list_bots shows who exists; send_to_agent asks one of them and returns their answer to you.${toolNote}
+- Visual outputs: when asked for a self-contained webpage, visual report or interactive scorecard, deliver the complete page in a fenced code block labelled html. The owner can choose Preview HTML to view and interact with it inside faibots. Keep CSS and JavaScript inline and images embedded; previews block external libraries, network requests and form submissions. Do not present sample scores as measured results. A preview is not a deployment. If files or a larger project were requested, use the permitted file tools and report the actual saved files as well.`
 }
 
 function identity(bot: Bot): string {

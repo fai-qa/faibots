@@ -22,6 +22,7 @@ import { escalationHandlers } from './escalations'
 import { startOfLocalDay } from '../store/turns'
 import type { PlatformStore } from '../store'
 import { exchangeActivityHandlers } from './exchange-activity'
+import { htmlPreviews } from '../platform/html-preview'
 
 type Handler<C extends InvokeChannel> = (req: InvokeMap[C]['req']) => Promise<InvokeMap[C]['res']> | InvokeMap[C]['res']
 type HandlerTable = { [C in InvokeChannel]: Handler<C> }
@@ -34,6 +35,15 @@ export function buildHandlers(s: Services, getWindow: () => BrowserWindow | null
   const store = s.store as PlatformStore
 
   return {
+    'preview:html-open': (request) => {
+      const win = getWindow()
+      if (!win || win.isDestroyed()) throw new Error('The faibots window is unavailable.')
+      return htmlPreviews.open(win.webContents.id, request)
+    },
+    'preview:html-close': (request) => {
+      const win = getWindow()
+      if (win && !win.isDestroyed()) htmlPreviews.close(win.webContents.id, request)
+    },
     'marketplace:pending': () => s.marketplace!.pending(),
     'marketplace:dismiss': ({ token }) => s.marketplace!.dismiss(token),
     'marketplace:import': ({ token, options }) => s.marketplace!.importRecipe(token, options),

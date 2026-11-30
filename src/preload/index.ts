@@ -23,4 +23,5 @@ const bridge: FaiBotsBridge = {
   }
 } as FaiBotsBridge
 
-contextBridge.exposeInMainWorld('faibots', bridge)
+// Generated-page frames never receive the privileged bridge, even if frame preferences change.
+if (process.isMainFrame) contextBridge.exposeInMainWorld('faibots', bridge)

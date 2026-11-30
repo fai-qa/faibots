@@ -823,6 +823,8 @@ export function createMockBridge(): FaiBotsBridge {
 
   const desktopContent = (): never => { throw new Error('Open the desktop app to use the local project Library and Space.') }
   const handlers: Handlers = {
+    'preview:html-open': () => { throw new Error('Interactive HTML previews are available in the desktop app.') },
+    'preview:html-close': () => {},
     'marketplace:pending': () => null, 'marketplace:dismiss': () => {}, 'marketplace:import': desktopContent,
     'knowledge:list': () => [], 'knowledge:propose': desktopContent, 'knowledge:decide': desktopContent,
     'capture:previews': desktopContent, 'capture:save': desktopContent, 'capture:discard': () => {},

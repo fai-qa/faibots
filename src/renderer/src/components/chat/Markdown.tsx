@@ -1,7 +1,7 @@
 // GFM markdown with code highlighting and coloured @mention chips.
 
 import clsx from 'clsx'
-import { Check, Copy, Image as ImageIcon } from 'lucide-react'
+import { Check, Copy, Eye, Image as ImageIcon } from 'lucide-react'
 import { isValidElement, memo, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import ReactMarkdown, { defaultUrlTransform, type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -30,6 +30,8 @@ import yaml from 'highlight.js/lib/languages/yaml'
 import type { Bot } from '@shared/domain'
 import { useData } from '../../store/data'
 import { BotHoverCard } from './BotHoverCard'
+import { HtmlPreviewDialog } from './HtmlPreview'
+import { canPreviewHtml, codeText } from '../../lib/html-preview'
 
 const HIGHLIGHT_OPTIONS = {
   languages: { bash, cpp, csharp, css, diff, go, ini, java, javascript, json, markdown, plaintext, powershell, python, rust, shell, sql, typescript, xml, yaml },
@@ -110,16 +112,24 @@ function Pre({ children, node: _node, ...rest }: ComponentProps<'pre'> & { node?
   const ref = useRef<HTMLPreElement>(null)
   const className = isValidElement(children) ? ((children.props as { className?: string }).className ?? '') : ''
   const lang = /language-([\w-]+)/.exec(className)?.[1]
+  const source = codeText(children)
+  const [preview, setPreview] = useState<string | null>(null)
   return (
+    <>
     <div className="code-block my-2 overflow-hidden rounded-[10px] border border-line bg-sunken">
-      <div className="flex h-7 items-center justify-between border-b border-line-soft pl-3 pr-1.5 text-2xs text-fg-3">
+      <div className="flex min-h-9 items-center justify-between gap-2 border-b border-line-soft pl-3 pr-1.5 text-2xs text-fg-3">
         <span className="font-mono">{lang ?? 'text'}</span>
-        <CopyButton getText={() => ref.current?.innerText ?? ''} label="Copy code" />
+        <div className="flex items-center gap-2">
+          {canPreviewHtml(lang, source) && <button type="button" className="inline-flex min-h-8 items-center gap-1 rounded px-2 hover:bg-hover hover:text-fg" onClick={() => setPreview(source)}><Eye size={12} />Preview HTML</button>}
+          <CopyButton getText={() => ref.current?.innerText ?? ''} label="Copy code" />
+        </div>
       </div>
       <pre ref={ref} {...rest}>
         {children}
       </pre>
     </div>
+    {preview !== null && <HtmlPreviewDialog html={preview} onClose={() => setPreview(null)} />}
+    </>
   )
 }
 
