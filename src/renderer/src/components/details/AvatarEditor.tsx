@@ -40,10 +40,10 @@ export function AvatarEditorHost() {
   const botId = useUi((s) => s.avatarEditorBotId)
   const bot = useData((s) => (botId ? s.botMap.get(botId) : undefined))
   if (!bot) return null
-  return <AvatarEditor key={bot.id} botId={bot.id} initial={bot.avatar} name={bot.name} />
+  return <AvatarEditor key={bot.id} botId={bot.id} initial={bot.avatar} name={bot.name} isPrimary={bot.isPrimary} />
 }
 
-function AvatarEditor({ botId, initial, name }: { botId: string; initial: Avatar; name: string }) {
+function AvatarEditor({ botId, initial, name, isPrimary }: { botId: string; initial: Avatar; name: string; isPrimary: boolean }) {
   const [avatar, setAvatar] = useState<Avatar>(initial)
   const [mode, setMode] = useState<'character' | 'upload'>(initial.imageDataUrl ? 'upload' : 'character')
   const [error, setError] = useState<string | null>(null)
@@ -69,7 +69,7 @@ function AvatarEditor({ botId, initial, name }: { botId: string; initial: Avatar
     }
   }
 
-  const preview = { id: botId, name, avatar: mode === 'character' ? { shape: avatar.shape, color: avatar.color } : avatar }
+  const preview = { id: botId, name, isPrimary, avatar: mode === 'character' ? { shape: avatar.shape, color: avatar.color } : avatar }
 
   return (
     <Dialog
@@ -78,7 +78,7 @@ function AvatarEditor({ botId, initial, name }: { botId: string; initial: Avatar
       width={560}
       footer={
         <>
-          <Button variant="ghost" onClick={() => setAvatar(initial)}>
+          <Button variant="ghost" onClick={() => { setAvatar(initial); setMode(initial.imageDataUrl ? 'upload' : 'character'); setError(null) }}>
             Reset
           </Button>
           <span className="flex-1" />
@@ -93,20 +93,22 @@ function AvatarEditor({ botId, initial, name }: { botId: string; initial: Avatar
     >
       <div className="flex flex-col items-center gap-3 pb-4">
         <div className="flex size-[120px] items-center justify-center rounded-[28px] bg-sunken">
-          <BotAvatar bot={preview} size={92} />
+          <BotAvatar bot={preview} size={92} state={isPrimary && mode === 'character' ? 'idle' : undefined} />
         </div>
         <Segmented
           label="Avatar source"
           value={mode}
           onChange={setMode}
           options={[
-            { value: 'character', label: 'Character' },
+            { value: 'character', label: isPrimary ? 'fai' : 'Character' },
             { value: 'upload', label: 'Upload' }
           ]}
         />
       </div>
 
-      {mode === 'character' ? (
+      {mode === 'character' && isPrimary ? (
+        <p className="pb-2 text-center text-[12.5px] text-fg-3">fai's floating face follows its activity in your chats. You can use your own picture instead.</p>
+      ) : mode === 'character' ? (
         <div className="space-y-4">
           <div>
             <div className="mb-2 text-[12.5px] font-medium text-fg-2">Character shape</div>

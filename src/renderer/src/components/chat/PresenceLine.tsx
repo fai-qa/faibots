@@ -6,7 +6,7 @@ import type { Bot, BotPhase } from '@shared/domain'
 import { lastActivityLabel, liveFor, useData } from '../../store/data'
 import { PHASE_RANK } from '../../lib/activity'
 import { joinNames } from '../../lib/format'
-import { Character } from '../avatar/BotAvatar'
+import { BotAvatar } from '../avatar/BotAvatar'
 import { ThinkingLoader } from '../ui/thinking-loader-clean'
 
 type Kind = 'waiting' | 'typing' | 'working' | 'reading'
@@ -52,7 +52,7 @@ export function PresenceLine({ conversationId }: { conversationId: string }) {
           <span className="flex -space-x-1">
             {states.filter((s) => !s.stale).slice(0, 4).map((s) => {
               const b = botMap.get(s.botId) as Bot
-              return <Character key={s.botId} shape={b.avatar.shape} color={b.avatar.color} size={18} state={s.phase} seed={b.id} />
+              return <BotAvatar key={s.botId} bot={b} size={18} state={s.phase} />
             })}
           </span>
           {topKind === 'waiting' || topKind === 'typing' ? (

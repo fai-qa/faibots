@@ -1,0 +1,24 @@
+.fai-avatar { display: inline-block; position: relative; flex-shrink: 0; vertical-align: middle; isolation: isolate; }
+.fai-avatar__canvas, .fai-avatar__vector { display: block; width: 100%; height: 100%; }
+.fai-avatar__canvas { position: absolute; inset: 0; }
+.fai-avatar[data-renderer="svg"] .fai-avatar__canvas { visibility: hidden; }
+.fai-avatar[data-renderer="webgl"] .fai-avatar__vector { visibility: hidden; }
+.fai-avatar__float, .fai-avatar__gaze, .fai-avatar__eyes { transform-box: fill-box; transform-origin: center; }
+.fai-avatar[data-renderer="svg"][data-motion="running"] .fai-avatar__float { animation: fai-avatar-float 5.8s ease-in-out infinite; }
+.fai-avatar[data-renderer="svg"][data-motion="running"] .fai-avatar__eyes { animation: fai-avatar-blink 5.8s linear infinite; }
+.fai-avatar[data-renderer="svg"][data-motion="running"][data-pose="thinking"] .fai-avatar__gaze { animation: fai-avatar-think 4.8s ease-in-out infinite; }
+.fai-avatar[data-renderer="svg"][data-motion="running"][data-pose="guiding"] .fai-avatar__float { animation: fai-avatar-guide 4.8s ease-in-out infinite; }
+@keyframes fai-avatar-float { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-5px); } }
+@keyframes fai-avatar-blink { 0%,44%,48%,100% { transform: scaleY(1); } 46% { transform: scaleY(.12); } }
+@keyframes fai-avatar-think { 0%,100% { transform: translate(0,0); } 35%,65% { transform: translate(5px,-4px); } }
+@keyframes fai-avatar-guide { 0%,100% { transform: translateY(0) rotate(0deg); } 50% { transform: translateY(-4px) rotate(-3deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .fai-avatar .fai-avatar__float, .fai-avatar .fai-avatar__gaze, .fai-avatar .fai-avatar__eyes { animation: none !important; }
+}
+@media (forced-colors: active) {
+  .fai-avatar__canvas { visibility: hidden; }
+  .fai-avatar[data-renderer="webgl"] .fai-avatar__vector { visibility: visible; }
+  .fai-avatar__edge { stroke: CanvasText; }
+  .fai-avatar__pearl, .fai-avatar__inset { stroke: Canvas; }
+  .fai-avatar__eyes { fill: CanvasText; stroke: CanvasText; }
+}

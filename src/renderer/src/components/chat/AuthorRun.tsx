@@ -59,7 +59,7 @@ export function AuthorRun({ author, entries, conv, prompt }: { author: Author; e
         {bot ? (
           <BotHoverCard bot={bot}>
             <button type="button" onClick={() => void openBot(bot.id)} aria-label={`Open ${name}'s chat`} className="block rounded-[30%]">
-              <BotAvatar bot={bot} size={32} state={live?.phase} />
+              <BotAvatar bot={bot} size={32} state={bot.isPrimary || live?.stale ? undefined : live?.phase} />
             </button>
           </BotHoverCard>
         ) : (
