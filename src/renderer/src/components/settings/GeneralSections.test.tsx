@@ -24,7 +24,7 @@ describe('About section', () => {
     useData.setState({
       appInfo: {
         name: 'faibots',
-        version: '0.1.0-preview.8',
+        version: '0.1.0-preview.9',
         platform: 'win32',
         dataDir: 'C:\\Users\\example\\AppData\\Roaming\\faibots'
       }
@@ -36,6 +36,7 @@ describe('About section', () => {
     await act(async () => {
       root!.render(<AboutSection />)
     })
+    expect(host.textContent).toContain('Version 0.1.0-preview.9')
     expect(host.textContent).toContain(approvedCopy)
     expect(host.textContent).not.toContain(['Everything', 'stays on this computer'].join(' '))
   })
