@@ -59,7 +59,12 @@ function artifactScope(turn: EngineTurn): string {
   ].filter(Boolean).join(' ')
 }
 
-const chatBinding = (turn: EngineTurn) => `${sessionBinding('codex', turn.route)}:chat-scope-v2`
+const scopedInstructions = (turn: EngineTurn) => `${chatScope} ${artifactScope(turn)}`
+
+// Codex exec resume can retain the original developer instructions. Bind their exact
+// content so policy changes replay saved chat history into a freshly scoped thread.
+const chatBinding = (turn: EngineTurn) =>
+  `${sessionBinding('codex', turn.route)}:chat-scope-v3:${createHash('sha256').update(scopedInstructions(turn)).digest('hex')}`
 
 /** The slice of the Codex SDK the engine uses (tests pass a fake). */
 export interface CodexLike {
@@ -137,7 +142,7 @@ export function createCodexEngine(deps: CodexEngineDeps): TurnEngine {
         'features.multi_agent=false',
         'features.multi_agent_v2=false',
         ...(shellMode !== 'always' ? ['features.shell_tool=false'] : []),
-        `developer_instructions=${JSON.stringify(`${chatScope} ${artifactScope(turn)}`)}`,
+        `developer_instructions=${JSON.stringify(scopedInstructions(turn))}`,
         'features.skill_mcp_dependency_install=false',
         'web_search="disabled"'
       ]
