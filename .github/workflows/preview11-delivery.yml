@@ -1,0 +1,87 @@
+name: Windows preview 11 delivery
+
+on:
+  push:
+    branches: [codex/windows-preview-11-delivery]
+
+permissions:
+  contents: read
+
+jobs:
+  delivery:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: 0ffe38c0d512e53b601f90d4cc57f341a67d55a3
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24.20.0'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Package the reviewed source
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+        run: npm run dist -- --publish never
+      - name: Match all packaged application contents
+        shell: pwsh
+        run: |
+          @'
+          const fs=require('node:fs'), path=require('node:path'), crypto=require('node:crypto');
+          const {createRequire}=require('node:module');
+          const root=path.resolve(process.argv[2]||'.');
+          const asar=createRequire(path.join(root,'package.json'))('@electron/asar');
+          const archive=path.join(root,'dist/win-unpacked/resources/app.asar');
+          const sha=b=>crypto.createHash('sha256').update(b).digest('hex');
+          const files=[];
+          for(const entry of asar.listPackage(archive).map(p=>p.replaceAll('\\','/').replace(/^\//,'')).sort()){
+           const stat=asar.statFile(archive,path.normalize(entry));
+           if(stat.files)continue;
+           if(stat.link){files.push({path:entry,link:stat.link});continue;}
+           const bytes=stat.unpacked?fs.readFileSync(path.join(archive+'.unpacked',entry)):asar.extractFile(archive,path.normalize(entry));
+           files.push({path:entry,bytes:bytes.length,sha256:sha(bytes)});
+          }
+          const result={sha256:sha(JSON.stringify(files)),fileCount:files.length,files};
+          fs.writeFileSync(path.join(process.argv[3]||process.cwd(),'payload-identity.json'),JSON.stringify(result));
+          console.log(JSON.stringify({sha256:result.sha256,fileCount:result.fileCount}));
+          if(result.sha256!=='8fdc3c5d6d768dae1d07fbd3078d362e18ff0ea0f2229d53873d5902f587c446')throw new Error('Packaged contents differ from the tested app');
+          '@ | node - . .
+          if ($LASTEXITCODE -ne 0) { throw 'Payload identity verification failed.' }
+      - name: Verify notices and assemble portable download
+        shell: pwsh
+        run: |
+          node scripts/windows-notices.cjs dist/faibots-Setup-0.1.0-preview.11.exe
+          if ($LASTEXITCODE -ne 0) { throw 'Notice verification failed.' }
+          python -B scripts/package-windows-preview.py dist/win-unpacked dist/faibots-windows-x64-0.1.0-preview.11.zip
+          if ($LASTEXITCODE -ne 0) { throw 'Portable packaging failed.' }
+          $items = @('faibots-Setup-0.1.0-preview.11.exe', 'faibots-windows-x64-0.1.0-preview.11.zip') | ForEach-Object {
+            $p = Join-Path dist $_
+            @{name=$_; bytes=(Get-Item -LiteralPath $p).Length; sha256=(Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash.ToLowerInvariant()}
+          }
+          $items | ConvertTo-Json | Set-Content release-artifacts.json -Encoding utf8NoBOM
+          ($items | ForEach-Object { "$($_.sha256)  $($_.name)" }) | Set-Content SHA256SUMS.txt -Encoding utf8NoBOM
+          @{source='0ffe38c0d512e53b601f90d4cc57f341a67d55a3'; asarSha256=(Get-FileHash dist/win-unpacked/resources/app.asar -Algorithm SHA256).Hash.ToLowerInvariant(); payloadSha256='8fdc3c5d6d768dae1d07fbd3078d362e18ff0ea0f2229d53873d5902f587c446'; fileCount=16561} | ConvertTo-Json | Set-Content package-receipt.json -Encoding utf8NoBOM
+      - name: Upload verified files to the existing draft
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $release = gh api repos/fai-qa/faibots/releases/464751451 | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or -not $release.draft -or -not $release.prerelease -or $release.tag_name -ne 'v0.1.0-preview.11' -or $release.target_commitish -ne '0ffe38c0d512e53b601f90d4cc57f341a67d55a3') { throw 'Expected draft/source is unavailable.' }
+          gh release upload v0.1.0-preview.11 dist/faibots-Setup-0.1.0-preview.11.exe dist/faibots-windows-x64-0.1.0-preview.11.zip SHA256SUMS.txt --repo fai-qa/faibots --clobber
+          if ($LASTEXITCODE -ne 0) { throw 'Draft asset upload failed.' }
+      - name: Retain verification receipts
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: preview11-delivery-receipt
+          path: |
+            payload-identity.json
+            package-receipt.json
+            release-artifacts.json
+            SHA256SUMS.txt
+          if-no-files-found: warn
