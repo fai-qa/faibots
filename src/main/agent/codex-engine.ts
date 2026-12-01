@@ -48,6 +48,17 @@ const chatScope = [
   'Use the scoped faibots tools for requested file operations. Observe all security, sandbox and approval requirements.'
 ].join(' ')
 
+// Describe only tools admitted for this turn; this guidance grants no capability.
+function artifactScope(turn: EngineTurn): string {
+  const admitted = new Set(turn.tools.map(tool => tool.name))
+  return [
+    'The native filesystem sandbox and faibots app tools have separate permission checks. A read-only native sandbox alone does not establish that an admitted app tool is unavailable.',
+    admitted.has('write_file') ? `When the current request requires a workspace file, use the admitted mcp__${BRIDGE_SERVER}__write_file tool through the app workspace and approval checks. Report a saved file only after the tool succeeds.` : '',
+    admitted.has('preview_html') ? `When the current request requires an HTML preview of a saved workspace file, use the admitted mcp__${BRIDGE_SERVER}__preview_html tool. Report a created local preview only after the tool succeeds.` : '',
+    'Use only tools admitted for this turn and only within the current requested scope. If a tool is unavailable, denied or fails, report that actual limitation. Never use another tool or path to bypass a denial, sandbox restriction or approval requirement.'
+  ].filter(Boolean).join(' ')
+}
+
 const chatBinding = (turn: EngineTurn) => `${sessionBinding('codex', turn.route)}:chat-scope-v2`
 
 /** The slice of the Codex SDK the engine uses (tests pass a fake). */
@@ -126,7 +137,7 @@ export function createCodexEngine(deps: CodexEngineDeps): TurnEngine {
         'features.multi_agent=false',
         'features.multi_agent_v2=false',
         ...(shellMode !== 'always' ? ['features.shell_tool=false'] : []),
-        `developer_instructions=${JSON.stringify(chatScope)}`,
+        `developer_instructions=${JSON.stringify(`${chatScope} ${artifactScope(turn)}`)}`,
         'features.skill_mcp_dependency_install=false',
         'web_search="disabled"'
       ]

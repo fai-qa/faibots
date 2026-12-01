@@ -127,7 +127,7 @@ export function ProviderEditor({ provider, onClose }: { provider: ProviderConfig
               provider?.hasApiKey && !removeKey
                 ? 'A key is saved. It is never shown again; paste a new one to replace it.'
                 : kind === 'codex'
-                  ? 'Leave empty to use your `codex login` (ChatGPT plan).'
+                  ? 'Leave empty to use your existing Codex sign-in. Test the provider to confirm its billing route.'
                   : 'Stored encrypted on this computer. It never leaves the main process.'
             }
             aside={

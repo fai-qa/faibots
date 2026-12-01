@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { Bot, Entry } from '@shared/domain'
 import { createCodexEngine, type CodexLike } from './codex-engine'
 import { createHarness, type Harness } from './testing/fakes'
+import { fileTools } from '../tools/builtin/files'
 
 interface CodexRun {
   options: CodexOptions
@@ -314,6 +315,37 @@ describe('Codex engine', () => {
     expect(fake.runs[0]!.threadOptions?.sandboxMode).toBe('read-only')
     expect(fake.runs[0]!.options.configOverrides).toContain('features.shell_tool=false')
     expect(fake.runs[0]!.options.apiKey).toBe('sk-codex-key')
+  })
+
+  it.each(['ask', 'never'] as const)('explains admitted app artifact tools with %s permission without relaxing the native sandbox', async (permission) => {
+    const dm = setup([done('artifact-thread'), resumedOk], {
+      toolPermissions: { shell: 'never', write_file: permission, preview_html: permission }
+    })
+    for (const tool of fileTools({ homeDir: h.services.dataDir, skillDirsForBot: () => [] })) h.services.tools.register(tool)
+    await h.send(dm.id, 'Save a self-contained workshop.html in the workspace and preview it.')
+    await h.send(dm.id, 'Continue the same requested artifact.')
+    expect(fake.runs[1]!.resumed).toBe('artifact-thread')
+    for (const run of fake.runs) {
+      expect(run.threadOptions).toMatchObject({ sandboxMode: 'read-only', approvalPolicy: 'never' })
+      expect(run.options.configOverrides).toContain('features.shell_tool=false')
+      const setting = run.options.configOverrides!.find(value => value.startsWith('developer_instructions='))!
+      const instructions = JSON.parse(setting.slice('developer_instructions='.length)) as string
+      expect(instructions).toContain('native filesystem sandbox and faibots app tools have separate permission checks')
+      expect(instructions).toContain('only within the current requested scope')
+      expect(instructions).toContain('Never use another tool or path to bypass a denial')
+      if (permission === 'ask') {
+        expect(instructions).toContain('When the current request requires a workspace file, use the admitted mcp__faibots__write_file')
+        expect(instructions).toContain('When the current request requires an HTML preview of a saved workspace file, use the admitted mcp__faibots__preview_html')
+        expect(instructions).toContain('through the app workspace and approval checks')
+        expect(instructions).toContain('only after the tool succeeds')
+      } else {
+        expect(instructions).not.toContain('mcp__faibots__write_file')
+        expect(instructions).not.toContain('mcp__faibots__preview_html')
+      }
+    }
+    expect(h.services.store.bots.get(bot.id)?.toolPermissions).toEqual({
+      shell: 'never', write_file: permission, preview_html: permission
+    })
   })
 
   it('lets Codex write in its workspace only when shell is set to Always', async () => {

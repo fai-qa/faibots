@@ -12,7 +12,10 @@ export function useFocusTrap(root: React.RefObject<HTMLElement | null>, onEscape
     const el = root.current
     if (!el) return
     const before = document.activeElement as HTMLElement | null
-    const first = el.querySelector<HTMLElement>('[data-autofocus]') ?? el.querySelector<HTMLElement>('input, textarea, select') ?? el
+    const focusable = () => [...el.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((x) => x.offsetParent !== null)
+    const initial = focusable()
+    const preferred = el.querySelector<HTMLElement>('[data-autofocus]') ?? el.querySelector<HTMLElement>('input, textarea, select')
+    const first = preferred && initial.includes(preferred) ? preferred : initial[0] ?? el
     first.focus({ preventScroll: true })
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && onEscape) {
@@ -22,11 +25,19 @@ export function useFocusTrap(root: React.RefObject<HTMLElement | null>, onEscape
         return
       }
       if (e.key !== 'Tab') return
-      const items = [...el.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((x) => x.offsetParent !== null)
-      if (items.length === 0) return
+      const items = focusable()
+      if (items.length === 0) {
+        e.preventDefault()
+        el.focus()
+        return
+      }
       const head = items[0]!
       const tail = items[items.length - 1]!
-      if (e.shiftKey && document.activeElement === head) {
+      if (!items.includes(document.activeElement as HTMLElement)) {
+        e.preventDefault()
+        const next = e.shiftKey ? tail : head
+        next.focus()
+      } else if (e.shiftKey && document.activeElement === head) {
         e.preventDefault()
         tail.focus()
       } else if (!e.shiftKey && document.activeElement === tail) {

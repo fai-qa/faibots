@@ -29,14 +29,16 @@ Chat one-to-one or in a group. Run routines. Bring your own model providers and 
 
 ## Quick start
 
-Get the Windows x64 preview from [Releases](https://github.com/fai-qa/faibots/releases).
+Get the Windows x64 app from [Releases](https://github.com/fai-qa/faibots/releases).
 
 - **Installer:** run the release's `faibots-Setup-<version>.exe`, then open faibots.
 - **Portable ZIP:** extract the entire archive and run `Open faibots preview.cmd`. Keep the `app` folder beside the launcher. The launcher uses a separate preview profile; use the installer for website-to-app links.
 
-The preview is unsigned, so Windows may show a publisher warning. Bring your own model connection; provider charges and plan limits apply. You do not need Git or Node.js to use the packaged app.
+The current release is unsigned, so Windows may show a publisher warning. Bring your own model connection; provider charges and plan limits apply. You do not need Git or Node.js to use the packaged app.
 
 Continue with [Start with fai](#start-with-fai), or open the [documentation](https://fai-qa.github.io/faibots/#docs) for provider setup, marketplace imports and output guides.
+
+Use your existing Codex sign-in with an eligible ChatGPT plan, a supported API provider, or a compatible local model. Your plan's availability and usage limits apply; API usage is billed separately. Local models need a running compatible server. Choose a connection for each bot in its Profile. See [connection options](https://fai-qa.github.io/faibots/#docs/models), [privacy and data](https://fai-qa.github.io/faibots/#docs/privacy), and [support and updates](https://fai-qa.github.io/faibots/#docs/support).
 
 ## What you can do
 
