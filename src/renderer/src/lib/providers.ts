@@ -29,7 +29,7 @@ export const PROVIDER_KINDS: ProviderKindInfo[] = [
   {
     kind: 'claude-code',
     label: 'Claude Code',
-    description: 'Uses the Claude Code login on this computer, so it spends your Claude subscription.',
+    description: 'Uses the local Claude Code runtime and its existing sign-in. Access, billing and permitted use depend on your account and current Anthropic terms.',
     needsKey: false,
     needsBaseUrl: false,
     supportsEffort: true,
@@ -49,7 +49,7 @@ export const PROVIDER_KINDS: ProviderKindInfo[] = [
   {
     kind: 'codex',
     label: 'Codex',
-    description: 'Uses your `codex login` (ChatGPT plan) or a Codex API key.',
+    description: 'Uses your local Codex sign-in with an eligible ChatGPT plan, or an OpenAI API key billed to your API account. Usage limits apply.',
     needsKey: false,
     needsBaseUrl: false,
     supportsEffort: true,
@@ -100,7 +100,7 @@ export function billingFor(p: Pick<ProviderConfig, 'kind' | 'baseUrl' | 'hasApiK
 }
 
 export const BILLING_LABELS: Record<BillingRoute, { label: string; hint: string }> = {
-  subscription: { label: 'Subscription', hint: 'Spends your plan allowance, no per-token bill' },
+  subscription: { label: 'Subscription', hint: 'Uses your plan allowance; provider limits and any additional usage charges apply. Test the provider to confirm its billing route' },
   'api-key': { label: 'API key', hint: 'Billed per token to your API account' },
   local: { label: 'Local', hint: 'Runs on your own machine' },
   unknown: { label: 'Unknown', hint: 'Test the provider to find out how it is billed' }
