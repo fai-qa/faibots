@@ -59,6 +59,8 @@ Model availability and sign-in depend on your provider. For the exact source beh
 
 ## Start with fai
 
+fai's floating, open-frame face follows its activity in chats. Its larger welcome avatar uses 3D, with a lightweight illustration at smaller sizes. Motion follows your system's reduced-motion preference. Open fai's avatar editor to use your own picture instead.
+
 1. The app opens in your chat with **fai**, the main bot. In **Settings**, open **Models & providers**, choose **Add provider**, connect a provider you already use, and press **Test**. Choose its model on **Profile** for fai.
 2. Give fai a job. For example, “Find a bot to edit this product description. If we need an editor, propose one. Bring the revised text back here.”
 3. When a new bot is needed, review its role and model in the approval card. A specialist can use the configured default model or the model already assigned to fai.

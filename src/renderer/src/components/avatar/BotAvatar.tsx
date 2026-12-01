@@ -5,6 +5,7 @@ import { memo, useMemo } from 'react'
 import clsx from 'clsx'
 import type { AvatarShape, Bot, BotAvatar as Avatar, BotColor, BotPhase } from '@shared/domain'
 import { SHAPES } from './shapes'
+import { FaiAvatar } from './fai/FaiAvatar'
 
 interface CharacterProps {
   shape: AvatarShape
@@ -63,7 +64,7 @@ export const Character = memo(function Character({ shape, color, size, state = '
 })
 
 interface BotAvatarProps {
-  bot: Pick<Bot, 'id' | 'name'> & { avatar: Avatar }
+  bot: Pick<Bot, 'id' | 'name'> & { avatar: Avatar; isPrimary?: boolean }
   size?: number
   state?: BotPhase
   className?: string
@@ -84,6 +85,13 @@ export function BotAvatar({ bot, size = 32, state, className, attention }: BotAv
         style={{ width: size, height: size }}
         draggable={false}
       />
+    )
+  }
+  if (bot.isPrimary) {
+    return (
+      <span className={clsx('inline-flex shrink-0', ring, className)} style={{ width: size, height: size }}>
+        <FaiAvatar size={size} state={state} title={bot.name} />
+      </span>
     )
   }
   return (

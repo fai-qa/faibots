@@ -4,7 +4,7 @@ import type { Entry, EntryTrigger, RoutineRunTrigger } from '@shared/domain'
 import { useData } from '../../store/data'
 import { navigate, openDetails } from '../../store/ui'
 import { formatFull, formatTime } from '../../lib/format'
-import { Character } from '../avatar/BotAvatar'
+import { BotAvatar } from '../avatar/BotAvatar'
 import { Markdown } from './Markdown'
 
 /** "{name} had nothing to add" for a pass, including the older stored "{name} passed" event. */
@@ -24,7 +24,7 @@ export function EventLine({ entry }: { entry: Entry }) {
   return (
     <div className="flex justify-center px-4 py-1.5" title={formatFull(entry.createdAt)}>
       <div className="flex max-w-[560px] items-center gap-1.5 text-[12px] text-fg-3">
-        {bot && <Character shape={bot.avatar.shape} color={bot.avatar.color} size={15} seed={bot.id} />}
+        {bot && <BotAvatar bot={bot} size={15} />}
         {isMessage ? <Markdown text={text} className="!text-[12px] !leading-snug" /> : <span className="selectable">{text}</span>}
       </div>
     </div>

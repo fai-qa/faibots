@@ -54,7 +54,7 @@ export function ChatView({ conv }: { conv: Conversation }) {
   const empty =
     conv.kind === 'dm' && members[0] ? (
       <div className="flex flex-col items-center text-center">
-        <BotAvatar bot={members[0]} size={64} />
+        <BotAvatar bot={members[0]} size={members[0].isPrimary ? 120 : 64} state={members[0].isPrimary ? 'idle' : undefined} />
         <div className={`bot-${members[0].avatar.color} mt-3 text-[15px] font-semibold text-bot-fg`}>{members[0].name}</div>
         <p className="mt-1 max-w-[320px] text-[12.5px] text-fg-3">{members[0].description || (members[0].model.providerId ? defaultGreeting : 'Set up a model to start chatting.')}</p>
       </div>
@@ -111,6 +111,7 @@ export function dmHeaderRole(bot: Pick<Bot, 'label' | 'isPrimary'>): string | un
 
 function ChatHeader({ conv, onWho }: { conv: Conversation; onWho?: () => void }) {
   const botMap = useData((s) => s.botMap)
+  const live = useData((s) => conv.kind === 'dm' ? s.live[`${conv.id}:${conv.botIds[0]}`] : undefined)
   const detailsOpen = useUi((s) => s.detailsOpen)
   const findOpen = useUi((s) => s.findOpen)
   const members = membersOf(conv, botMap)
@@ -120,7 +121,7 @@ function ChatHeader({ conv, onWho }: { conv: Conversation; onWho?: () => void })
 
   return (
     <header className="drag flex h-[52px] shrink-0 items-center gap-3 border-b border-line-soft px-4">
-      {bot ? <BotAvatar bot={bot} size={28} /> : <GroupAvatar bots={members} size={28} />}
+      {bot ? <BotAvatar bot={bot} size={28} state={live?.stale ? undefined : live?.phase} /> : <GroupAvatar bots={members} size={28} />}
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
           <h1 className={`truncate text-[14px] font-semibold text-fg`}>{title}</h1>

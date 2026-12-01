@@ -67,3 +67,9 @@ jobs:
         run: |
           node scripts/windows-marketplace-smoke.cjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Check fai character identity and motion
+        timeout-minutes: 3
+        shell: pwsh
+        run: |
+          node tests/windows-fai-character-smoke.cjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

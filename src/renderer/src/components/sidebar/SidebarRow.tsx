@@ -98,7 +98,7 @@ export function SidebarRow({ item, compact }: { item: SidebarItem; compact: bool
     item.kind === 'group' ? (
       <GroupAvatar bots={members} size={compact ? 34 : 30} />
     ) : bot ? (
-      <BotAvatar bot={bot} size={compact ? 34 : 30} state={status?.stale ? 'idle' : status?.phase} attention={waiting} />
+      <BotAvatar bot={bot} size={compact ? 34 : 30} state={status?.stale ? undefined : status?.phase} attention={waiting} />
     ) : null
 
   if (compact) {
