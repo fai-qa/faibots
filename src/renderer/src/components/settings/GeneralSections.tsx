@@ -213,7 +213,7 @@ export function AboutSection() {
         </div>
       </dl>
       <p className="text-[12.5px] text-fg-3">
-        Everything stays on this computer. faibots only talks to the model providers and connectors you add.
+        Your chats and settings stay on this computer. Prompts go to the model providers you add, and connected tools receive what they need to run.
       </p>
       <Button
         icon={Copy}

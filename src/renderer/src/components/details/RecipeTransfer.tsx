@@ -1,0 +1,146 @@
+import { Download, Upload } from 'lucide-react'
+import { useRef, useState } from 'react'
+import type { Bot, BotRecipe } from '@shared/domain'
+import type { MarketplaceRequest } from '@shared/marketplace'
+import { MAX_RECIPE_BYTES, type RecipePreview, type RecipeTransferOptions } from '@shared/recipes'
+import { errorMessage, invoke } from '../../lib/bridge'
+import { openBot } from '../../store/actions'
+import { toast } from '../../store/ui'
+import { Button } from '../ui/Button'
+import { Dialog } from '../ui/Dialog'
+import { Field, Select } from '../ui/Field'
+
+function MemoryChoices({ options, onChange, counts, disabled }: {
+  options: RecipeTransferOptions; onChange: (options: RecipeTransferOptions) => void
+  counts?: RecipePreview['memory']; disabled?: boolean
+}) {
+  return <fieldset disabled={disabled} className="space-y-2 rounded-lg border border-line-soft p-3 text-[12.5px]">
+    <legend className="px-1 font-medium">Optional memory</legend>
+    <label className="flex items-center gap-2"><input type="checkbox" checked={!!options.includeProfileMemory}
+      onChange={e => onChange({ ...options, includeProfileMemory: e.target.checked })} />
+      Profile memory{counts ? ` (${counts.profile})` : ''}</label>
+    <label className="flex items-center gap-2"><input type="checkbox" checked={!!options.includeLogMemory}
+      onChange={e => onChange({ ...options, includeLogMemory: e.target.checked })} />
+      Remembered facts{counts ? ` (${counts.log})` : ''}</label>
+    <p className="text-fg-3">Memory is left out unless you select it. Review it for personal information.</p>
+  </fieldset>
+}
+
+function RecipeContents({ recipe }: { recipe: BotRecipe }) {
+  return <details className="rounded-lg border border-line-soft p-3 text-[12.5px]">
+    <summary className="cursor-pointer font-medium">Review instructions and included memory</summary>
+    <div className="mt-3 max-h-64 space-y-3 overflow-auto whitespace-pre-wrap break-words text-fg-2">
+      <p>{recipe.profile.description || 'No description.'}</p>
+      <p>{recipe.soul || 'No soul instructions.'}</p>
+      {recipe.skills.map((skill, index) => <div key={index}><strong>{skill.name}</strong><p>{skill.description}</p><p>{skill.content}</p></div>)}
+      {recipe.memory.map((entry, index) => <div key={index}><strong>{entry.tier === 'profile' ? 'Profile memory' : 'Remembered fact'}</strong><p>{entry.content}</p></div>)}
+    </div>
+  </details>
+}
+
+export function RecipeExportDialog({ bot, onClose }: { bot: Bot; onClose: () => void }) {
+  const [options, setOptions] = useState<RecipeTransferOptions>({})
+  const [recipe, setRecipe] = useState<BotRecipe>()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const pending = useRef(false)
+  const close = () => { if (!pending.current) onClose() }
+  const preview = async () => {
+    if (pending.current) return
+    pending.current = true
+    setBusy(true); setError('')
+    try { setRecipe(await invoke('bots:export-recipe', { id: bot.id, options })) }
+    catch (err) { setError(errorMessage(err)) }
+    finally { pending.current = false; setBusy(false) }
+  }
+  const download = () => {
+    if (!recipe) return
+    const url = URL.createObjectURL(new Blob([JSON.stringify(recipe, null, 2)], { type: 'application/json' }))
+    const a = document.createElement('a')
+    a.href = url; a.download = `${bot.handle}.faibots-bot.json`; a.click()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+    toast(`Exported ${bot.name}`, 'success'); onClose()
+  }
+  return <Dialog title={`Export ${bot.name}`} onClose={close}
+    description="Save a local recipe with this bot’s profile, instructions and skills."
+    footer={<><Button onClick={close} disabled={busy}>Cancel</Button>{recipe
+      ? <Button variant="primary" icon={Download} onClick={download}>Save recipe</Button>
+      : <Button variant="primary" onClick={() => void preview()} disabled={busy}>{busy ? 'Preparing…' : 'Preview export'}</Button>}</>}>
+    <div className="space-y-4">
+      <MemoryChoices options={options} disabled={busy} onChange={next => { setOptions(next); setRecipe(undefined) }} />
+      <p className="text-[12.5px] text-fg-3">Keys, provider accounts, connector configuration, chat history and schedules are excluded. Review free text before sharing.</p>
+      {error && <p role="alert" className="text-[12px] text-danger-fg">{error}</p>}
+      {recipe && <><p className="text-[12.5px]">{recipe.skills.length} skills · {recipe.memory.length} memory entries · {recipe.mcpServers.length} named connectors</p><RecipeContents recipe={recipe} /></>}
+    </div>
+  </Dialog>
+}
+
+export function RecipeImportDialog({ onClose, onImported, marketplace, closing, externalError }: {
+  onClose: () => void; onImported?: (bot: Bot) => void
+  marketplace?: Extract<MarketplaceRequest, { kind: 'recipe' }>
+  closing?: boolean; externalError?: string
+}) {
+  const [preview, setPreview] = useState<RecipePreview | undefined>(marketplace?.preview)
+  const [options, setOptions] = useState<RecipeTransferOptions>(() => marketplace
+    ? { connectorNames: marketplace.preview.connectors.filter(c => c.status === 'available').map(c => c.name) } : {})
+  const [working, setBusy] = useState(false)
+  const busy = working || !!closing
+  const [error, setError] = useState('')
+  const generation = useRef(0)
+  const pending = useRef(false)
+  const close = () => { if (!pending.current) { generation.current++; onClose() } }
+  const chooseFile = async (file: File | undefined) => {
+    if (!file || pending.current) return
+    pending.current = true
+    const request = ++generation.current
+    setBusy(true); setError(''); setPreview(undefined); setOptions({})
+    try {
+      if (file.size > MAX_RECIPE_BYTES) throw new Error('Recipes must be smaller than 5 MB.')
+      const input: unknown = JSON.parse(await file.text())
+      const next = await invoke('bots:preview-recipe', { recipe: input })
+      if (request !== generation.current) return
+      setPreview(next)
+      setOptions({ connectorNames: next.connectors.filter(c => c.status === 'available').map(c => c.name) })
+    } catch (err) { if (request === generation.current) setError(errorMessage(err)) }
+    finally { if (request === generation.current) { pending.current = false; setBusy(false) } }
+  }
+  const importRecipe = async () => {
+    if (!preview || pending.current || closing) return
+    pending.current = true
+    setBusy(true); setError('')
+    try {
+      const bot = marketplace
+        ? await invoke('marketplace:import', { token: marketplace.token, options })
+        : await invoke('bots:import-recipe', { recipe: preview.recipe, options })
+      toast(`Imported ${bot.name}. Choose a model in Profile.`, 'success')
+      onImported?.(bot); onClose(); void openBot(bot.id)
+    } catch (err) { setError(errorMessage(err)); pending.current = false; setBusy(false) }
+  }
+  return <Dialog title={marketplace ? "Review marketplace recipe" : "Import bot recipe"} onClose={close} width={600}
+    description="Preview a local recipe, then create a new bot. Importing does not run its instructions."
+    footer={<><Button onClick={close} disabled={busy}>Cancel</Button><Button icon={Upload} variant="primary" disabled={!preview || busy} onClick={() => void importRecipe()}>{busy ? 'Working…' : 'Create bot from recipe'}</Button></>}>
+    <div className="space-y-4">
+      {marketplace ? <p className="text-[12.5px] text-fg-3">{marketplace.entry.name} · by {marketplace.entry.creator} · version {marketplace.entry.version}. Bundled with this app. After import, choose a model in Profile before chatting.</p> : <Field label="Recipe file" hint="faibots recipe JSON, up to 5 MB."><input type="file" accept=".json,application/json" disabled={busy} onChange={e => void chooseFile(e.target.files?.[0])} className="block w-full text-[12.5px]" /></Field>}
+      {error && <p role="alert" className="text-[12px] text-danger-fg">{error}</p>}
+      {externalError && <p role="alert" className="text-[12px] text-danger-fg">{externalError}</p>}
+      {preview && <>
+        <div><h3 className="font-semibold">{preview.recipe.profile.name}</h3><p className="text-[12.5px] text-fg-3">{preview.recipe.skills.length} skills · {preview.memory.profile + preview.memory.log} optional memory entries</p></div>
+        <MemoryChoices options={options} onChange={setOptions} counts={preview.memory} disabled={busy} />
+        <fieldset disabled={busy} className="space-y-2 rounded-lg border border-line-soft p-3 text-[12.5px]"><legend className="px-1 font-medium">Local connectors</legend>
+          {!preview.connectors.length && <p className="text-fg-3">No connectors selected.</p>}
+          {preview.connectors.map(c => <label key={c.name} className="flex items-center gap-2"><input type="checkbox" disabled={c.status !== 'available'} checked={options.connectorNames?.includes(c.name) ?? false}
+            onChange={e => setOptions({ ...options, connectorNames: e.target.checked ? [...(options.connectorNames ?? []), c.name] : options.connectorNames?.filter(name => name !== c.name) })} />
+            <span className="min-w-0 break-words">{c.name} · {c.status}</span></label>)}
+        </fieldset>
+        <fieldset disabled={busy} className="space-y-2 rounded-lg border border-line-soft p-3 text-[12.5px]"><legend className="px-1 font-medium">Permission changes</legend>
+          {!preview.permissions.length && <p className="text-fg-3">No tool overrides in this recipe. Local permission defaults apply.</p>}
+          {preview.permissions.map(p => <Field key={p.toolName} label={`${p.toolName} · recipe: ${p.requested}`} hint={p.locked ? 'Denied by your local settings.' : undefined}><Select disabled={p.locked} value={options.permissionOverrides?.[p.toolName] ?? p.effective}
+            onChange={e => setOptions({ ...options, permissionOverrides: { ...options.permissionOverrides, [p.toolName]: e.target.value as 'ask' | 'never' } })}>
+            <option value="ask">Ask for approval</option><option value="never">Never allow</option></Select></Field>)}
+        </fieldset>
+        <RecipeContents recipe={preview.recipe} />
+        <ul className="list-disc space-y-1 pl-4 text-[12px] text-fg-3">{preview.warnings.map(w => <li key={w}>{w}</li>)}</ul>
+      </>}
+    </div>
+  </Dialog>
+}

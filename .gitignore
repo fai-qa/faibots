@@ -7,3 +7,17 @@ release/
 .env.*
 # local runtime data is never committed
 .faibots-data/
+
+# Private analysis, captures and local databases stay outside source control
+.research/
+.evidence/
+.captures/
+*.har
+*.pcap
+*.pcapng
+*.saz
+*.asar
+*.dmp
+*.sqlite
+*.sqlite3
+faibots.db*

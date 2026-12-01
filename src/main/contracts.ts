@@ -444,8 +444,9 @@ export interface ToolBridge {
 // ---------------------------------------------------------------------------
 
 export interface RecipeService {
-  exportRecipe(botId: Id): BotRecipe
-  importRecipe(recipe: BotRecipe): Bot
+  previewRecipe(input: unknown): import('@shared/recipes').RecipePreview
+  exportRecipe(botId: Id, options?: import('@shared/recipes').RecipeTransferOptions): BotRecipe
+  importRecipe(recipe: unknown, options?: import('@shared/recipes').RecipeTransferOptions): Bot
 }
 
 // ---------------------------------------------------------------------------
@@ -567,6 +568,12 @@ export interface WebhookStatus {
 // ---------------------------------------------------------------------------
 
 export interface Services {
+  marketplace?: import('./marketplace/service').MarketplaceHandoff
+  meetings?: import('./meetings/service').MeetingService
+  knowledge?: import('./knowledge/service').KnowledgeService
+  contextCapture?: ReturnType<typeof import('./platform/context-capture').createContextCapture>
+  skillReview?: ReturnType<typeof import('./skills/review').createSkillReviewService>
+  plugins?: ReturnType<typeof import('./plugins/service').createPluginService>
   dataDir: string
   bus: EventBus
   store: Store

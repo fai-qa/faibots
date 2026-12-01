@@ -1,8 +1,10 @@
+import { meetingPages } from '../meetings/pages'
 import type { ContentInvoke } from '@shared/project-content'
 import type { Id } from '@shared/domain'
 import type { Services } from '../contracts'
 import type { PlatformStore } from '../store'
 import { acceptedWorkPages } from '../store/accepted-work-pages'
+import { readPageEvidence } from '../store/page-evidence'
 import { createSnapshotService } from '../attachments/snapshots'
 import { prepareNoteReader, revisionText } from '../attachments/project-reads'
 
@@ -17,6 +19,11 @@ export function projectContentHandlers(s: Services, store: PlatformStore): Handl
       changed(String(row.project_id))
   }
   const readPage = (projectId: Id, pageId: Id) => {
+    const meeting = meetingPages(store).read(projectId, pageId)
+    if (meeting) {
+      const verified = readPageEvidence(store, s, projectId, pageId)
+      return { body: verified.body, sources: verified.sources.map(({ name, sha256 }) => ({ name, sha256 })) }
+    }
     const work = workPages.read(projectId, pageId)
     if (work) return work
     const page = store.projectContent.pages(projectId).find((p) => p.id === pageId)
@@ -36,7 +43,7 @@ export function projectContentHandlers(s: Services, store: PlatformStore): Handl
     },
     'content:project': ({ projectId }) => {
       const content = store.projectContent.overview(projectId)
-      return { ...content, pages: [...content.pages, ...workPages.list(projectId)].sort((a,b) => b.createdAt-a.createdAt) }
+      return { ...content, pages: [...content.pages, ...workPages.list(projectId), ...meetingPages(store).list(projectId)].sort((a,b) => b.createdAt-a.createdAt) }
     },
     'content:select': ({ projectId, itemId, selected }) => {
       store.projectContent.select(projectId, itemId, selected)

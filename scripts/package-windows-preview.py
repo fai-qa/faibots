@@ -16,6 +16,7 @@ Build {commit}
 
 Extract the whole ZIP. Double-click Open faibots preview.cmd.
 Keep the app folder next to the launcher. This local preview is unsigned.
+See Capability guide.md for meetings, reviewed changes, recipes and local plugins.
 
 Open Settings > Models & providers and test a provider you already use.
 Choose its model in the profile for fai. For a trial with fictional quotes,
@@ -59,6 +60,7 @@ def assemble(app, target):
         with zipfile.ZipFile(temporary, "x", zipfile.ZIP_DEFLATED, compresslevel=3) as archive:
             guide = GUIDE.format(commit=commit).replace("\n", "\r\n")
             archive.writestr(f"{TOP}/Read me.txt", guide.encode("utf-8"))
+            archive.write(SOURCE / "docs/CAPABILITIES.md", f"{TOP}/Capability guide.md")
             archive.writestr(f"{TOP}/THIRD_PARTY_LICENSES/affectui-Pro.txt", (pro + "\n").encode("utf-8"))
             launcher_name = "Open faibots preview.cmd"
             launcher = (SOURCE / "scripts" / launcher_name).read_text(encoding="utf-8").replace("\n", "\r\n")

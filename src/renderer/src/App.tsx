@@ -18,6 +18,7 @@ import { ProjectView } from './components/journey/ProjectView'
 import { CommandPalette } from './components/palette/CommandPalette'
 import { SettingsOverlay } from './components/settings/SettingsOverlay'
 import { ErrorBoundary } from './components/shell/ErrorBoundary'
+import { MarketplaceImportHost } from './components/details/MarketplaceImportHost'
 import { NewBotDialogHost } from './components/sidebar/NewBotDialog'
 import { Sidebar } from './components/sidebar/Sidebar'
 import { Button } from './components/ui/Button'
@@ -112,6 +113,7 @@ function Shell() {
       <SettingsOverlay />
       <CommandPalette />
       <NewBotDialogHost />
+      <MarketplaceImportHost />
       <NewProjectDialogHost />
       <AvatarEditorHost />
       <ConfirmHost />

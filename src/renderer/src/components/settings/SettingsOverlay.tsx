@@ -1,3 +1,4 @@
+import { PluginsTab } from './PluginsTab'
 import clsx from 'clsx'
 import { AlarmClock, ChartColumn, Cpu, Info, Palette, Plug, Settings, ShieldCheck, Folder, X, type LucideIcon } from 'lucide-react'
 import { useRef } from 'react'
@@ -14,6 +15,7 @@ export const SETTINGS_SECTIONS: { id: SettingsSection; label: string; icon: Luci
   { id: 'general', label: 'General', icon: Settings, description: 'Your name, notifications and the model new bots start with.' },
   { id: 'providers', label: 'Models & providers', icon: Cpu, description: 'Where your bots get their models, and how each route is paid for.' },
   { id: 'connectors', label: 'Connectors', icon: Plug, description: 'MCP servers that give bots tools like GitHub, Notion or your files.' },
+  { id: 'plugins', label: 'Plugins', icon: Plug, description: 'Preview and manage local bundles of skills and connectors.' },
   { id: 'permissions', label: 'Permissions', icon: ShieldCheck, description: 'What every bot may do without asking. Each bot can override these.' },
   { id: 'background', label: 'Background & routines', icon: AlarmClock, description: 'Keep faibots running so routines can work, and let other apps start them.' },
   { id: 'usage', label: 'Usage', icon: ChartColumn, description: 'Turns and tokens per bot, from every model call your bots made.' },
@@ -71,6 +73,7 @@ function SettingsPanel({ section }: { section: SettingsSection }) {
             <IconButton icon={X} label="Close settings" onClick={close} />
           </header>
           <div className="scroll-y min-h-0 flex-1 px-7 pb-8 pt-2">
+            {section === 'plugins' && <PluginsTab />}
             {section === 'general' && <GeneralSection />}
             {section === 'providers' && <ProvidersSection />}
             {section === 'connectors' && <ConnectorsSection />}

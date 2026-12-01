@@ -11,6 +11,16 @@ import { resolveDefaultUserData } from './platform/user-data'
 import { createPlatformServices } from './platform-services'
 import { deliverWorkReplies } from './agent/work-brief-tools'
 import { createRuntimeServices } from './runtime-services'
+import { createKnowledgeService } from './knowledge/service'
+import { knowledgeProposalTool } from './knowledge/tool'
+import { createContextCapture } from './platform/context-capture'
+import { createSkillReviewService } from './skills/review'
+import { installMeetingCapture } from './platform/meeting-capture'
+import { createPluginService } from './plugins/service'
+import { createMeetingService } from './meetings/service'
+import { createMarketplaceHandoff } from './marketplace/service'
+import { installMarketplaceProtocol } from './marketplace/protocol'
+import { registerHtmlPreviewScheme, installHtmlPreviewProtocol, installHtmlPreviewWindow } from './platform/html-preview'
 
 let mainWindow: BrowserWindow | null = null
 let services: Services | undefined
@@ -31,7 +41,22 @@ const bus: EventBus = {
   }
 }
 
+let marketplaceFocusRequested = false
+const marketplace = createMarketplaceHandoff({
+  recipes: () => {
+    if (!services) throw new Error('faibots is still starting.')
+    return services.recipes
+  },
+  notify: () => bus.emit('marketplace:changed', { at: Date.now() }),
+  imported: () => { if (services) bus.emit('bots:changed', { bots: services.store.bots.list() }) },
+  focus: () => {
+    marketplaceFocusRequested = true
+    if (app.isReady() && services) focusWindow()
+  }
+})
+
 function createWindow(): BrowserWindow {
+  marketplace.rendererUnavailable()
   const win = new BrowserWindow({
     width: 1280,
     height: 820,
@@ -44,12 +69,17 @@ function createWindow(): BrowserWindow {
       preload: join(__dirname, '../preload/index.cjs'),
       contextIsolation: true,
       sandbox: true,
-      nodeIntegration: false
+      nodeIntegration: false,
+      nodeIntegrationInSubFrames: false
     }
   })
 
+  installMeetingCapture(win)
+  installHtmlPreviewWindow(win)
+  win.webContents.on('did-start-loading', () => marketplace.rendererUnavailable())
   win.once('ready-to-show', () => {
-    if (!(startHidden && keepRunning()) || shownOnce) win.show()
+    if (!(startHidden && keepRunning()) || shownOnce || marketplaceFocusRequested) win.show()
+    if (marketplaceFocusRequested) { win.focus(); marketplaceFocusRequested = false }
     shownOnce = true
   })
 
@@ -88,7 +118,7 @@ function createWindow(): BrowserWindow {
   }
   win.webContents.once('did-finish-load', () => win.webContents.send('app:ready', { at: Date.now() }))
   win.on('closed', () => {
-    if (mainWindow === win) mainWindow = null
+    if (mainWindow === win) { mainWindow = null; marketplace.rendererUnavailable() }
   })
   return win
 }
@@ -159,7 +189,14 @@ function startServices(): Services {
   })
   const base = { ...platform, bus, dataDir }
   const runtime = createRuntimeServices(base)
-  const all: Services = { ...base, ...runtime }
+  const all: Services = { ...base, ...runtime, marketplace }
+  all.meetings = createMeetingService({ ...all, store: platform.store })
+  all.meetings.recover()
+  all.knowledge = createKnowledgeService({ store: platform.store, memory: all.memory, skills: all.skills })
+  all.tools.register(knowledgeProposalTool(all.knowledge))
+  all.contextCapture = createContextCapture(dataDir)
+  all.skillReview = createSkillReviewService({ skills: all.skills })
+  all.plugins = createPluginService({ dataDir, db: platform.store.db, skills: all.skills, mcp: all.mcp, bus })
 
   const notifier = createNotifier({
     store: all.store,
@@ -213,6 +250,7 @@ async function shutdown(): Promise<void> {
   // Routines and webhooks first (they start turns), then turns (they use the bridge and MCP
   // servers); every step runs even if one fails, so MCP child processes never outlive the app.
   const steps = (async () => {
+    s.meetings?.shutdown()
     await Promise.allSettled([s.routines.shutdown(), s.webhooks.close()])
     await s.runtime.shutdown().catch((err) => console.error('[main] runtime shutdown failed:', err))
     await Promise.allSettled([s.mcp.shutdown(), s.bridge.shutdown()])
@@ -246,7 +284,14 @@ if (profileError) {
 } else if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
-  app.on('second-instance', () => focusWindow())
+  registerHtmlPreviewScheme()
+  installMarketplaceProtocol(app, marketplace, {
+    argv: process.argv, smoke: !!process.env['FAIBOTS_SMOKE_ELECTRON'], customProfile: !!explicitProfile(),
+    focus: () => {
+      if (app.isReady() && services) focusWindow()
+      else marketplaceFocusRequested = true
+    }
+  })
 
   // Windows ties toasts to this id; it must match the installer's appId.
   if (process.platform === 'win32') app.setAppUserModelId('com.faibots.app')
@@ -257,6 +302,7 @@ if (profileError) {
 
   app.whenReady().then(() => {
     try {
+      installHtmlPreviewProtocol()
       services = startServices()
       const getWindow = () => mainWindow
       registerHandlers(buildHandlers(services, getWindow), getWindow)

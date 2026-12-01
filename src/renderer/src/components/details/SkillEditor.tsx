@@ -1,17 +1,19 @@
 // New / edit skill: Name, "Use when…", Markdown instructions.
 
 import { Trash } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Bot, Id, SkillWithBody } from '@shared/domain'
+import type { SkillEditPreview } from '@shared/skill-review'
 import { errorMessage, invoke } from '../../lib/bridge'
 import { useData } from '../../store/data'
 import { confirmDialog, toast } from '../../store/ui'
-import { run, updateBot } from '../../store/actions'
+import { updateBot } from '../../store/actions'
 import { Button } from '../ui/Button'
 import { Dialog } from '../ui/Dialog'
 import { Field, TextArea, TextInput } from '../ui/Field'
 import { Spinner } from '../ui/Badge'
 import { Toggle } from '../ui/Toggle'
+import { SkillDiff } from './SkillDiff'
 
 function slugPreview(text: string): string {
   return text
@@ -31,60 +33,94 @@ export function SkillEditor({ skillId, bot, onClose }: { skillId: Id | null; bot
   const [isPrivate, setPrivate] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+  const [revision, setRevision] = useState<string>()
+  const [preview, setPreview] = useState<SkillEditPreview | null>(null)
+  const [notice, setNotice] = useState('')
+  const busy = useRef(false), mounted = useRef(true)
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
 
   useEffect(() => {
     if (!skillId) return
-    invoke('skills:get', { id: skillId }).then(
-      (s) => {
+    let alive = true
+    invoke('skills:read-for-edit', { id: skillId }).then(
+      ({ skill: s, revision: nextRevision }) => {
+        if (!alive) return
         setLoaded(s)
+        setRevision(nextRevision)
         setName(s.name)
         setDescription(s.description)
         setBody(s.body)
         setLoading(false)
       },
       (err: unknown) => {
+        if (!alive) return
         setError(errorMessage(err))
         setLoading(false)
       }
     )
+    return () => { alive = false }
   }, [skillId])
 
   const readOnly = !!loaded?.readOnly
   const slug = slugPreview(name)
 
   const save = async () => {
+    if (busy.current) return
     setError(null)
     if (!slug) return setError('Use at least one letter (a–z) or number')
     if (!description.trim()) return setError('Required. Describe when to use this skill.')
     if (!body.trim()) return setError('Write the instructions the Bot follows.')
-    setSaving(true)
+    busy.current = true; setSaving(true)
     try {
-      const saved = await invoke('skills:save', {
-        id: loaded?.id,
-        name,
-        description: description.trim(),
-        body,
-        ownerBotId: loaded ? loaded.ownerBotId : isPrivate ? bot?.id : undefined
-      })
+      if (skillId && !loaded) throw new Error('The original skill is unavailable. Your draft has been kept.')
+      if (!preview) {
+        const next = await invoke('skills:preview-edit', { input: {
+          id: loaded?.id, name, description: description.trim(), body,
+          ownerBotId: loaded ? loaded.ownerBotId : isPrivate ? bot?.id : undefined
+        }, expectedRevision: revision })
+        if (mounted.current) setPreview(next)
+        return
+      }
+      const saved = await invoke('skills:apply-edit', { token: preview.token })
       // A new library skill made from a bot's tab is assigned to that bot straight away.
       if (!loaded && bot && !isPrivate) {
         const current = useData.getState().botMap.get(bot.id)
         if (current && !current.skillIds.includes(saved.id)) await updateBot(bot.id, { skillIds: [...current.skillIds, saved.id] })
       }
       toast(loaded ? `Saved ${saved.name}` : `Added ${saved.name}`, 'success')
-      onClose()
+      if (mounted.current) onClose()
     } catch (err) {
-      setError(errorMessage(err))
+      if (mounted.current) { setPreview(null); setError(errorMessage(err)) }
     } finally {
-      setSaving(false)
+      busy.current = false; if (mounted.current) setSaving(false)
     }
   }
 
   const remove = async () => {
-    if (!loaded) return
-    const ok = await confirmDialog({ title: 'Delete this skill?', body: 'This action cannot be undone.', confirmLabel: 'Delete Skill', danger: true })
-    if (ok && (await run('skills:delete', { id: loaded.id }, "Couldn't delete the skill."))) onClose()
+    if (!loaded || !revision || busy.current) return
+    busy.current = true; setSaving(true); setError(null)
+    try {
+      const ok = await confirmDialog({ title: 'Delete this skill?', body: 'This action cannot be undone.', confirmLabel: 'Delete Skill', danger: true })
+      if (!ok) return
+      await invoke('skills:delete-reviewed', { id: loaded.id, expectedRevision: revision })
+      if (mounted.current) onClose()
+    }
+    catch (err) { if (mounted.current) { setError(errorMessage(err)); setPreview(null) } }
+    finally { busy.current = false; if (mounted.current) setSaving(false) }
   }
+
+  const loadLatest = async () => {
+    if (!skillId || busy.current) return
+    busy.current = true; setSaving(true); setError(null); setPreview(null)
+    try {
+      const latest = await invoke('skills:read-for-edit', { id: skillId })
+      if (mounted.current) {
+        setLoaded(latest.skill); setRevision(latest.revision)
+        setNotice('The original now shows the latest saved version. Your draft is unchanged. Review changes before applying.')
+      }
+    } catch (err) { if (mounted.current) setError(errorMessage(err)) } finally { busy.current = false; if (mounted.current) setSaving(false) }
+  }
+  const close = () => { if (!busy.current) onClose() }
 
   return (
     <Dialog
@@ -92,24 +128,24 @@ export function SkillEditor({ skillId, bot, onClose }: { skillId: Id | null; bot
       description={
         readOnly ? `Read-only. Found in ${loaded?.dir}` : 'Describe a repeatable way of working so the Bot completes the task the same way every time.'
       }
-      onClose={onClose}
+      onClose={close}
       width={680}
       footer={
         readOnly ? (
-          <Button onClick={onClose}>Close</Button>
+          <Button onClick={close}>Close</Button>
         ) : (
           <>
             {loaded && (
-              <Button variant="danger-ghost" icon={Trash} onClick={() => void remove()}>
+              <Button variant="danger-ghost" icon={Trash} disabled={saving || loading} onClick={() => void remove()}>
                 Delete Skill
               </Button>
             )}
             <span className="flex-1" />
-            <Button variant="ghost" onClick={onClose}>
+            <Button variant="ghost" disabled={saving} onClick={close}>
               Cancel
             </Button>
-            <Button variant="primary" onClick={() => void save()} disabled={saving || loading}>
-              {saving ? 'Saving…' : 'Save skill'}
+            <Button variant="primary" onClick={() => void save()} disabled={saving || loading || (!!skillId && !loaded)}>
+              {saving ? 'Working…' : preview ? 'Apply reviewed changes' : 'Review changes'}
             </Button>
           </>
         )
@@ -122,18 +158,18 @@ export function SkillEditor({ skillId, bot, onClose }: { skillId: Id | null; bot
       ) : (
         <div className="space-y-4">
           <Field label="Name" hint={slug && slug !== name ? `Saved as ${slug}` : 'Lowercase words with dashes, like weekly-report'}>
-            <TextInput value={name} onChange={(e) => setName(e.target.value)} disabled={readOnly} placeholder="weekly-report" mono data-autofocus />
+            <TextInput value={name} onChange={(e) => { setName(e.target.value); setPreview(null) }} disabled={readOnly || saving} placeholder="weekly-report" mono data-autofocus />
           </Field>
           <Field label="Use when…" hint="Required. Describe when to use this skill.">
             <TextInput
               value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              disabled={readOnly}
+              onChange={(e) => { setDescription(e.target.value); setPreview(null) }}
+              disabled={readOnly || saving}
               placeholder="Use when writing the Friday status report"
             />
           </Field>
           <Field label="Instructions" hint="Markdown instructions the Bot follows when it runs this skill.">
-            <TextArea value={body} onChange={(e) => setBody(e.target.value)} disabled={readOnly} rows={14} mono className="min-h-[260px]" placeholder={'# Weekly report\n\n1. …'} />
+            <TextArea value={body} onChange={(e) => { setBody(e.target.value); setPreview(null) }} disabled={readOnly || saving} rows={14} mono className="min-h-[260px]" placeholder={'# Weekly report\n\n1. …'} />
           </Field>
           {loaded && loaded.resources.length > 0 && (
             <div>
@@ -151,10 +187,12 @@ export function SkillEditor({ skillId, bot, onClose }: { skillId: Id | null; bot
                 <span className="block text-ui font-medium text-fg">Keep it private to {bot.name}</span>
                 <span className="block text-[12px] text-fg-3">Off: it goes in your library, and {bot.name} can use it now.</span>
               </span>
-              <Toggle label={`Private to ${bot.name}`} checked={isPrivate} onChange={setPrivate} />
+              <Toggle label={`Private to ${bot.name}`} checked={isPrivate} disabled={saving} onChange={(value) => { setPrivate(value); setPreview(null) }} />
             </label>
           )}
-          {error && <p className="text-[12.5px] text-danger-fg">{error}</p>}
+          {notice && <p role="status" className="text-[12px] text-fg-3">{notice}</p>}
+          {preview && <SkillDiff original={preview.original} modified={preview.modified} />}
+          {error && <div className="space-y-2"><p role="alert" className="text-[12.5px] text-danger-fg">{error}</p>{skillId && <Button size="sm" disabled={saving} onClick={() => void loadLatest()}>Load latest for comparison</Button>}</div>}
         </div>
       )}
     </Dialog>

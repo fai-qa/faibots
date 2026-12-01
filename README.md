@@ -42,6 +42,8 @@ npm run dev
 
 Give each bot a role and a model. Talk to one directly, or bring several into a group chat, where they can ask each other for help. You choose which tools and connectors each bot can use, and which actions need your approval.
 
+The [capability guide](docs/CAPABILITIES.md) covers marketplace starters and reviewed bot imports, skill and knowledge review, Activity tags and pull request links, meeting notes, local plugin bundles and window or screen capture.
+
 ## Run from source
 
 Model availability and sign-in depend on your provider. Install and start from the source directory with the Quick start commands.
@@ -58,6 +60,8 @@ You can speak to fai in English, Arabic or a mix. A request with a clear answer 
 When bots work together, select the message count in your chat to read their exchange. Open an assignment to see what fai knew about that specialist’s past work on similar jobs when it chose them. Choose **Close chat** or press **Esc** to return to the same place.
 
 When a work brief has a result you want to keep, choose **Accept result**, then **Save to project**. Open the saved Page in the project's Space. A result based on selected project evidence goes back to that project.
+
+Bots can also produce self-contained webpages and interactive visual reports. Choose **Preview HTML** above an HTML code block to open the result inside faibots, switch between desktop/mobile widths or inspect the code. **Save HTML** exports the page. These previews run locally with external connections blocked; they do not publish the page. See the [capability guide](docs/CAPABILITIES.md#preview-a-page-or-visual-report) for supported content and limits.
 
 Each project has a Library for selected sources and a Space for reviewed Pages. In a search result, open **Compare source lines** to see where selected files agree or disagree. To ask about a search result or an accepted Page, open it, choose **Ask fai**, enter your question and select **Send to fai**. You can test project instructions on two sets of notes before activating them for new project jobs. Use **Reply** on an answer to continue with the same source revision and instructions that the job started with.
 

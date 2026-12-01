@@ -5,9 +5,9 @@ import type { Id } from '@shared/domain'
 
 export type Route = { kind: 'conversation'; id: Id } | { kind: 'project'; id: Id; pageId?: Id } | { kind: 'new-chat' } | { kind: 'home' }
 
-export type DetailsTab = 'profile' | 'memory' | 'skills' | 'routines' | 'tools' | 'connectors'
+export type DetailsTab = 'review' | 'activity' | 'meetings' | 'profile' | 'memory' | 'skills' | 'routines' | 'tools' | 'connectors'
 
-export type SettingsSection = 'general' | 'providers' | 'connectors' | 'permissions' | 'background' | 'usage' | 'appearance' | 'workspace' | 'about'
+export type SettingsSection = 'plugins' | 'general' | 'providers' | 'connectors' | 'permissions' | 'background' | 'usage' | 'appearance' | 'workspace' | 'about'
 
 export interface Draft {
   text: string

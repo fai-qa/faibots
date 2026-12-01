@@ -1,3 +1,13 @@
+import { MARKETPLACE_CHANNELS, type MarketplaceInvoke } from './marketplace'
+import { HTML_PREVIEW_CHANNELS, type HtmlPreviewInvoke } from './html-preview'
+import { KNOWLEDGE_CHANNELS, type KnowledgeReviewInvoke } from './knowledge-review'
+import { CAPTURE_CHANNELS, type CaptureInvoke } from './capture'
+import { TASK_METADATA_CHANNELS, type TaskMetadataInvoke } from './task-metadata'
+import { SKILL_REVIEW_CHANNELS, type SkillReviewInvoke } from './skill-review'
+import { PLUGIN_CHANNELS, type PluginInvoke } from './plugins'
+import type { ActivityInvoke } from './activity'
+import type { RecipePreview, RecipeTransferOptions } from './recipes'
+import { MEETING_CHANNELS, type MeetingInvoke } from './meetings'
 import type { WorkBrief, WorkReply, WorkScope } from './work-brief'
 // Typed contract between the renderer and the main process.
 // Every request/response channel and every push event is declared here once;
@@ -102,7 +112,7 @@ export interface ArtifactWithRevisions {
   content?: string
 }
 
-export interface InvokeMap extends ContentInvoke, TurnContextInvoke, SessionInvoke, ImprovementInvoke, EscalationInvoke, ExchangeActivityInvoke {
+export interface InvokeMap extends HtmlPreviewInvoke, MarketplaceInvoke, KnowledgeReviewInvoke, CaptureInvoke, MeetingInvoke, PluginInvoke, ActivityInvoke, TaskMetadataInvoke, SkillReviewInvoke, ContentInvoke, TurnContextInvoke, SessionInvoke, ImprovementInvoke, EscalationInvoke, ExchangeActivityInvoke {
   'work:list': { req: { conversationId: Id }; res: WorkBrief[] }
   'work:scope': { req: { conversationId: Id; id: Id }; res: WorkScope }
   'work:decide': { req: WorkReply & { conversationId: Id }; res: WorkBrief }
@@ -113,8 +123,9 @@ export interface InvokeMap extends ContentInvoke, TurnContextInvoke, SessionInvo
   'bots:create': { req: NewBot; res: Bot }
   'bots:update': { req: { id: Id; patch: Partial<Omit<Bot, 'id' | 'createdAt' | 'updatedAt'>> }; res: Bot }
   'bots:delete': { req: { id: Id }; res: void }
-  'bots:export-recipe': { req: { id: Id }; res: BotRecipe }
-  'bots:import-recipe': { req: { recipe: BotRecipe }; res: Bot }
+  'bots:export-recipe': { req: { id: Id; options?: RecipeTransferOptions }; res: BotRecipe }
+  'bots:preview-recipe': { req: { recipe: unknown }; res: RecipePreview }
+  'bots:import-recipe': { req: { recipe: unknown; options?: RecipeTransferOptions }; res: Bot }
 
   // Conversations
   'conv:list': { req: void; res: Conversation[] }
@@ -229,6 +240,8 @@ export interface InvokeMap extends ContentInvoke, TurnContextInvoke, SessionInvo
 }
 
 export interface EventMap {
+  'marketplace:changed': { at: number }
+  'meetings:changed': { botId: string }
   'work:changed': { conversationId: Id }
   'app:ready': { at: number }
   /** An entry was created or replaced (also fires when streaming finishes). */
@@ -258,6 +271,9 @@ export type EventChannel = keyof EventMap
 
 
 export const INVOKE_CHANNELS = [
+  ...HTML_PREVIEW_CHANNELS,
+  ...MARKETPLACE_CHANNELS,
+  ...KNOWLEDGE_CHANNELS, ...CAPTURE_CHANNELS, ...MEETING_CHANNELS, ...PLUGIN_CHANNELS, ...TASK_METADATA_CHANNELS, ...SKILL_REVIEW_CHANNELS, 'activity:list', 'bots:preview-recipe',
   ...CONTENT_CHANNELS,
   'work:list', 'work:scope', 'work:decide',
   'context:turns',
@@ -287,6 +303,8 @@ export const INVOKE_CHANNELS = [
 ] as const satisfies readonly InvokeChannel[]
 
 export const EVENT_CHANNELS = [
+  'marketplace:changed',
+  'meetings:changed',
   'work:changed',
   'app:ready', 'conv:entry', 'conv:delta', 'conv:changed', 'conv:deleted', 'bot:state',
   'bots:changed', 'skills:changed', 'memory:changed', 'mcp:changed', 'routines:changed', 'journey:changed',
