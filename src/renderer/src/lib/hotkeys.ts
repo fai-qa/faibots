@@ -3,7 +3,7 @@
 
 import { useEffect } from 'react'
 import { useData } from '../store/data'
-import { goBack, goForward, navigate, openDetails, useUi } from '../store/ui'
+import { goBack, goForward, navigate, openDetails, toggleSidebar, useUi } from '../store/ui'
 import { openBot } from '../store/actions'
 import { isMac } from './format'
 import { sidebarOrder, type SidebarItem } from './sidebar'
@@ -57,7 +57,7 @@ export function useGlobalHotkeys(): void {
       if (mod && shift && code === 'KeyW') return act(() => openDetails('skills'))
       if (mod && !shift && code === 'KeyI') return act(() => useUi.setState((s) => ({ focusComposer: s.focusComposer + 1 })))
       if (mod && alt && code === 'KeyB') return act(() => useUi.setState((s) => ({ detailsOpen: !s.detailsOpen })))
-      if (mod && !shift && !alt && code === 'KeyB') return act(() => useUi.setState((s) => ({ compactSidebar: !s.compactSidebar })))
+      if (mod && !shift && !alt && code === 'KeyB') return act(toggleSidebar)
       if (mod && code === 'BracketLeft') return act(goBack)
       if (mod && code === 'BracketRight') return act(goForward)
 

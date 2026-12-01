@@ -5,6 +5,7 @@ import { CAPTURE_CHANNELS, type CaptureInvoke } from './capture'
 import { TASK_METADATA_CHANNELS, type TaskMetadataInvoke } from './task-metadata'
 import { SKILL_REVIEW_CHANNELS, type SkillReviewInvoke } from './skill-review'
 import { PLUGIN_CHANNELS, type PluginInvoke } from './plugins'
+import { CONNECTOR_AUTH_CHANNELS, type ConnectorAuthInvoke } from './connector-auth'
 import type { ActivityInvoke } from './activity'
 import type { RecipePreview, RecipeTransferOptions } from './recipes'
 import { MEETING_CHANNELS, type MeetingInvoke } from './meetings'
@@ -112,7 +113,7 @@ export interface ArtifactWithRevisions {
   content?: string
 }
 
-export interface InvokeMap extends HtmlPreviewInvoke, MarketplaceInvoke, KnowledgeReviewInvoke, CaptureInvoke, MeetingInvoke, PluginInvoke, ActivityInvoke, TaskMetadataInvoke, SkillReviewInvoke, ContentInvoke, TurnContextInvoke, SessionInvoke, ImprovementInvoke, EscalationInvoke, ExchangeActivityInvoke {
+export interface InvokeMap extends ConnectorAuthInvoke, HtmlPreviewInvoke, MarketplaceInvoke, KnowledgeReviewInvoke, CaptureInvoke, MeetingInvoke, PluginInvoke, ActivityInvoke, TaskMetadataInvoke, SkillReviewInvoke, ContentInvoke, TurnContextInvoke, SessionInvoke, ImprovementInvoke, EscalationInvoke, ExchangeActivityInvoke {
   'work:list': { req: { conversationId: Id }; res: WorkBrief[] }
   'work:scope': { req: { conversationId: Id; id: Id }; res: WorkScope }
   'work:decide': { req: WorkReply & { conversationId: Id }; res: WorkBrief }
@@ -274,7 +275,7 @@ export type EventChannel = keyof EventMap
 export const INVOKE_CHANNELS = [
   ...HTML_PREVIEW_CHANNELS,
   ...MARKETPLACE_CHANNELS,
-  ...KNOWLEDGE_CHANNELS, ...CAPTURE_CHANNELS, ...MEETING_CHANNELS, ...PLUGIN_CHANNELS, ...TASK_METADATA_CHANNELS, ...SKILL_REVIEW_CHANNELS, 'activity:list', 'bots:preview-recipe',
+  ...CONNECTOR_AUTH_CHANNELS, ...KNOWLEDGE_CHANNELS, ...CAPTURE_CHANNELS, ...MEETING_CHANNELS, ...PLUGIN_CHANNELS, ...TASK_METADATA_CHANNELS, ...SKILL_REVIEW_CHANNELS, 'activity:list', 'bots:preview-recipe',
   ...CONTENT_CHANNELS,
   'work:list', 'work:scope', 'work:decide',
   'context:turns',

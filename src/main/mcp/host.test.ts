@@ -134,6 +134,46 @@ describe('McpHost', () => {
     expect(bus.of('mcp:changed').length).toBeGreaterThan(0)
   })
 
+  it('validates browser sign-in configs and reports account state separately from transport readiness', async () => {
+    await host.shutdown()
+    const values = new Map<string, string>()
+    host = createMcpHost({ db: store.db, bus, homeDir: dir, store, connector,
+      secrets: { getConnectorAuth: (id) => values.get(id), setConnectorAuth: (id, value) => { if (value === null) values.delete(id); else values.set(id, value) } },
+      openExternal: async () => { throw new Error('Tests must not open a browser') }
+    })
+    const input = { ...stdio('Browser app'), transport: 'http' as const, url: 'https://apps.example.com/mcp', authMode: 'oauth' as const }
+    expect(() => host.save({ ...input, transport: 'stdio' })).toThrow(/remote HTTP/)
+    expect(() => host.save({ ...input, url: 'http://apps.example.com/mcp' })).toThrow(/HTTPS/)
+    expect(() => host.save({ ...input, headers: { Authorization: 'Bearer fictional' } })).toThrow(/manual headers/)
+    const saved = host.save(input)
+    values.set(saved.id, JSON.stringify({ url: saved.url, redirectUri: 'http://127.0.0.1/callback', tokens: { access_token: 'fictional-account' } }))
+    expect(host.authStatus(saved.id).state).toBe('signed-in')
+    expect(host.list()[0]?.status.state).toBe('stopped')
+    // Editing the service address removes the previous account, including same-origin paths.
+    const moved = host.save({ ...saved, url: 'https://apps.example.com/other' })
+    expect(values.size).toBe(0)
+    expect(host.authStatus(saved.id).state).toBe('not-connected')
+    values.set(saved.id, JSON.stringify({ url: moved.url, tokens: { access_token: 'fictional-account' } }))
+    expect((await host.disconnect(saved.id)).state).toBe('not-connected')
+    expect(host.list()[0]?.server.enabled).toBe(false)
+    expect(values.size).toBe(0)
+    values.set(saved.id, 'fictional-stale-record')
+    await host.delete(saved.id)
+    expect(values.size).toBe(0)
+  })
+
+  it('does not reuse already-offered tools after the app is disconnected', async () => {
+    store.bots.create({ name: 'Worker' })
+    servers.set('shared-app', fakeServer([{ name: 'write_record' }]))
+    const saved = host.save(stdio('shared-app'))
+    const offered = await host.allTools()
+    expect(offered).toHaveLength(1)
+    await host.disconnect(saved.id)
+    expect((await offered[0]!.execute({}, ctx())).isError).toBe(true)
+    expect(connects).toHaveLength(1)
+    expect(await host.allTools()).toEqual([])
+  })
+
   it('starts lazily, maps tools for the bots allowed to use them, and calls them', async () => {
     servers.set('github', fakeServer([{ name: 'create_issue', description: 'Create an issue' }, { name: 'delete_repo' }], 'Prefer small issues.'))
     servers.set('notes', fakeServer([{ name: 'search' }]))

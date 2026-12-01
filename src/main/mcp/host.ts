@@ -10,9 +10,11 @@ import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js'
 import { getDefaultEnvironment, StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js'
+import type { OAuthClientProvider } from '@modelcontextprotocol/sdk/client/auth.js'
 import type { Tool } from '@modelcontextprotocol/sdk/types.js'
 import type { Bot, Id, McpServerConfig, McpServerStatus } from '@shared/domain'
-import type { EventBus, McpHost, McpImportSource, Store, ToolDefinition, ToolResult, ToolResultContent } from '../contracts'
+import type { EventBus, McpHost, McpImportSource, SecretVault, Store, ToolDefinition, ToolResult, ToolResultContent } from '../contracts'
+import { createConnectorOAuth, validateOAuthUrl } from './oauth'
 import { num, parseJson, str, type Db, type Row } from '../store/db'
 import { errorResult } from '../tools/define'
 import type { McpToolSource } from '../tools/registry'
@@ -84,6 +86,12 @@ function validate(input: McpServerInput): McpServerInput {
   if (!name) throw new Error('A connector needs a name')
   if (name.length > 64) throw new Error('Connector names are at most 64 characters')
   if (!['stdio', 'http', 'sse'].includes(input.transport)) throw new Error(`Unknown transport "${input.transport}"`)
+  if (input.authMode !== undefined && input.authMode !== 'none' && input.authMode !== 'oauth') throw new Error('Unsupported app authentication mode.')
+  if (input.authMode === 'oauth') {
+    if (input.transport !== 'http') throw new Error('Browser sign-in requires a remote HTTP app.')
+    validateOAuthUrl(input.url ?? '')
+    if (Object.keys(input.headers ?? {}).length) throw new Error('Browser sign-in cannot be combined with manual headers.')
+  }
   if (input.transport === 'stdio') {
     if (!input.command?.trim()) throw new Error('A stdio connector needs a command')
   } else {
@@ -107,7 +115,7 @@ function validate(input: McpServerInput): McpServerInput {
 
 /** Fields that change how we connect; editing anything else does not need a restart. */
 const connectionKey = (s: McpServerConfig) =>
-  JSON.stringify([s.transport, s.command, s.args, s.env, s.cwd, s.url, s.headers, s.enabled])
+  JSON.stringify([s.transport, s.command, s.args, s.env, s.cwd, s.url, s.headers, s.enabled, s.authMode])
 
 function childEnv(server: McpServerConfig): Record<string, string> {
   const env: Record<string, string> = { ...getDefaultEnvironment() }
@@ -125,7 +133,7 @@ const expandedHeaders = (server: McpServerConfig) =>
   Object.fromEntries(Object.entries(server.headers ?? {}).map(([k, v]) => [k, expandEnv(v)]))
 
 /** The real connector: stdio child process, or Streamable HTTP with an SSE fallback. */
-export const defaultConnector: Connector = async (server, makeClient) => {
+export const defaultConnector = async (server: McpServerConfig, makeClient: () => Client, oauth?: { provider: OAuthClientProvider; fetch: typeof fetch }): Promise<{ client: Client; stderrTail?: () => string }> => {
   if (server.transport === 'stdio') {
     const transport = new StdioClientTransport({
       command: expandEnv(server.command ?? ''),
@@ -149,10 +157,11 @@ export const defaultConnector: Connector = async (server, makeClient) => {
   if (server.transport === 'http') {
     const client = makeClient()
     try {
-      await client.connect(new StreamableHTTPClientTransport(url, { requestInit }))
+      await client.connect(new StreamableHTTPClientTransport(url, { requestInit, ...(oauth && { authProvider: oauth.provider, fetch: oauth.fetch }) }))
       return { client }
     } catch (err) {
       await client.close().catch(() => {})
+      if (oauth) throw new Error('App connection needs attention. Sign in again or try reconnecting.')
       // Older servers only speak SSE; try that before giving up.
       const fallback = makeClient()
       try {
@@ -224,12 +233,22 @@ export function createMcpHost(deps: {
   homeDir: string
   store: Pick<Store, 'bots'>
   connector?: Connector
+  secrets?: Pick<SecretVault, 'getConnectorAuth' | 'setConnectorAuth'>
+  openExternal?: (url: string) => Promise<void>
 }): PlatformMcpHost {
   const { db, bus } = deps
-  const connector = deps.connector ?? defaultConnector
   const conns = new Map<Id, Conn>()
 
   const changed = () => bus.emit('mcp:changed', { at: Date.now() })
+  const oauth = deps.secrets && deps.openExternal ? createConnectorOAuth({
+    secrets: deps.secrets, openExternal: deps.openExternal, changed,
+    authorized: async (id) => { await stop(id); if (get(id)?.enabled) await start(id) }
+  }) : undefined
+  const connector = deps.connector ?? ((server, makeClient) => {
+    if (server.authMode !== 'oauth') return defaultConnector(server, makeClient)
+    if (!oauth) throw new Error('Secure browser sign-in is unavailable.')
+    return defaultConnector(server, makeClient, { provider: oauth.provider(server), fetch: oauth.fetch })
+  })
   const all = () => db.prepare('select * from mcp_servers order by created_at, rowid').all().map(toConfig)
   const get = (id: Id) => {
     const row = db.prepare('select * from mcp_servers where id = ?').get(id)
@@ -291,6 +310,7 @@ export function createMcpHost(deps: {
   const start = (id: Id): Promise<void> => {
     const server = get(id)
     if (!server) return Promise.reject(new Error('Connector not found'))
+    if (!server.enabled) return Promise.reject(new Error('This app connection is turned off.'))
     const c = conn(id)
     if (c.starting) return c.starting
     const generation = ++c.generation
@@ -351,7 +371,7 @@ export function createMcpHost(deps: {
         for (const client of created) void client.close().catch(() => {})
         if (c.generation !== generation) return
         const tail = stderrTail?.()
-        const message = err instanceof Error ? err.message : String(err)
+        const message = server.authMode === 'oauth' ? 'Sign in or reconnect this app to make its tools available.' : err instanceof Error ? err.message : String(err)
         c.failedAt = Date.now()
         setStatus(c, { state: 'error', message: tail ? `${message} (${tail.split('\n').pop()})` : message })
         throw err
@@ -365,6 +385,7 @@ export function createMcpHost(deps: {
 
   /** Start if needed; skips servers that failed moments ago unless forced. */
   const ensure = async (id: Id, force = false): Promise<Conn> => {
+    if (!get(id)?.enabled) throw new Error('This app connection is turned off.')
     const c = conn(id)
     if (c.status.state === 'ready' && c.client) return c
     if (!force && c.status.state === 'error' && c.failedAt && Date.now() - c.failedAt < FAILURE_COOLDOWN_MS) {
@@ -409,7 +430,7 @@ export function createMcpHost(deps: {
             return convertCallResult(result as Record<string, unknown>)
           } catch (err) {
             if (ctx.signal.aborted) return errorResult('Cancelled.')
-            return errorResult(`${tool.name} on ${server.name} failed: ${err instanceof Error ? err.message : String(err)}`)
+            return errorResult(`${tool.name} on ${server.name} failed: ${server.authMode === 'oauth' ? 'The app request failed. Check its connection and try again.' : err instanceof Error ? err.message : String(err)}`)
           }
         }
       }))
@@ -453,6 +474,8 @@ export function createMcpHost(deps: {
       updatedAt: now
     }
     const { id, name, createdAt, updatedAt, ...data } = config
+    if (existing && (existing.url !== config.url || existing.authMode !== config.authMode)) oauth?.forget(id)
+    else if (existing && existing.enabled && !config.enabled) oauth?.cancel(id)
     db.prepare(
       `insert into mcp_servers (id, name, data, created_at, updated_at) values (?, ?, ?, ?, ?)
        on conflict (id) do update set name = excluded.name, data = excluded.data, updated_at = excluded.updated_at`
@@ -472,7 +495,33 @@ export function createMcpHost(deps: {
 
     save,
 
+    authStatus(id) {
+      const server = get(id)
+      if (!server) throw new Error('Connector not found')
+      return oauth?.status(server) ?? { state: 'not-connected', canSignIn: false, message: 'Secure browser sign-in is unavailable.' }
+    },
+
+    async authorize(id) {
+      const server = get(id)
+      if (!server) throw new Error('Connector not found')
+      if (!oauth) throw new Error('Secure browser sign-in is unavailable.')
+      if (!server.enabled) save({ ...server, enabled: true })
+      return oauth.authorize(server)
+    },
+
+    cancelAuth(id) { oauth?.cancel(id) },
+
+    async disconnect(id) {
+      const server = get(id)
+      if (!server) throw new Error('Connector not found')
+      oauth?.forget(id)
+      await stop(id)
+      save({ ...server, enabled: false })
+      return oauth?.status(server) ?? { state: 'not-connected', canSignIn: false }
+    },
+
     delete(id) {
+      oauth?.forget(id)
       void stop(id)
       conns.delete(id)
       db.prepare('delete from mcp_servers where id = ?').run(id)
@@ -557,6 +606,7 @@ export function createMcpHost(deps: {
     },
 
     async shutdown() {
+      oauth?.shutdown()
       await Promise.all([...conns.keys()].map((id) => stop(id)))
     }
   }

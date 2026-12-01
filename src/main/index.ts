@@ -185,7 +185,8 @@ function startServices(): Services {
     cipher: createSafeStorageCipher(),
     homeDir: homedir(),
     defaultWorkspaceRoot: explicitProfile() ? join(dataDir, 'workspaces') : undefined,
-    canStoreSecrets: encryptionAvailable
+    canStoreSecrets: encryptionAvailable,
+    openExternal: (url) => shell.openExternal(url)
   })
   const base = { ...platform, bus, dataDir }
   const runtime = createRuntimeServices(base)

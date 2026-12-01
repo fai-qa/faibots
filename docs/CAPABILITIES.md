@@ -112,3 +112,9 @@ Manifests are JSON files under 2 MB, with up to 20 connectors and 30 skills. Bun
 Choose **Capture context** in the message composer, then select a window or screen. The app captures a larger still image for that selection and shows its actual pixel dimensions. Drag over the image to crop it, or use the keyboard-accessible **Left (x)**, **Top (y)**, **Width** and **Height** fields. Choose **Use full image** to clear the crop. Invalid regions cannot be attached.
 
 Use **Refresh image** if the content changed, or **Refresh list** to find a different window. Captures expire after two minutes; refresh and review the image before attaching it. Capture resolution is bounded, so the image can be smaller than the original screen. **Attach capture** saves the reviewed pixels, without taking another screenshot, and adds the result to your draft. Check or remove it there before sending. It goes to the selected model provider only when you send the message.
+
+## Find apps and review what you share
+
+Open **Settings → Apps & connections** for categorized setup guides, your saved connection states and advanced MCP configuration. Composio browser sign-in uses your own account; each upstream service requires separate authorization. See [Apps & connections](CONNECTIONS.md) for requirements, privacy and troubleshooting.
+
+The sidebar button and **Ctrl+B** collapse and reopen navigation. **Summary & share** in a chat lets you explicitly request a model summary or select completed messages, review and edit the text, and copy or save Markdown locally. Unsent composer drafts are preserved by the summary request. Attachments, tools and internal metadata are omitted from the export; review names and business information before sharing it elsewhere.

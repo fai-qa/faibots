@@ -58,10 +58,16 @@ export function PluginsTab() {
     await refresh()
   })
   return <div className="space-y-5 text-fg">
-    <p className="text-[12.5px] leading-relaxed text-fg-3">Bundles add local skills and connector configurations. Import a JSON manifest, review its changes, then install. Connectors need a separate activation. Skills can be assigned from a bot’s Skills tab.</p>
+    <p className="text-[12.5px] leading-relaxed text-fg-3">Plugins combine reusable skills and connection settings. Start with an included bundle below and review what it adds. Connectors need a separate activation. Assign installed skills from a bot’s Skills tab.</p>
     {error && <div role="alert" className="rounded-lg border border-danger/30 p-3 text-[12px] text-danger-fg">{error}</div>}
     {notice && <p role="status" className="text-[12px] text-fg-2">{notice}</p>}
-    <section className="space-y-2" aria-label="Import plugin bundle">
+    {preview && <PluginPreviewCard key={preview.token} preview={preview} busy={busy} onApply={() => void apply()} onCancel={() => setPreview(null)} />}
+    {!!catalog.length && <section aria-label="Local bundle catalog" className="space-y-2">
+      <h3 className="text-[13px] font-semibold">Included bundles</h3>
+      <p className="text-[12px] text-fg-3">Ready-to-review bundles included with faibots. Choose one to see its skills, connections and permissions before installing.</p>
+      {catalog.map((entry) => <div key={entry.id} className="flex items-center gap-3 rounded-xl border border-line-soft p-3"><Package size={18} className="shrink-0 text-fg-3" /><div className="min-w-0 flex-1"><p className="text-ui font-medium">{entry.name}</p><p className="text-[12px] text-fg-3">{entry.description}</p></div><Button size="sm" disabled={busy} onClick={() => { const text = JSON.stringify(entry.manifest, null, 2); setManifest(text); void inspect(text) }}>Review bundle</Button></div>)}
+    </section>}
+    <details className="rounded-xl border border-line-soft p-4"><summary className="cursor-pointer text-[13px] font-medium">Advanced: import a plugin bundle</summary><section className="mt-4 space-y-2" aria-label="Import plugin bundle">
       <Field label="Bundle manifest" hint="JSON only, up to 2 MB. Bundle resources stay in faibots; credentials are configured separately.">
         <TextArea rows={7} mono placeholder={'{ "schemaVersion": 1, "id": "my-bundle", "version": "1.0.0", … }'} value={manifest} disabled={busy} onChange={(event) => { setManifest(event.target.value); setPreview(null) }} />
       </Field>
@@ -75,13 +81,7 @@ export function PluginsTab() {
         })
       }} />
       <div className="flex gap-2"><Button icon={FileUp} disabled={busy} onClick={() => fileInput.current?.click()}>Import JSON file</Button><Button variant="primary" disabled={busy || !manifest.trim()} onClick={() => void inspect(manifest)}>Preview changes</Button></div>
-    </section>
-    {preview && <PluginPreviewCard key={preview.token} preview={preview} busy={busy} onApply={() => void apply()} onCancel={() => setPreview(null)} />}
-    {!!catalog.length && <section aria-label="Local bundle catalog" className="space-y-2">
-      <h3 className="text-[13px] font-semibold">Included bundles</h3>
-      <p className="text-[12px] text-fg-3">Local examples authored for faibots. No remote catalog is contacted.</p>
-      {catalog.map((entry) => <div key={entry.id} className="flex items-center gap-3 rounded-xl border border-line-soft p-3"><Package size={18} className="shrink-0 text-fg-3" /><div className="min-w-0 flex-1"><p className="text-ui font-medium">{entry.name}</p><p className="text-[12px] text-fg-3">{entry.description}</p></div><Button size="sm" disabled={busy} onClick={() => { const text = JSON.stringify(entry.manifest, null, 2); setManifest(text); void inspect(text) }}>Review bundle</Button></div>)}
-    </section>}
+    </section></details>
     <section aria-label="Installed plugin bundles" className="space-y-2">
       <div className="flex items-center justify-between"><h3 className="text-[13px] font-semibold">Installed bundles</h3><Button size="sm" icon={RefreshCw} disabled={busy} onClick={() => void run(refresh)}>Refresh</Button></div>
       {loading ? <p role="status" className="text-[12px] text-fg-3">Loading bundles…</p> : !installed.length && <p className="text-[12px] text-fg-3">No bundles installed yet.</p>}

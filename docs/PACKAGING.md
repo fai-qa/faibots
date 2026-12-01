@@ -19,6 +19,7 @@ Run from the repository root:
 npm run typecheck
 npm test -- --maxWorkers=1
 npm run build
+node --test scripts/check-packaged-credentials.test.mjs
 npm run prestart
 $env:FAIBOTS_SMOKE_ELECTRON = (Resolve-Path 'node_modules/electron/dist/electron.exe').Path
 node tests/windows-desktop-smoke.cjs
@@ -28,6 +29,7 @@ node tests/windows-capabilities.cjs
 node tests/windows-html-preview-smoke.cjs
 node scripts/windows-marketplace-smoke.cjs
 node tests/windows-fai-character-smoke.cjs
+node tests/windows-business-ui.cjs
 ```
 
 Check each command's exit code before continuing. `.github/workflows/windows-checks.yml` also runs dependency audits and release-content checks. It copies the locked Electron runtime into the runner's temporary directory and uses it for the native checks.
@@ -39,11 +41,14 @@ The HTML harness starts a loopback model fixture, renders a fictional page, chec
 ```powershell
 $env:CSC_IDENTITY_AUTO_DISCOVERY = 'false'
 npm run dist -- --publish never
+node scripts/check-packaged-credentials.mjs dist/win-unpacked
 ```
 
 `electron-builder.yml` defines the unsigned, per-user NSIS installer at `dist/faibots-Setup-<version>.exe`. It also produces `dist/win-unpacked`, the application used by the portable assembler. `--publish never` prevents the build command from uploading a release.
 
 The `afterPack` hook adds distribution notices. The installer workflow runs `scripts/windows-notices.cjs` against the resulting installer and checks that Authenticode reports `NotSigned`. Its artifact is a candidate, not an installation or upgrade test.
+
+The installer workflow and portable assembler also scan the packaged tree, including ASAR payloads and unpacked binaries, for personal profile paths and common credential formats. Failures report paths and rule names without printing matched secret values. The only credential-shaped dependency fixture exception is pinned to its exact path and file hash. This is a release safeguard, not proof against every possible secret format; never copy user-data or provider sign-in directories into build inputs.
 
 The configuration enables Electron fuses for the packaged executable, including ASAR integrity validation and disabling Node runtime/inspection options. These settings do not cover every threat or replace package verification. Keep the app's privileged renderer policy and generated-HTML preview isolation intact.
 

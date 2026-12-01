@@ -256,6 +256,9 @@ export interface SecretVault {
   envForBot(botId: Id): Record<string, string>
   getProviderKey(providerId: Id): string | undefined
   setProviderKey(providerId: Id, key: string | null): void
+  /** Internal connector authorization records; never expose through renderer IPC or recipe exports. */
+  getConnectorAuth?(serverId: Id): string | undefined
+  setConnectorAuth?(serverId: Id, value: string | null): void
   /** Replace any known secret value in text with «secret:NAME». */
   redact(text: string): string
 }
@@ -426,6 +429,10 @@ export interface McpHost {
   save(input: Omit<McpServerConfig, 'id' | 'createdAt' | 'updatedAt'> & { id?: Id }): McpServerConfig
   delete(id: Id): void
   restart(id: Id): Promise<McpServerStatus>
+  authStatus(id: Id): import('@shared/connector-auth').ConnectorAuthStatus
+  authorize(id: Id): Promise<import('@shared/connector-auth').ConnectorAuthStatus>
+  cancelAuth(id: Id): void
+  disconnect(id: Id): Promise<import('@shared/connector-auth').ConnectorAuthStatus>
   tools(id: Id): Promise<{ name: string; description: string; disabled: boolean }[]>
   import(source: McpImportSource, json?: string): McpServerConfig[]
   /** Namespaced tool definitions for the servers a bot may use (starts servers lazily). */

@@ -1227,6 +1227,10 @@ export function createMockBridge(): FaiBotsBridge {
 
     // MCP -------------------------------------------------------------------
     'mcp:list': () => db.mcp.map((m) => ({ server: m.server, status: m.status })),
+    'mcp:auth-status': () => ({ state: 'not-connected', canSignIn: false, message: 'Account sign-in is available in the Windows app.' }),
+    'mcp:authorize': () => { throw new Error('Account sign-in is available in the Windows app, not this browser demonstration.') },
+    'mcp:cancel-auth': () => {},
+    'mcp:disconnect': () => ({ state: 'not-connected', canSignIn: false }),
     'mcp:save': (input) => {
       validateServer(input)
       if (!input.id) return addServer(input)

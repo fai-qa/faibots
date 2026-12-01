@@ -46,6 +46,7 @@ export function McpEditor({ server, onClose }: { server: McpServerConfig | null;
   const [cwd, setCwd] = useState(server?.cwd ?? '')
   const [url, setUrl] = useState(server?.url ?? '')
   const [headers, setHeaders] = useState(toLines(server?.headers, ': '))
+  const [authMode, setAuthMode] = useState<'none' | 'oauth'>(server?.authMode ?? 'none')
   const [json, setJson] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
@@ -72,8 +73,8 @@ export function McpEditor({ server, onClose }: { server: McpServerConfig | null;
                 env: fromLines(env, /=/),
                 cwd: cwd.trim() || undefined
               }
-            : { url: url.trim(), headers: fromLines(headers, /:\s?/) }),
-          enabled: server?.enabled ?? true,
+            : { url: url.trim(), headers: transport === 'http' && authMode === 'oauth' ? undefined : fromLines(headers, /:\s?/), authMode: transport === 'http' ? authMode : 'none' }),
+          enabled: server?.enabled ?? false,
           disabledTools: server?.disabledTools ?? [],
           customInstructions: server?.customInstructions ?? '',
           startupTimeoutSec: server?.startupTimeoutSec
@@ -92,7 +93,7 @@ export function McpEditor({ server, onClose }: { server: McpServerConfig | null;
   return (
     <Dialog
       title={server ? `Edit ${server.name}` : 'Add a connector'}
-      description="Any MCP server: a command that runs on this computer, or a remote HTTP server."
+      description="Advanced setup for a server you trust. New connections are saved off; review them before turning them on."
       onClose={onClose}
       width={600}
       footer={
@@ -160,9 +161,12 @@ export function McpEditor({ server, onClose }: { server: McpServerConfig | null;
                 <Field label="Server URL">
                   <TextInput value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://example.com/mcp" mono />
                 </Field>
-                <Field label="HTTP headers" hint="One Key: value per line. ${NAME} is read from your environment.">
+                {transport === 'http' && <Field label="Sign-in method" hint="Browser sign-in needs a server that supports MCP OAuth. Sign in from the connection's controls after saving.">
+                  <Segmented label="Sign-in method" value={authMode} onChange={setAuthMode} options={[{ value: 'none', label: 'Server headers' }, { value: 'oauth', label: 'Browser sign-in' }]} />
+                </Field>}
+                {(transport !== 'http' || authMode !== 'oauth') && <Field label="HTTP headers" hint="One Key: value per line. Prefer ${NAME} references over pasting credentials. These custom values are saved in local configuration.">
                   <TextArea value={headers} onChange={(e) => setHeaders(e.target.value)} rows={2} mono placeholder="Authorization: Bearer ${GITHUB_TOKEN}" />
-                </Field>
+                </Field>}
               </>
             )}
           </>

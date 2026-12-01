@@ -28,6 +28,8 @@ The app runs on your PC. Chats, bot profiles and settings are stored on your com
 | **Open the output** | Generate a self-contained webpage, checklist or visual report. Interact with it inside faibots, inspect the code and save the HTML. |
 | **Keep project context** | Organize selected sources in a Library and save reviewed results as Pages in the project's Space. |
 | **Choose access** | Connect MCP tools, set permissions and review actions that require approval. |
+| **Bring your work apps** | Browse apps by category, follow a setup guide and use your own Composio sign-in. Authorize each service you need separately. |
+| **Share a useful answer** | Ask for a summary, select completed messages, edit the text and copy or save Markdown. Nothing is published automatically. |
 | **Reuse what works** | Add reviewed marketplace recipes, keep instructions as skills and run repeat tasks as routines. Scheduled routines need the app to stay open. |
 
 The [capability guide](docs/CAPABILITIES.md) also covers recipe import and export, skill reviews, activity, meeting notes, local plugin bundles and screen capture. Availability depends on your model, enabled tools and permissions.
@@ -85,6 +87,20 @@ Tools and connectors can access additional information according to their permis
 Browse the [marketplace](https://fai-qa.github.io/faibots/#marketplace), choose a role and review its instructions. Select **Add to faibots** to open the installed app, review the import and choose **Create bot from recipe**. Assign a model in the new bot's **Profile** before chatting.
 
 The catalogue currently contains eight original starter recipes. Imports create local bots; they do not run a task or connect an account. If the browser cannot open the app, use **Add it another way → Download recipe JSON**, then **Profile → Import recipe**. This also supports the portable app. See the [marketplace guide](docs/CAPABILITIES.md#add-a-marketplace-bot).
+
+## Connect your work apps
+
+Open **Settings → Apps & connections → Discover apps**. Search by app or task, or choose a category such as Communication, Documents or Planning. Each guide explains what the app adds and gives you a starter request.
+
+The Composio option uses **your own account** through browser sign-in. A ready connection means faibots can reach Composio; Gmail, Slack, Drive and other services still need their own authorization. Availability, permissions and plan limits come from Composio and the services you connect. Custom MCP connections and imports remain available under **Advanced setup**. See the [connection guide](docs/CONNECTIONS.md).
+
+The download contains application code and provider clients, **not the developer's Codex subscription, API keys, chats or account profile**. Connect your own model account after installing. OAuth credentials are stored in the local encrypted vault; custom MCP header values are local configuration, so prefer environment-variable references for secrets. A release check scans packaged files for credential formats and profile files before publication.
+
+## Keep the conversation manageable
+
+Use the sidebar button or **Ctrl+B** to collapse and reopen navigation. Settings has a search field for finding controls by app, provider or task.
+
+Choose **Summary & share** in a chat. **Summarize in chat** explicitly sends a request to the selected bot's model and preserves your unsent draft. Select the resulting reply or other completed messages, review and edit the exact text, then **Copy text** or **Save Markdown**. Tool activity, attachments and internal metadata are omitted. Common credential formats are masked, but review business information yourself before sharing the file or text.
 
 ## Website and hosting
 

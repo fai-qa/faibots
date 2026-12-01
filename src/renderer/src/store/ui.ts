@@ -43,6 +43,8 @@ export interface UiState {
   newBotOpen: boolean
   newProjectOpen: boolean
   compactSidebar: boolean
+  /** Narrow-window navigation is temporary; the desktop rail preference stays unchanged. */
+  sidebarOverlayOpen: boolean
   avatarEditorBotId: Id | null
   drafts: Record<string, Draft>
   toasts: Toast[]
@@ -84,6 +86,7 @@ export const useUi = create<UiState>()(() => ({
   newBotOpen: false,
   newProjectOpen: false,
   compactSidebar: persisted.compactSidebar ?? false,
+  sidebarOverlayOpen: false,
   avatarEditorBotId: null,
   drafts: persisted.drafts ?? {},
   toasts: [],
@@ -117,15 +120,24 @@ const sameRoute = (a: Route, b: Route) => {
 
 export function navigate(route: Route): void {
   useUi.setState((s) => {
-    if (sameRoute(s.route, route)) return {}
+    if (sameRoute(s.route, route)) return { sidebarOverlayOpen: false }
     return {
       route,
       back: [...s.back.slice(-49), s.route],
       forward: [],
       findOpen: false,
-      detailsBotId: null
+      detailsBotId: null,
+      sidebarOverlayOpen: false
     }
   })
+}
+
+export function toggleSidebar(): void {
+  if (typeof window !== 'undefined' && window.innerWidth < 760) {
+    useUi.setState((s) => ({ sidebarOverlayOpen: !s.sidebarOverlayOpen }))
+  } else {
+    useUi.setState((s) => ({ compactSidebar: !s.compactSidebar }))
+  }
 }
 
 export function goBack(): void {

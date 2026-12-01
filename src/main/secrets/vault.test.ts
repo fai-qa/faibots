@@ -71,6 +71,27 @@ describe('SecretVault', () => {
     expect(vault.getProviderKey('p1')).toBeUndefined()
   })
 
+  it('encrypts connector records, redacts their tokens and keeps them out of listings and bot environments', () => {
+    const record = JSON.stringify({ url: 'https://example.com/mcp', tokens: { access_token: 'fictional-access-token', refresh_token: 'fictional-refresh-token' }, client: { client_secret: 'fictional-client-secret' } })
+    vault.setConnectorAuth!('mcp-1', record)
+    expect(vault.getConnectorAuth!('mcp-1')).toBe(record)
+    expect(readFileSync(join(dir, 'secrets.json'), 'utf8')).not.toContain('fictional-access-token')
+    expect(vault.list()).toEqual([])
+    expect(vault.envForBot(botId)).toEqual({})
+    expect(vault.redact('fictional-access-token fictional-refresh-token fictional-client-secret')).toBe('«secret:CONNECTOR_AUTH» «secret:CONNECTOR_AUTH» «secret:CONNECTOR_AUTH»')
+    vault.setConnectorAuth!('mcp-1', null)
+    expect(vault.getConnectorAuth!('mcp-1')).toBeUndefined()
+  })
+
+  it('preserves live connector authorization during pruning and removes orphaned authorization', () => {
+    store.db.prepare('insert into mcp_servers (id,name,data,created_at,updated_at) values (?,?,?,?,?)').run('mcp-1', 'Fixture', '{}', 1, 1)
+    vault.setConnectorAuth!('mcp-1', '{"tokens":{"access_token":"fictional-live-token"}}')
+    vault.setConnectorAuth!('orphan', '{"tokens":{"access_token":"fictional-orphan-token"}}')
+    vault.prune()
+    expect(vault.getConnectorAuth!('mcp-1')).toContain('fictional-live-token')
+    expect(vault.getConnectorAuth!('orphan')).toBeUndefined()
+  })
+
   it('redacts values of 6+ characters, longest first', () => {
     vault.set({ botId, name: 'SHORT', description: '', value: 'abc12' })
     vault.set({ botId, name: 'TOKEN', description: '', value: 'secret-value' })
@@ -249,6 +270,7 @@ describe('SecretVault without OS encryption', () => {
     expect(gated.canStoreSecrets()).toBe(false)
     expect(() => gated.set({ botId, name: 'NEW_TOKEN', description: '', value: 'x' })).toThrow(/OS encryption is not available/)
     expect(() => gated.setProviderKey('p1', 'key')).toThrow(/OS encryption is not available/)
+    expect(() => gated.setConnectorAuth!('app1', '{"tokens":{"access_token":"never-plaintext"}}')).toThrow(/OS encryption is not available/)
     // Reads of existing entries still work.
     expect(gated.list(botId)).toHaveLength(1)
     expect(gated.envForBot(botId)).toEqual({ TOKEN: 'kept-value' })

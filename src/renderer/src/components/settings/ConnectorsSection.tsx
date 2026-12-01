@@ -1,12 +1,13 @@
 // MCP connectors: list with live status, per-tool toggles, custom instructions, import.
 
 import clsx from 'clsx'
-import { Check, ChevronDown, ChevronRight, Download, Globe, Pencil, Plug, Plus, RefreshCw, Trash } from 'lucide-react'
+import { ChevronDown, ChevronRight, Download, Pencil, Plug, Plus, RefreshCw, Trash } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { McpServerConfig } from '@shared/domain'
 import type { McpImportSource } from '@shared/ipc'
 import { invoke } from '../../lib/bridge'
-import { CONNECTOR_PRESETS, type ConnectorPreset } from '../../lib/connector-presets'
+import { safeConnectionLabel, isComposioConnection } from '../../lib/app-catalog'
+import { AppsDirectory, ConnectionSignIn } from './AppsDirectory'
 import { useData, type McpRow } from '../../store/data'
 import { confirmDialog, toast } from '../../store/ui'
 import { attempt, refreshMcp, reportError, run } from '../../store/actions'
@@ -26,48 +27,6 @@ const IMPORTS: { source: Exclude<McpImportSource, 'json'>; label: string }[] = [
   { source: 'cursor', label: 'Cursor' }
 ]
 
-function Recommended({ rows }: { rows: McpRow[] }) {
-  const [adding, setAdding] = useState<string | null>(null)
-  const add = async (preset: ConnectorPreset) => {
-    setAdding(preset.id)
-    const saved = await attempt('mcp:save', preset.server, `Couldn't add ${preset.title}.`)
-    setAdding(null)
-    if (!saved) return
-    toast(`Added ${preset.title}. Bots set to all connectors can use it now.`, 'success')
-    await refreshMcp()
-  }
-  return (
-    <section className="mb-5">
-      <div className="mb-2 text-[12px] font-medium text-fg-3">Recommended</div>
-      <ul className="space-y-2">
-        {CONNECTOR_PRESETS.map((preset) => {
-          const added = rows.some((r) => r.server.name === preset.server.name)
-          return (
-            <li key={preset.id} className="flex items-start gap-3 rounded-xl border border-line-soft px-3.5 py-3">
-              <Globe size={16} className="mt-0.5 shrink-0 text-fg-3" />
-              <div className="min-w-0 flex-1">
-                <div className="text-ui font-medium text-fg">{preset.title}</div>
-                <p className="mt-0.5 text-[12px] leading-snug text-fg-3">{preset.description}</p>
-                <p className="mt-1 text-[11.5px] text-fg-4">Needs {preset.needs}. Runs <code className="font-mono">{[preset.server.command, ...(preset.server.args ?? [])].join(' ')}</code></p>
-              </div>
-              {added ? (
-                <Badge tone="success">
-                  <Check size={11} strokeWidth={2.4} />
-                  Added
-                </Badge>
-              ) : (
-                <Button size="sm" icon={Plus} onClick={() => void add(preset)} disabled={adding === preset.id}>
-                  {adding === preset.id ? 'Adding…' : 'Add'}
-                </Button>
-              )}
-            </li>
-          )
-        })}
-      </ul>
-    </section>
-  )
-}
-
 async function saveServer(server: McpServerConfig, patch: Partial<McpServerConfig>) {
   const { id, createdAt: _c, updatedAt: _u, ...rest } = server
   await attempt('mcp:save', { ...rest, ...patch, id }, "Couldn't save.")
@@ -77,6 +36,7 @@ async function saveServer(server: McpServerConfig, patch: Partial<McpServerConfi
 export function ConnectorsSection() {
   const rows = useData((s) => s.mcp)
   const [editing, setEditing] = useState<McpServerConfig | 'new' | null>(null)
+  const [view, setView] = useState<'discover' | 'connected' | 'advanced'>('discover')
   const [importing, setImporting] = useState<string | null>(null)
 
   const importFrom = async (source: Exclude<McpImportSource, 'json'>, label: string) => {
@@ -93,7 +53,13 @@ export function ConnectorsSection() {
   }
 
   return (
-    <div className="max-w-[720px]">
+    <div className="max-w-[760px]">
+      <div role="group" aria-label="Connection views" className="mb-6 flex flex-wrap gap-1 border-b border-line-soft pb-2">
+        {([{ id: 'discover', label: 'Discover apps' }, { id: 'connected', label: `Your connections (${rows.length})` }, { id: 'advanced', label: 'Advanced setup' }] as const).map((tab) => <button type="button" key={tab.id} aria-pressed={view === tab.id} onClick={() => setView(tab.id)} className={clsx('min-h-10 rounded-lg px-3 text-[12.5px]', view === tab.id ? 'bg-active font-semibold text-fg' : 'text-fg-3 hover:bg-hover hover:text-fg')}>{tab.label}</button>)}
+      </div>
+      {view === 'discover' && <AppsDirectory onManage={() => setView('connected')} />}
+      {view === 'advanced' && <section aria-label="Advanced connection setup" className="space-y-4">
+      <div><h3 className="text-[16px] font-semibold">Bring a custom connection</h3><p className="mt-2 text-[13px] leading-relaxed text-fg-3">For a connection your team provides, use its MCP server details or import configuration from another app on this computer. Review its command, address and permissions before enabling it.</p></div>
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <Button variant="primary" icon={Plus} onClick={() => setEditing('new')}>
           Add connector
@@ -105,10 +71,11 @@ export function ConnectorsSection() {
           </Button>
         ))}
       </div>
-      <Recommended rows={rows} />
+      </section>}
+      {view === 'connected' && <>
       {rows.length === 0 ? (
         <EmptyState icon={Plug} title="No connectors yet">
-          Add an MCP server by form or JSON, or import the ones you already use in Claude, Codex or Cursor.
+          Start with an app from Discover, or use Advanced setup for a custom connection.
         </EmptyState>
       ) : (
         <ul className="space-y-2">
@@ -117,6 +84,7 @@ export function ConnectorsSection() {
           ))}
         </ul>
       )}
+      </>}
       {editing && <McpEditor server={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
     </div>
   )
@@ -126,7 +94,7 @@ function ServerRow({ row, onEdit }: { row: McpRow; onEdit: () => void }) {
   const { server, status } = row
   const [open, setOpen] = useState(false)
   const info = statusInfo(status, server.enabled)
-  const target = server.transport === 'stdio' ? [server.command, ...(server.args ?? [])].filter(Boolean).join(' ') : server.url
+  const target = safeConnectionLabel(server)
 
   const remove = async () => {
     const ok = await confirmDialog({ title: `Remove ${server.name}?`, body: 'Bots lose its tools. You can add it again later.', confirmLabel: 'Remove', danger: true })
@@ -139,7 +107,7 @@ function ServerRow({ row, onEdit }: { row: McpRow; onEdit: () => void }) {
         <StatusDot tone={info.tone} pulse={status.state === 'starting'} />
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
-            <span className="truncate font-mono text-[13px] font-semibold text-fg">{server.name}</span>
+            <span className="truncate text-[13px] font-semibold text-fg">{server.name}</span>
             <Badge>{TRANSPORT_LABELS[server.transport]}</Badge>
           </div>
           <div className="mt-0.5 truncate font-mono text-[11.5px] text-fg-3" title={target}>
@@ -151,7 +119,8 @@ function ServerRow({ row, onEdit }: { row: McpRow; onEdit: () => void }) {
         </div>
         <Toggle label={server.enabled ? `Turn off ${server.name}` : `Turn on ${server.name}`} checked={server.enabled} onChange={(enabled) => void saveServer(server, { enabled })} />
       </div>
-      <div className="flex items-center gap-1 border-t border-line-soft px-3 py-1.5">
+      {server.authMode === 'oauth' && <div className="border-t border-line-soft px-4 py-3"><ConnectionSignIn server={server} composio={isComposioConnection(server)} /></div>}
+      <div className="flex flex-wrap items-center gap-1 border-t border-line-soft px-3 py-1.5">
         <Button size="sm" variant="ghost" icon={open ? ChevronDown : ChevronRight} onClick={() => setOpen((v) => !v)}>
           Tools and instructions
         </Button>

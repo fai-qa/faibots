@@ -1,4 +1,4 @@
-import { ArrowLeft, Eye, PanelRight, Search } from 'lucide-react'
+import { ArrowLeft, Eye, PanelRight, Search, Share2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Bot, Conversation } from '@shared/domain'
 import { liveFor, useData } from '../../store/data'
@@ -16,6 +16,7 @@ import { Transcript } from './Transcript'
 import { WhoSaidWhat } from './WhoSaidWhat'
 import { SpecialistHandoff } from './SpecialistHandoff'
 import { isMockBridge } from '../../lib/bridge'
+import { ShareConversation } from './ShareConversation'
 
 export function ChatView({ conv }: { conv: Conversation }) {
   const botMap = useData((s) => s.botMap)
@@ -26,6 +27,7 @@ export function ChatView({ conv }: { conv: Conversation }) {
   const members = useMemo(() => membersOf(conv, botMap), [conv, botMap])
   const readOnly = conv.kind === 'exchange'
   const [overview, setOverview] = useState(false)
+  const [sharing, setSharing] = useState(false)
 
   useEffect(() => {
     setOverview(false)
@@ -76,7 +78,8 @@ export function ChatView({ conv }: { conv: Conversation }) {
 
   return (
     <section className="flex h-full min-w-0 flex-1 flex-col bg-pane" aria-label={conversationTitle(conv, botMap)}>
-      <ChatHeader conv={conv} onWho={conv.kind === 'group' ? () => setOverview(true) : undefined} />
+      <ChatHeader conv={conv} onShare={() => setSharing(true)} onWho={conv.kind === 'group' ? () => setOverview(true) : undefined} />
+      {sharing && <ShareConversation conv={conv} onClose={() => setSharing(false)} />}
       {conv.kind === 'dm' && members[0]?.isPrimary && <WorkBriefPanel key={conv.id} conversationId={conv.id} />}
       {!isMockBridge() && conv.kind === 'dm' && members[0] && !members[0].isPrimary && <SpecialistHandoff key={conv.id} conversationId={conv.id}/>}
       {readOnly && <ExchangeBanner conv={conv} />}
@@ -113,7 +116,7 @@ export function dmHeaderRole(bot: Pick<Bot, 'label' | 'isPrimary'>): string | un
   return label
 }
 
-function ChatHeader({ conv, onWho }: { conv: Conversation; onWho?: () => void }) {
+function ChatHeader({ conv, onWho, onShare }: { conv: Conversation; onWho?: () => void; onShare: () => void }) {
   const botMap = useData((s) => s.botMap)
   const live = useData((s) => conv.kind === 'dm' ? s.live[`${conv.id}:${conv.botIds[0]}`] : undefined)
   const detailsOpen = useUi((s) => s.detailsOpen)
@@ -149,6 +152,7 @@ function ChatHeader({ conv, onWho }: { conv: Conversation; onWho?: () => void })
         </button>
       )}
       <IconButton icon={Search} label={`Find in chat (${modKey}+F)`} active={findOpen} onClick={() => useUi.setState({ findOpen: !findOpen })} />
+      <IconButton icon={Share2} label="Summary & share" onClick={onShare} />
       <IconButton
         icon={PanelRight}
         label={`Toggle details (${modKey}+Alt+B)`}
