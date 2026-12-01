@@ -22,14 +22,22 @@ export function mountFaiScene(canvas: HTMLCanvasElement, options: SceneOptions, 
   const forced = win.matchMedia('(forced-colors: active)')
   let renderer: Renderer | undefined
   let phase: BotPhase | undefined
+  let rendered = false
   let visible = false, destroyed = false, raf = 0, last = 0, time = 0
+  // Keep the fallback until there are pixels, including when React remounts this scene.
+  options.onRenderer(false)
+  const ready = (next: boolean) => {
+    if (rendered === next) return
+    rendered = next
+    options.onRenderer(next)
+  }
   const still = () => phase === undefined || motion.matches
   const fail = () => {
     if (raf) win.cancelAnimationFrame(raf)
     raf = 0
     renderer?.dispose()
     renderer = undefined
-    options.onRenderer(false)
+    ready(false)
   }
   const frame = (now: number) => {
     raf = 0
@@ -37,6 +45,7 @@ export function mountFaiScene(canvas: HTMLCanvasElement, options: SceneOptions, 
     if (last) time += Math.min((now - last) / 1000, .05)
     last = now
     try { renderer.draw(phasePose(phase), time, still(), 'three-quarter') } catch { fail(); return }
+    ready(true)
     if (!still()) raf = win.requestAnimationFrame(frame)
   }
   const redraw = () => {
@@ -45,7 +54,7 @@ export function mountFaiScene(canvas: HTMLCanvasElement, options: SceneOptions, 
     last = 0
     if (!destroyed && renderer && visible && !doc.hidden && !forced.matches) raf = win.requestAnimationFrame(frame)
   }
-  try { renderer = factory(canvas); options.onRenderer(true) } catch { fail() }
+  try { renderer = factory(canvas) } catch { fail() }
   const intersection = new IntersectionObserver(([entry]) => { visible = !!entry?.isIntersecting; redraw() })
   const resize = new ResizeObserver(redraw)
   intersection.observe(canvas)
@@ -69,6 +78,7 @@ export function mountFaiScene(canvas: HTMLCanvasElement, options: SceneOptions, 
       forced.removeEventListener('change', redraw)
       renderer?.dispose()
       renderer = undefined
+      ready(false)
     }
   }
 }

@@ -83,6 +83,44 @@ function harness(factoryError = false) {
 }
 
 describe('3D avatar lifecycle', () => {
+  it('keeps the fallback until the first successful draw, then hands off only once', () => {
+    const h = harness()
+    expect(h.available).toHaveBeenLastCalledWith(false)
+    expect(h.available).not.toHaveBeenCalledWith(true)
+    h.visible(true)
+    expect(h.available).not.toHaveBeenCalledWith(true)
+    h.renderer.draw.mockImplementation(() => expect(h.available).not.toHaveBeenCalledWith(true))
+    h.step()
+    expect(h.available).toHaveBeenLastCalledWith(true)
+    h.renderer.draw.mockImplementation(() => undefined)
+    h.scene.setPhase('thinking'); h.step(); h.step()
+    expect(h.available.mock.calls.filter(([ready]) => ready)).toHaveLength(1)
+    h.scene.destroy()
+    expect(h.available).toHaveBeenLastCalledWith(false)
+    const next = harness()
+    expect(next.available).not.toHaveBeenCalledWith(true)
+    next.visible(true); next.step()
+    expect(next.available).toHaveBeenLastCalledWith(true)
+    next.scene.destroy()
+  })
+
+  it('never hands off a failed first frame and restores fallback after a later draw failure', () => {
+    const failed = harness()
+    failed.renderer.draw.mockImplementation(() => { throw new Error('draw failed') })
+    failed.visible(true); failed.step()
+    expect(failed.available).not.toHaveBeenCalledWith(true)
+    expect(failed.renderer.dispose).toHaveBeenCalledTimes(1)
+    failed.scene.destroy()
+    const h = harness()
+    h.visible(true); h.step()
+    expect(h.available).toHaveBeenLastCalledWith(true)
+    h.renderer.draw.mockImplementation(() => { throw new Error('draw failed') })
+    h.scene.setPhase('thinking'); h.step()
+    expect(h.available).toHaveBeenLastCalledWith(false)
+    expect(h.frames.size).toBe(0)
+    h.scene.destroy()
+  })
+
   it('draws static history once and only loops for visible actual activity', () => {
     const h = harness()
     expect(h.frames.size).toBe(0)
