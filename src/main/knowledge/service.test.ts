@@ -11,6 +11,7 @@ import { createKnowledgeService } from './service'
 import { knowledgeProposalTool } from './tool'
 import { DatabaseSync } from 'node:sqlite'
 import { MIGRATIONS } from '../store/schema'
+import { transaction } from '../store/db'
 
 describe('knowledge suggestions', () => {
   let dir: string, store: PlatformStore, memory: ReturnType<typeof createMemoryService>, skills: ReturnType<typeof createSkillService>, service: ReturnType<typeof createKnowledgeService>
@@ -162,18 +163,23 @@ describe('knowledge suggestions', () => {
 
   it('upgrades a schema31 database without inventing sources for existing rows', () => {
     const path = join(dir, 'legacy.db'), legacy = new DatabaseSync(path)
-    for (const migration of MIGRATIONS.slice(0, 31)) legacy.exec(migration)
-    legacy.exec('pragma user_version=31')
-    legacy.prepare('insert into bots(id,name,handle,avatar,model,created_at,updated_at) values (?,?,?,?,?,?,?)')
-      .run('legacy-bot', 'Legacy fixture', 'legacy', '{}', '{}', 0, 0)
-    legacy.prepare('insert into knowledge_proposals(id,bot_id,change,before_text,baseline,status,created_at,updated_at) values (?,?,?,?,?,?,?,?)')
-      .run('legacy', 'legacy-bot', JSON.stringify({ kind: 'memory-fact', text: 'Old suggestion' }), '', 'baseline', 'pending', 0, 0)
-    legacy.close()
+    try {
+      // This constructs a synthetic old database, not the upgrade under test. One
+      // transaction avoids a disk commit per DDL statement on busy Windows runners.
+      transaction(legacy, () => {
+        for (const migration of MIGRATIONS.slice(0, 31)) legacy.exec(migration)
+        legacy.exec('pragma user_version=31')
+        legacy.prepare('insert into bots(id,name,handle,avatar,model,created_at,updated_at) values (?,?,?,?,?,?,?)')
+          .run('legacy-bot', 'Legacy fixture', 'legacy', '{}', '{}', 0, 0)
+        legacy.prepare('insert into knowledge_proposals(id,bot_id,change,before_text,baseline,status,created_at,updated_at) values (?,?,?,?,?,?,?,?)')
+          .run('legacy', 'legacy-bot', JSON.stringify({ kind: 'memory-fact', text: 'Old suggestion' }), '', 'baseline', 'pending', 0, 0)
+      })
+    } finally { legacy.close() }
     const reopened = openStore(path, { homeDir: dir })
     try {
       const migrated = createKnowledgeService({ store: reopened, memory: createMemoryService(reopened.db), skills })
       expect(migrated.list('legacy-bot')[0]?.source).toEqual({ kind: 'legacy' })
       expect(() => migrated.source('legacy-bot', 'legacy')).toThrow(/no longer available/)
     } finally { reopened.close() }
-  })
+  }, 30_000) // Real file migration, backup and reopen have a bounded integration budget.
 })
