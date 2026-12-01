@@ -84,11 +84,83 @@ function Get-AppProcess {
     Get-Process -Name faibots -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe }
 }
 
+# Process.MainWindowHandle deliberately ignores hidden windows. Enumerate actual
+# Electron BrowserWindow HWNDs instead, without showing them or closing Chromium
+# message-only/helper windows. WM_CLOSE still follows the app's normal close path.
+Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+using System.Text;
+
+namespace FaibotsInstallerLifecycle {
+    public static class NativeWindows {
+        private delegate bool EnumWindowsProc(IntPtr window, IntPtr parameter);
+        [DllImport("user32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool EnumWindows(EnumWindowsProc callback, IntPtr parameter);
+        [DllImport("user32.dll")]
+        private static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern int GetClassName(IntPtr window, StringBuilder name, int capacity);
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool IsWindow(IntPtr window);
+        [DllImport("user32.dll", EntryPoint = "PostMessageW", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool PostMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
+
+        private static bool IsBrowserWindow(IntPtr window, uint expectedProcess) {
+            uint owner;
+            GetWindowThreadProcessId(window, out owner);
+            if (owner != expectedProcess) return false;
+            var name = new StringBuilder(256);
+            return GetClassName(window, name, name.Capacity) > 0 && name.ToString() == "Chrome_WidgetWin_1";
+        }
+
+        public static IntPtr[] ForProcess(uint processId) {
+            var windows = new List<IntPtr>();
+            if (!EnumWindows((window, parameter) => {
+                if (IsBrowserWindow(window, processId)) windows.Add(window);
+                return true;
+            }, IntPtr.Zero)) throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not enumerate installed app windows.");
+            return windows.ToArray();
+        }
+
+        public static void RequestClose(IntPtr window, uint processId) {
+            if (!IsWindow(window)) return; // It already closed normally.
+            if (!IsBrowserWindow(window, processId)) throw new InvalidOperationException("Installed window ownership changed before close.");
+            if (!PostMessage(window, 0x0010, IntPtr.Zero, IntPtr.Zero)) {
+                int error = Marshal.GetLastWin32Error();
+                if (!IsWindow(window)) return;
+                throw new Win32Exception(error, "Installed app refused normal window closure.");
+            }
+        }
+    }
+}
+'@
+
 function Close-App {
     if (@(Get-AppProcess).Count -eq 0) { return }
-    Wait-Condition { @(Get-AppProcess | Where-Object MainWindowHandle -ne 0).Count -gt 0 } 'Installed app did not present a window.'
-    foreach ($proc in @(Get-AppProcess | Where-Object MainWindowHandle -ne 0)) {
-        if (-not $proc.CloseMainWindow()) { throw 'Installed app refused normal window closure.' }
+    $targets = [Collections.Generic.List[object]]::new()
+    Wait-Condition {
+        $targets.Clear()
+        foreach ($proc in @(Get-AppProcess)) {
+            foreach ($handle in [FaibotsInstallerLifecycle.NativeWindows]::ForProcess([uint32]$proc.Id)) {
+                $targets.Add([pscustomobject]@{ process = $proc; started = $proc.StartTime; handle = $handle })
+            }
+        }
+        $targets.Count -gt 0 -or @(Get-AppProcess).Count -eq 0
+    } 'Installed app did not create a closable Electron window, including hidden windows.'
+    foreach ($target in $targets) {
+        if ($target.process.HasExited) { continue }
+        $live = Get-Process -Id $target.process.Id -ErrorAction SilentlyContinue
+        if (-not $live) { continue }
+        if ($live.Path -ne $exe -or $live.StartTime -ne $target.started) {
+            throw 'Installed process identity changed before normal window closure.'
+        }
+        [FaibotsInstallerLifecycle.NativeWindows]::RequestClose($target.handle, [uint32]$live.Id)
     }
     Wait-Condition { @(Get-AppProcess).Count -eq 0 } 'Installed processes remained after normal close.'
 }

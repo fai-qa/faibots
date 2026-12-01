@@ -46,6 +46,30 @@ describe('reviewable chat shares', () => {
     expect(read).toHaveBeenCalledOnce()
   })
 
+  it('budgets completed visible message text without charging omitted tool logs, events or streaming text', async () => {
+    const large = 'x'.repeat(2_000_001)
+    const read = vi.fn().mockResolvedValue({ entries: [
+      entry(1, { kind: 'tool-call', text: large }),
+      entry(2, { kind: 'event', text: large }),
+      entry(3, { author: { kind: 'system' }, text: large }),
+      entry(4, { isStreaming: true, text: large }),
+      entry(5, { text: 'A small shareable result' })
+    ], hasMore: false })
+    const rows = await readShareSnapshot('chat', read)
+    expect(shareMessages(rows, new Map())).toEqual([{ id: 'entry-5', seq: 5, speaker: 'You', text: 'A small shareable result' }])
+    await expect(readShareSnapshot('chat', vi.fn().mockResolvedValue({ entries: [entry(1, { text: large })], hasMore: false }))).rejects.toThrow('too large')
+  })
+
+  it('still bounds tool-only history inventory and pagination', async () => {
+    const read = vi.fn(async ({ beforeSeq }: { beforeSeq?: number }) => ({
+      entries: [entry((beforeSeq ?? 100) - 1, { kind: 'event', text: '' })], hasMore: true
+    }))
+    await expect(readShareSnapshot('chat', read)).rejects.toThrow('too large')
+    expect(read).toHaveBeenCalledTimes(50)
+    const oversized = Array.from({ length: 25_001 }, (_, index) => entry(index + 1, { kind: 'event', text: '' }))
+    await expect(readShareSnapshot('chat', vi.fn().mockResolvedValue({ entries: oversized, hasMore: false }))).rejects.toThrow('too much history')
+  })
+
   it('masks common credential forms but keeps ordinary business content', () => {
     const beginKey = ['-----BEGIN', 'PRIVATE KEY-----'].join(' ')
     const endKey = ['-----END', 'PRIVATE KEY-----'].join(' ')

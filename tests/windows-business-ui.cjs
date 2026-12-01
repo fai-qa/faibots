@@ -250,10 +250,11 @@ function runDesktop() {
           receipt.share = { selectedMessages: true, credentialMasking: true, toolsMetadataAttachmentsOmitted: true, actualMarkdownDownload: true }
 
           // Narrow drawer is temporary and returns keyboard focus to its toggle.
+          const preference = (await readStored()).compactSidebar
+          assert.equal(typeof preference, 'boolean', 'Desktop preference must be persisted before the resize check')
           win.setMinimumSize(400, 400)
           win.setSize(680, 720)
-          await until(() => evaluate('innerWidth<760'), 'narrow viewport')
-          const preference = (await readStored()).compactSidebar
+          await until(() => evaluate(`innerWidth<760&&${query('[data-sidebar-toggle]')}.getAttribute('aria-expanded')==='false'`), 'rendered narrow sidebar')
           await clickSelector('[data-sidebar-toggle]')
           await until(() => exists('[role="dialog"][aria-label="Navigation"]'), 'narrow sidebar drawer')
           await key('Tab', 'Tab', 9)
@@ -262,8 +263,11 @@ function runDesktop() {
           await until(() => evaluate("!document.querySelector('[role=dialog][aria-label=Navigation]')&&document.activeElement.hasAttribute('data-sidebar-toggle')"), 'drawer Escape and restored focus')
           assert.equal((await readStored()).compactSidebar, preference)
           win.setSize(1280, 820)
-          await until(() => evaluate('innerWidth>=760'), 'desktop viewport')
-          if (await evaluate(`${query('[data-sidebar-toggle]')}.getAttribute('aria-expanded')==='true'`)) await clickSelector('[data-sidebar-toggle]')
+          // Native geometry changes before React commits its resize state. Wait for
+          // the desktop UI too, so a stale narrow rail cannot skip the collapse click.
+          await until(() => evaluate(`innerWidth>=760&&${query('[data-sidebar-toggle]')}.getAttribute('aria-expanded')===${JSON.stringify(String(!preference))}`), 'desktop sidebar restored from its preference')
+          if (!preference) await clickSelector('[data-sidebar-toggle]')
+          await until(() => evaluate(`${query('[data-sidebar-toggle]')}.getAttribute('aria-expanded')==='false'`), 'desktop sidebar visibly collapsed')
           await until(async () => (await readStored()).compactSidebar === true, 'saved collapsed preference')
           receipt.narrowDrawer = { focusContained: true, escape: true, focusRestored: true, desktopPreferencePreserved: true }
           receipt.conversationId = conv.id
@@ -276,7 +280,9 @@ function runDesktop() {
       } catch (error) {
         try {
           writeFileSync(join(profile, 'business-ui-failure.png'), (await view.capturePage()).toPNG())
-          writeFileSync(join(profile, 'business-ui-failure.json'), JSON.stringify({ error: String(error), receipt, text: await evaluate('document.body.innerText') }, null, 2))
+          writeFileSync(join(profile, 'business-ui-failure.json'), JSON.stringify({ error: String(error), receipt,
+            sidebar: await evaluate(`({ width: innerWidth, expanded: ${query('[data-sidebar-toggle]')}?.getAttribute('aria-expanded'), stored: JSON.parse(localStorage.getItem(${JSON.stringify(storageKey)})||'{}').compactSidebar })`),
+            text: await evaluate('document.body.innerText') }, null, 2))
         } catch { /* Keep the assertion failure. */ }
         console.error(error)
         app.exit(1)

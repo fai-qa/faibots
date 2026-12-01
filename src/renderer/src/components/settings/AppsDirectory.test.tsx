@@ -17,4 +17,9 @@ describe('app setup disclosure', () => {
     expect(html).toContain('does not mean Gmail, Slack or another app is authorized')
     expect(html).toContain('Disconnect removes local sign-in')
   })
+  it('lets a user disconnect an enabled setup before it has signed in or discovered tools', () => {
+    const html = renderToStaticMarkup(<ComposioConnection server={{ id: 'pending-setup', name: 'Composio', transport: 'http', url: 'https://connect.composio.dev/mcp', authMode: 'oauth', enabled: true, disabledTools: [], customInstructions: '', createdAt: 1, updatedAt: 1 }} />)
+    expect(html).toContain('Disconnect from faibots')
+    expect(html).not.toContain('Connection ready')
+  })
 })

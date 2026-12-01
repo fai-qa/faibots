@@ -30,7 +30,7 @@ The Browser guide adds a pinned Microsoft Playwright MCP configuration. It start
 
 Use **Advanced setup** for a team-provided MCP endpoint or local command. HTTP supports browser OAuth when the server implements compatible public-client discovery and registration. Servers with other authentication requirements can use headers. SSE and local command connections retain their existing setup paths.
 
-Custom header values are stored in local configuration. Prefer `${VARIABLE_NAME}` references and configure the variable on your own computer rather than pasting a credential. New connections start disabled; imported configurations and local commands should be reviewed before activation.
+Custom header values are stored in local configuration. Prefer `${VARIABLE_NAME}` references and configure the variable on your own computer rather than pasting a credential. Connections added through the form start disabled. Imported configurations preserve their enabled setting; review their commands, endpoints and permissions before importing.
 
 ## If a connection fails
 

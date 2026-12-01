@@ -235,14 +235,28 @@ export function createMcpHost(deps: {
   connector?: Connector
   secrets?: Pick<SecretVault, 'getConnectorAuth' | 'setConnectorAuth'>
   openExternal?: (url: string) => Promise<void>
+  /** Replaceable lifecycle boundary for host tests; production uses the SDK-backed manager. */
+  oauthFactory?: typeof createConnectorOAuth
 }): PlatformMcpHost {
   const { db, bus } = deps
   const conns = new Map<Id, Conn>()
+  const authorizations = new Map<Id, symbol>()
 
   const changed = () => bus.emit('mcp:changed', { at: Date.now() })
-  const oauth = deps.secrets && deps.openExternal ? createConnectorOAuth({
+  const oauth = deps.secrets && deps.openExternal ? (deps.oauthFactory ?? createConnectorOAuth)({
     secrets: deps.secrets, openExternal: deps.openExternal, changed,
-    authorized: async (id) => { await stop(id); if (get(id)?.enabled) await start(id) }
+    authorized: async (id) => {
+      const request = authorizations.get(id)
+      if (!request) return
+      await stop(id)
+      // Closing an existing transport may yield to cancel, disconnect, delete or a newer sign-in.
+      if (authorizations.get(id) !== request) return
+      const server = get(id)
+      authorizations.delete(id)
+      if (!server) return
+      if (!server.enabled) save({ ...server, enabled: true })
+      await start(id)
+    }
   }) : undefined
   const connector = deps.connector ?? ((server, makeClient) => {
     if (server.authMode !== 'oauth') return defaultConnector(server, makeClient)
@@ -474,8 +488,13 @@ export function createMcpHost(deps: {
       updatedAt: now
     }
     const { id, name, createdAt, updatedAt, ...data } = config
-    if (existing && (existing.url !== config.url || existing.authMode !== config.authMode)) oauth?.forget(id)
-    else if (existing && existing.enabled && !config.enabled) oauth?.cancel(id)
+    if (existing && (existing.url !== config.url || existing.authMode !== config.authMode)) {
+      authorizations.delete(id)
+      oauth?.forget(id)
+    } else if (existing && existing.enabled && !config.enabled) {
+      authorizations.delete(id)
+      oauth?.cancel(id)
+    }
     db.prepare(
       `insert into mcp_servers (id, name, data, created_at, updated_at) values (?, ?, ?, ?, ?)
        on conflict (id) do update set name = excluded.name, data = excluded.data, updated_at = excluded.updated_at`
@@ -505,15 +524,24 @@ export function createMcpHost(deps: {
       const server = get(id)
       if (!server) throw new Error('Connector not found')
       if (!oauth) throw new Error('Secure browser sign-in is unavailable.')
-      if (!server.enabled) save({ ...server, enabled: true })
-      return oauth.authorize(server)
+      const request = Symbol('authorization')
+      authorizations.set(id, request)
+      try {
+        const status = await oauth.authorize(server)
+        if (status.state !== 'connecting' && authorizations.get(id) === request) authorizations.delete(id)
+        return status
+      } catch (error) {
+        if (authorizations.get(id) === request) authorizations.delete(id)
+        throw error
+      }
     },
 
-    cancelAuth(id) { oauth?.cancel(id) },
+    cancelAuth(id) { authorizations.delete(id); oauth?.cancel(id) },
 
     async disconnect(id) {
       const server = get(id)
       if (!server) throw new Error('Connector not found')
+      authorizations.delete(id)
       oauth?.forget(id)
       await stop(id)
       save({ ...server, enabled: false })
@@ -521,6 +549,7 @@ export function createMcpHost(deps: {
     },
 
     delete(id) {
+      authorizations.delete(id)
       oauth?.forget(id)
       void stop(id)
       conns.delete(id)
@@ -606,6 +635,7 @@ export function createMcpHost(deps: {
     },
 
     async shutdown() {
+      authorizations.clear()
       oauth?.shutdown()
       await Promise.all([...conns.keys()].map((id) => stop(id)))
     }
