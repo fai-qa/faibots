@@ -16,7 +16,7 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
-          ref: e709f129637ab13b67c4b69e0c2b72ba87d9fd12
+          ref: 2941f0adb7d3a0faec2c6b02502fee2848e57c23
           persist-credentials: false
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
         with:
@@ -48,7 +48,7 @@ jobs:
           const result={sha256:sha(JSON.stringify(files)),fileCount:files.length,files};
           fs.writeFileSync(path.join(process.argv[3]||process.cwd(),'payload-identity.json'),JSON.stringify(result));
           console.log(JSON.stringify({sha256:result.sha256,fileCount:result.fileCount}));
-          if(result.sha256!=='77493738b20195d6af203ba9de330f964e11b3cd1c231eaa1c85cd669a4b003e')throw new Error('Packaged contents differ from the tested app');
+          if(result.sha256!=='6971693b8058c5db7cac34ca137fe1d21a89fa991645aedc2caccd2b9da44d6a')throw new Error('Packaged contents differ from the tested app');
           '@ | node - . .
           if ($LASTEXITCODE -ne 0) { throw 'Payload identity verification failed.' }
       - name: Verify notices and assemble portable download
@@ -64,14 +64,14 @@ jobs:
           }
           $items | ConvertTo-Json | Set-Content release-artifacts.json -Encoding utf8NoBOM
           ($items | ForEach-Object { "$($_.sha256)  $($_.name)" }) | Set-Content SHA256SUMS.txt -Encoding utf8NoBOM
-          @{source='e709f129637ab13b67c4b69e0c2b72ba87d9fd12'; asarSha256=(Get-FileHash dist/win-unpacked/resources/app.asar -Algorithm SHA256).Hash.ToLowerInvariant(); payloadSha256='77493738b20195d6af203ba9de330f964e11b3cd1c231eaa1c85cd669a4b003e'; fileCount=16561} | ConvertTo-Json | Set-Content package-receipt.json -Encoding utf8NoBOM
+          @{source='2941f0adb7d3a0faec2c6b02502fee2848e57c23'; asarSha256=(Get-FileHash dist/win-unpacked/resources/app.asar -Algorithm SHA256).Hash.ToLowerInvariant(); payloadSha256='6971693b8058c5db7cac34ca137fe1d21a89fa991645aedc2caccd2b9da44d6a'; fileCount=16561} | ConvertTo-Json | Set-Content package-receipt.json -Encoding utf8NoBOM
       - name: Upload verified files to the existing draft
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           $release = gh api repos/fai-qa/faibots/releases/465028233 | ConvertFrom-Json
-          if ($LASTEXITCODE -ne 0 -or -not $release.draft -or -not $release.prerelease -or $release.tag_name -ne 'v0.1.0-preview.12' -or $release.target_commitish -ne 'e709f129637ab13b67c4b69e0c2b72ba87d9fd12') { throw 'Expected draft/source is unavailable.' }
+          if ($LASTEXITCODE -ne 0 -or -not $release.draft -or -not $release.prerelease -or $release.tag_name -ne 'v0.1.0-preview.12' -or $release.target_commitish -ne '2941f0adb7d3a0faec2c6b02502fee2848e57c23') { throw 'Expected draft/source is unavailable.' }
           gh release upload v0.1.0-preview.12 dist/faibots-Setup-0.1.0-preview.12.exe dist/faibots-windows-x64-0.1.0-preview.12.zip SHA256SUMS.txt --repo fai-qa/faibots --clobber
           if ($LASTEXITCODE -ne 0) { throw 'Draft asset upload failed.' }
       - name: Retain verification receipts

@@ -282,15 +282,70 @@ describe('Codex engine', () => {
     const dm = setup([done('first'), done('scoped'), resumedOk])
     await h.send(dm.id, 'I call the workshop Cedar.')
     const old = ctx(dm.id)
-    const engineBinding = legacy === 'unbound' ? undefined : old.engineBinding?.replace(/:chat-scope-v2$/, legacy === 'account MCP scope' ? ':chat-scope-v1' : '')
+    const engineBinding = legacy === 'unbound' ? undefined : old.engineBinding?.replace(/:chat-scope-v3:[a-f0-9]{64}$/, legacy === 'account MCP scope' ? ':chat-scope-v1' : '')
     h.services.store.botContext.set({ ...old, engineBinding })
     await h.send(dm.id, 'Write the announcement from these facts, in Arabic and English.')
     expect(fake.runs[1]!.resumed).toBeUndefined()
     expect(fake.runs[1]!.input as string).toContain('I call the workshop Cedar.')
     expect(fake.runs[1]!.input as string).toContain('in Arabic and English')
-    expect(ctx(dm.id).engineBinding).toMatch(/:chat-scope-v2$/)
+    expect(ctx(dm.id).engineBinding).toMatch(/:chat-scope-v3:[a-f0-9]{64}$/)
     await h.send(dm.id, 'Keep both languages.')
     expect(fake.runs[2]!.resumed).toBe('scoped')
+  })
+
+  it('refreshes a v2 thread for artifact instructions, preserving history and resuming v3 afterward', async () => {
+    const originalPage = '<html><body>Cedar workshop</body></html>'
+    const dm = setup([[...done('old-thread').slice(0, 2), agentMessage('m', originalPage)], done('artifact-thread'), resumedOk], {
+      toolPermissions: { shell: 'never', write_file: 'ask', preview_html: 'ask' }
+    })
+    for (const tool of fileTools({ homeDir: h.services.dataDir, skillDirsForBot: () => [] })) h.services.tools.register(tool)
+    await h.send(dm.id, 'Keep the title Cedar workshop and its original HTML source.')
+    const old = ctx(dm.id)
+    h.services.store.botContext.set({ ...old, engineBinding: old.engineBinding!.replace(/:chat-scope-v3:[a-f0-9]{64}$/, ':chat-scope-v2') })
+
+    await h.send(dm.id, 'Save that page in my workspace and preview it.')
+    const fresh = fake.runs[1]!
+    expect(fresh.resumed).toBeUndefined()
+    expect(fresh.input as string).toContain('Earlier in this conversation:')
+    expect(fresh.input as string).toContain('Keep the title Cedar workshop and its original HTML source.')
+    expect(fresh.input as string).toContain(originalPage)
+    expect(fresh.input as string).toContain('Save that page in my workspace and preview it.')
+    expect(fresh.options.configOverrides).toEqual(expect.arrayContaining([
+      expect.stringContaining('use the admitted mcp__faibots__write_file'),
+      expect.stringContaining('use the admitted mcp__faibots__preview_html'),
+      'features.shell_tool=false'
+    ]))
+    expect(fresh.threadOptions).toMatchObject({ sandboxMode: 'read-only', approvalPolicy: 'never' })
+    expect(ctx(dm.id)).toMatchObject({ engineSessionId: 'artifact-thread', engineBinding: expect.stringMatching(/:chat-scope-v3:[a-f0-9]{64}$/) })
+
+    await h.send(dm.id, 'Keep the existing page.')
+    expect(fake.runs[2]!.resumed).toBe('artifact-thread')
+    expect(fake.runs[2]!.input).toBe('[Alex] Keep the existing page.')
+    expect(h.services.store.bots.get(bot.id)?.toolPermissions).toEqual({ shell: 'never', write_file: 'ask', preview_html: 'ask' })
+  })
+
+  it('renews the thread when scoped artifact instructions change, then resumes unchanged instructions', async () => {
+    const dm = setup([done('writable'), done('preview-only'), resumedOk], {
+      toolPermissions: { shell: 'never', write_file: 'ask', preview_html: 'ask' }
+    })
+    for (const tool of fileTools({ homeDir: h.services.dataDir, skillDirsForBot: () => [] })) h.services.tools.register(tool)
+    await h.send(dm.id, 'Keep this workshop context.')
+    const originalBinding = ctx(dm.id).engineBinding
+    h.services.store.bots.update(bot.id, { toolPermissions: { shell: 'never', write_file: 'never', preview_html: 'ask' } })
+
+    await h.send(dm.id, 'Preview the existing page only.')
+    const fresh = fake.runs[1]!
+    expect(fresh.resumed).toBeUndefined()
+    expect(fresh.input as string).toContain('Keep this workshop context.')
+    const instructions = fresh.options.configOverrides!.find(setting => setting.startsWith('developer_instructions='))!
+    expect(instructions).not.toContain('mcp__faibots__write_file')
+    expect(instructions).toContain('mcp__faibots__preview_html')
+    expect(ctx(dm.id).engineBinding).not.toBe(originalBinding)
+    expect(fresh.threadOptions).toMatchObject({ sandboxMode: 'read-only', approvalPolicy: 'never' })
+
+    await h.send(dm.id, 'Continue with the same permissions.')
+    expect(fake.runs[2]!.resumed).toBe('preview-only')
+    expect(h.services.store.bots.get(bot.id)?.toolPermissions.write_file).toBe('never')
   })
 
   it('explains incompatible scoped sign-in without retrying with account configuration', async () => {
