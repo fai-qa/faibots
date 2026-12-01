@@ -30,6 +30,8 @@ export function createPlatformServices(deps: {
   defaultWorkspaceRoot?: string
   /** When false (OS encryption unavailable), the vault refuses new secrets; reads of existing entries still work. */
   canStoreSecrets?: () => boolean
+  /** Browser authorization is available only when the desktop integrator supplies this callback. */
+  openExternal?: (url: string) => Promise<void>
 }): Omit<Services, 'providers' | 'runtime' | 'routines' | 'webhooks' | 'missions' | 'bus' | 'dataDir' | 'store'> & { store: PlatformStore } {
   const { dataDir, bus, cipher, homeDir } = deps
 
@@ -38,7 +40,7 @@ export function createPlatformServices(deps: {
   const memory = createMemoryService(store.db, { bus })
   const skills = createSkillService({ dataDir, homeDir, store, bus })
   const approvals = createApprovalService({ store, bus })
-  const mcp = createMcpHost({ db: store.db, bus, homeDir, store })
+  const mcp = createMcpHost({ db: store.db, bus, homeDir, store, secrets, openExternal: deps.openExternal })
   const tools = createToolRegistry({ store, approvals, secrets, mcp, bus })
   registerPlatformTools(tools, { homeDir, secrets, memory, skills })
   const bridge = createToolBridge({ registry: tools })

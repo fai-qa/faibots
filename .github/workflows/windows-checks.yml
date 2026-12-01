@@ -24,6 +24,7 @@ jobs:
       - run: npm audit --omit=dev --audit-level=moderate
       - run: npm audit --audit-level=high
       - run: node --test scripts/check-release-content.test.mjs
+      - run: node --test scripts/check-packaged-credentials.test.mjs
       - run: node scripts/check-release-content.mjs
       - run: npm run typecheck
       # Database recovery tests share the hosted Windows disk. Run one test file at a time.
@@ -72,4 +73,10 @@ jobs:
         shell: pwsh
         run: |
           node tests/windows-fai-character-smoke.cjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Check app discovery, sidebar and reviewed sharing
+        timeout-minutes: 3
+        shell: pwsh
+        run: |
+          node tests/windows-business-ui.cjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

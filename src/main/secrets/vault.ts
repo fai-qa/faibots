@@ -29,6 +29,7 @@ interface SecretsFile {
 }
 
 const providerKeyId = (providerId: Id) => `provider:${providerId}`
+const connectorAuthId = (serverId: Id) => `connector:${serverId}`
 
 function toInfo(r: Row): SecretInfo {
   const botId = optStr(r['bot_id'])
@@ -214,18 +215,41 @@ export function createSecretVault(opts: {
       } else if (load().has(id)) setValue(id, null)
     },
 
+    getConnectorAuth: (serverId) => load().get(connectorAuthId(serverId)),
+
+    setConnectorAuth(serverId, value) {
+      const id = connectorAuthId(serverId)
+      if (value !== null) {
+        if (!canStore()) throw storeUnavailableError()
+        if (value.length > 128_000) throw new Error('Connector authorization is too large to store.')
+        setValue(id, value)
+      } else if (load().has(id)) setValue(id, null)
+    },
+
     redact(text) {
       const values = load()
       if (!text || values.size === 0) return text
       const labels = names()
       // Longest first, so a value that contains another is replaced whole.
-      const sorted = [...values.entries()]
+      const entries = [...values.entries()]
+      // OAuth records are structured; redact individual credentials as well as the whole record.
+      for (const [id, value] of values) {
+        if (!id.startsWith('connector:')) continue
+        try {
+          const record = JSON.parse(value) as { tokens?: Record<string, unknown>; client?: Record<string, unknown> }
+          // Known credential fields only; provider metadata must never drive recursive traversal.
+          for (const token of [record?.tokens?.access_token, record?.tokens?.refresh_token, record?.tokens?.id_token, record?.client?.client_secret]) {
+            if (typeof token === 'string') entries.push([id, token])
+          }
+        } catch { /* Opaque malformed records still redact as a whole. */ }
+      }
+      const sorted = entries
         .filter(([, v]) => v.length >= MIN_REDACT_CHARS)
         .sort((a, b) => b[1].length - a[1].length)
       let out = text
       for (const [id, value] of sorted) {
         if (!out.includes(value)) continue
-        const label = id.startsWith('provider:') ? 'PROVIDER_KEY' : (labels.get(id) ?? 'SECRET')
+        const label = id.startsWith('provider:') ? 'PROVIDER_KEY' : id.startsWith('connector:') ? 'CONNECTOR_AUTH' : (labels.get(id) ?? 'SECRET')
         out = out.split(value).join(`«secret:${label}»`)
       }
       return out
@@ -234,7 +258,8 @@ export function createSecretVault(opts: {
     prune() {
       const known = names()
       const providers = new Set(db.prepare('select id from providers').all().map((r) => providerKeyId(str(r['id']))))
-      const orphans = [...load().keys()].filter((id) => (id.startsWith('provider:') ? !providers.has(id) : !known.has(id)))
+      const connectors = new Set(db.prepare('select id from mcp_servers').all().map((r) => connectorAuthId(str(r['id']))))
+      const orphans = [...load().keys()].filter((id) => (id.startsWith('provider:') ? !providers.has(id) : id.startsWith('connector:') ? !connectors.has(id) : !known.has(id)))
       if (orphans.length === 0) return
       const next = new Map(load())
       for (const id of orphans) next.delete(id)

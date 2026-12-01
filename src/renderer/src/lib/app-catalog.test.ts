@@ -1,0 +1,21 @@
+import { describe, expect, it } from 'vitest'
+import { filterApps, isComposioConnection, safeConnectionLabel } from './app-catalog'
+
+describe('app discovery', () => {
+  it('combines business categories with case-insensitive task search', () => {
+    expect(filterApps(' EMAIL ', 'Communication').map((app) => app.id)).toEqual(['gmail'])
+    expect(filterApps('Google', 'Planning').map((app) => app.id)).toEqual(['google-calendar'])
+    expect(filterApps('unknown service', 'All apps')).toEqual([])
+  })
+  it('matches the exact Composio endpoint rather than a lookalike or credential-bearing URL', () => {
+    expect(isComposioConnection({ transport: 'http', url: 'https://connect.composio.dev/mcp/' })).toBe(true)
+    for (const url of ['https://connect.composio.dev.evil.test/mcp', 'https://secret@connect.composio.dev/mcp', 'https://connect.composio.dev/mcp?key=secret', 'http://connect.composio.dev/mcp']) {
+      expect(isComposioConnection({ transport: 'http', url })).toBe(false)
+    }
+  })
+  it('keeps endpoint credentials, query tokens and local commands out of overview labels', () => {
+    expect(safeConnectionLabel({ transport: 'http', url: 'https://user:secret@example.test/mcp/private-token?api_key=hidden' })).toBe('example.test')
+    expect(safeConnectionLabel({ transport: 'stdio' })).toBe('Runs on your computer')
+    expect(safeConnectionLabel({ transport: 'http', url: 'bad' })).toBe('Remote connection')
+  })
+})

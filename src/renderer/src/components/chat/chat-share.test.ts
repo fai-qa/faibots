@@ -1,0 +1,88 @@
+import { describe, expect, it, vi } from 'vitest'
+import type { Bot, Conversation, Entry } from '@shared/domain'
+import { maskShareCredentials, readShareSnapshot, shareFileName, shareMarkdown, shareMessages, summaryPrompt, summarySendRequest } from './chat-share'
+
+function entry(seq: number, patch: Partial<Entry> = {}): Entry {
+  return { id: `entry-${seq}`, conversationId: 'chat', seq, kind: 'message', author: { kind: 'user' }, text: `Text ${seq}`,
+    mentions: [], mentionsEveryone: false, attachments: [], isStreaming: false, createdAt: 0, updatedAt: 0, ...patch }
+}
+
+describe('reviewable chat shares', () => {
+  it('uses only completed human and bot message text, never tool data, hidden fields or attachments', () => {
+    const rows = shareMessages([
+      entry(1, { text: 'Keep this', attachments: [{ id: 'a', name: 'private.pdf', mimeType: 'application/pdf', path: '/private/path', sizeBytes: 20 }], meta: { providerId: 'private-provider' } }),
+      entry(2, { kind: 'tool-call', text: 'Tool secret', toolCall: { callId: 'c', toolName: 'read_file', title: 'Private file', input: { password: 'private' }, status: 'done', resultText: 'Private result' } }),
+      entry(3, { kind: 'approval', text: 'Approval secret' }),
+      entry(4, { kind: 'event', text: 'System event' }),
+      entry(5, { author: { kind: 'system' }, text: 'System message' }),
+      entry(6, { isStreaming: true, text: 'Unfinished reply' }),
+      entry(7, { author: { kind: 'bot', botId: 'fai' }, text: 'Useful answer' })
+    ], new Map([['fai', { name: 'fai' } as Bot]]))
+    expect(rows).toEqual([{ id: 'entry-1', seq: 1, speaker: 'You', text: 'Keep this' }, { id: 'entry-7', seq: 7, speaker: 'fai', text: 'Useful answer' }])
+    const markdown = shareMarkdown('Work', rows)
+    expect(markdown).toContain('Useful answer')
+    expect(markdown).not.toMatch(/private|secret|Unfinished|System/)
+  })
+
+  it('reads older pages before offering a complete snapshot and deduplicates overlapping entries', async () => {
+    const read = vi.fn().mockResolvedValueOnce({ entries: [entry(3), entry(4)], hasMore: true })
+      .mockResolvedValueOnce({ entries: [entry(1), entry(2), entry(3)], hasMore: false })
+    const rows = await readShareSnapshot('chat', read)
+    expect(rows.map((row) => row.seq)).toEqual([1, 2, 3, 4])
+    expect(read).toHaveBeenNthCalledWith(2, { conversationId: 'chat', beforeSeq: 3, limit: 500 })
+  })
+
+  it('refuses an incomplete or non-progressing transcript instead of silently sharing a partial chat', async () => {
+    const read = vi.fn().mockResolvedValueOnce({ entries: [entry(2)], hasMore: true })
+      .mockResolvedValueOnce({ entries: [entry(2)], hasMore: true })
+    await expect(readShareSnapshot('chat', read)).rejects.toThrow('Could not load the full conversation')
+    expect(read).toHaveBeenCalledTimes(2)
+  })
+
+  it('stops work after dialog cancellation and excludes other conversations', async () => {
+    const read = vi.fn().mockResolvedValue({ entries: [entry(1), entry(2, { conversationId: 'other' })], hasMore: false })
+    expect((await readShareSnapshot('chat', read)).map((row) => row.id)).toEqual(['entry-1'])
+    await expect(readShareSnapshot('chat', read, () => true)).rejects.toThrow('cancelled')
+    expect(read).toHaveBeenCalledOnce()
+  })
+
+  it('masks common credential forms but keeps ordinary business content', () => {
+    const beginKey = ['-----BEGIN', 'PRIVATE KEY-----'].join(' ')
+    const endKey = ['-----END', 'PRIVATE KEY-----'].join(' ')
+    const text = `Plan workshop. api_key=example-secret-token password="private word" Authorization: Bearer abcdef1234567890 sk-proj-0123456789abcdefghijk github_pat_0123456789abcdefghijkl\n${beginKey}\nprivate\n${endKey}`
+    const safe = maskShareCredentials(text)
+    expect(safe).toContain('Plan workshop.')
+    expect(safe).not.toMatch(/example-secret|private word|abcdef1234|0123456789|BEGIN PRIVATE/)
+    expect(safe).toContain('[credential removed]')
+    expect(safe).toContain('[private key removed]')
+    expect(maskShareCredentials(safe)).toBe(safe)
+    const json = maskShareCredentials('{"api_key":"private-json","refresh_token":"private-refresh"}')
+    expect(json).not.toMatch(/private-json|private-refresh/)
+    expect(maskShareCredentials(json)).toBe(json)
+  })
+
+  it('builds a user-reviewed summary prompt from only the chosen messages', () => {
+    const prompt = summaryPrompt([{ id: 'selected', seq: 2, speaker: 'fai', text: 'Two open decisions' }])
+    expect(prompt).toContain('Two open decisions')
+    expect(prompt).toContain('review before sharing')
+    expect(prompt).toContain('Do not use tools, contact anyone or publish anything')
+  })
+
+  it('keeps filenames local and usable even for reserved names or Arabic titles', () => {
+    expect(shareFileName('../../CON')).toBe('faibots-CON.md')
+    expect(shareFileName('خطة العمل')).toBe('faibots-خطة-العمل.md')
+    expect(shareFileName('***')).toBe('faibots-conversation.md')
+  })
+
+  it('sends a real summary request through the normal chat contract without forwarding drafts or attachments', () => {
+    const conv = { id: 'chat', kind: 'group', botIds: ['fai', 'writer'] } as Conversation
+    const bot = { id: 'fai', name: 'fai', model: { providerId: 'provider', modelId: '' } } as Bot
+    const request = summarySendRequest(conv, bot, [{ id: 'selected', seq: 2, speaker: 'Writer', text: 'Approved two deliverables' }], 'summary-request-1')
+    expect(request).toMatchObject({ conversationId: 'chat', mentions: ['fai'], mentionsEveryone: false, attachmentPaths: [], clientNonce: 'summary-request-1' })
+    expect(request.text).toContain('Approved two deliverables')
+    expect(request).not.toHaveProperty('replyToId')
+    expect(() => summarySendRequest(conv, { ...bot, model: { providerId: '', modelId: '' } }, [], 'n')).toThrow('Choose a model')
+    expect(() => summarySendRequest({ ...conv, kind: 'exchange' }, bot, [], 'n')).toThrow('view-only')
+    expect(() => summarySendRequest(conv, { ...bot, id: 'outside-chat' }, [], 'n')).toThrow('Choose a bot in this chat')
+  })
+})

@@ -362,6 +362,8 @@ export interface McpServerConfig {
   // http / sse
   url?: string
   headers?: Record<string, string>
+  /** Browser sign-in for supported remote HTTP servers; tokens stay in the OS-encrypted vault. */
+  authMode?: 'none' | 'oauth'
   enabled: boolean
   /** Tools hidden from every bot. */
   disabledTools: string[]

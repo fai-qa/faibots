@@ -210,6 +210,10 @@ export function buildHandlers(s: Services, getWindow: () => BrowserWindow | null
     'mcp:save': (req) => s.mcp.save(req),
     'mcp:delete': ({ id }) => s.mcp.delete(id),
     'mcp:restart': ({ id }) => s.mcp.restart(id),
+    'mcp:auth-status': ({ id }) => s.mcp.authStatus(id),
+    'mcp:authorize': ({ id }) => s.mcp.authorize(id),
+    'mcp:cancel-auth': ({ id }) => s.mcp.cancelAuth(id),
+    'mcp:disconnect': ({ id }) => s.mcp.disconnect(id),
     'mcp:tools': ({ id }) => s.mcp.tools(id),
     'mcp:import': ({ source, json }) => s.mcp.import(source, json),
 

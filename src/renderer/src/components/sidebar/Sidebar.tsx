@@ -1,9 +1,9 @@
 import clsx from 'clsx'
-import { ChevronRight, Folder, Plus, Search, Settings, SquarePen } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { ChevronRight, Folder, PanelLeftClose, PanelLeftOpen, Plus, Search, Settings, SquarePen } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Project } from '@shared/domain'
 import { useData } from '../../store/data'
-import { navigate, useUi } from '../../store/ui'
+import { navigate, toggleSidebar, useUi } from '../../store/ui'
 import { sidebarSections, type SidebarItem } from '../../lib/sidebar'
 import { Character } from '../avatar/BotAvatar'
 import { IconButton } from '../ui/Button'
@@ -11,9 +11,13 @@ import { Kbd } from '../ui/Badge'
 import { modKey } from '../../lib/format'
 import { isMockBridge } from '../../lib/bridge'
 import { SidebarRow } from './SidebarRow'
+import { useFocusTrap } from '../ui/Dialog'
 
 export function Sidebar() {
-  const compact = useUi((s) => s.compactSidebar)
+  const storedCompact = useUi((s) => s.compactSidebar)
+  const overlayOpen = useUi((s) => s.sidebarOverlayOpen)
+  const [narrow, setNarrow] = useState(() => typeof window !== 'undefined' && window.innerWidth < 760)
+  const compact = narrow ? !overlayOpen : storedCompact
   const focusSearch = useUi((s) => s.focusSearch)
   const bots = useData((s) => s.bots)
   const conversations = useData((s) => s.conversations)
@@ -24,8 +28,19 @@ export function Sidebar() {
   const searchRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
+    const resized = () => {
+      const next = window.innerWidth < 760
+      setNarrow(next)
+      if (!next) useUi.setState({ sidebarOverlayOpen: false })
+    }
+    window.addEventListener('resize', resized)
+    return () => window.removeEventListener('resize', resized)
+  }, [])
+
+  useEffect(() => {
     if (focusSearch) {
-      useUi.setState({ compactSidebar: false })
+      if (narrow) useUi.setState({ sidebarOverlayOpen: true })
+      else useUi.setState({ compactSidebar: false })
       setTimeout(() => searchRef.current?.focus(), 0)
     }
   }, [focusSearch])
@@ -35,13 +50,13 @@ export function Sidebar() {
 
   const renderList = (items: SidebarItem[]) => items.map((item) => <SidebarRow key={item.key} item={item} compact={compact} />)
 
-  return (
+  const content = (
     <aside
       className={clsx('flex h-full shrink-0 flex-col border-r border-line-soft bg-sidebar transition-[width] duration-150', compact ? 'w-[68px]' : 'w-[264px]')}
       aria-label="Bots and groups"
     >
       <div className={clsx('drag flex h-[52px] shrink-0 items-center gap-2', compact ? 'justify-center' : 'pl-4 pr-2.5')}>
-        <Character shape="squircle" color="black" size={22} seed="faibots" />
+        {compact ? <SidebarToggle compact /> : <Character shape="squircle" color="black" size={22} seed="faibots" />}
         {!compact && (
           <>
             <span className="flex flex-1 items-center gap-2">
@@ -53,6 +68,7 @@ export function Sidebar() {
               )}
             </span>
             <IconButton icon={SquarePen} label={`New chat (${modKey}+Shift+N)`} onClick={() => navigate({ kind: 'new-chat' })} />
+            <SidebarToggle compact={false} />
           </>
         )}
       </div>
@@ -91,6 +107,7 @@ export function Sidebar() {
           type="button"
           onClick={() => useUi.setState({ newBotOpen: true })}
           title={`New Bot (${modKey}+N)`}
+          aria-label="New Bot"
           className={clsx(
             'flex items-center gap-2.5 rounded-control text-ui font-medium text-fg-2 transition-[background-color,color,translate] duration-150 hover:-translate-y-px hover:bg-hover hover:text-fg active:translate-y-0',
             compact ? 'size-11 justify-center' : 'h-11 w-full px-2.5'
@@ -103,7 +120,7 @@ export function Sidebar() {
         </button>
       </div>
 
-      <nav className={clsx('scroll-y min-h-0 flex-1 pb-3', compact ? 'px-2' : 'px-2')}>
+      <nav id="main-sidebar-navigation" className="scroll-y min-h-0 flex-1 px-2 pb-3">
         {sections.pinned.length > 0 && (
           <Section title="Pinned" compact={compact}>
             {renderList(sections.pinned)}
@@ -170,6 +187,7 @@ export function Sidebar() {
           type="button"
           onClick={() => useUi.setState({ settingsSection: 'general' })}
           title={`Settings (${modKey}+,)`}
+          aria-label="Settings"
           className={clsx(
             'flex items-center gap-2.5 rounded-control text-ui text-fg-2 transition-[background-color,color,translate] duration-150 hover:-translate-y-px hover:bg-hover hover:text-fg active:translate-y-0',
             compact ? 'size-11 justify-center' : 'h-11 w-full px-2.5'
@@ -186,6 +204,36 @@ export function Sidebar() {
       </div>
     </aside>
   )
+  if (!narrow || !overlayOpen) return content
+  return <>
+    <div className="w-[68px] shrink-0" aria-hidden="true" />
+    <div className="fixed inset-0 z-40 bg-scrim" onMouseDown={(event) => {
+      if (event.target === event.currentTarget) useUi.setState({ sidebarOverlayOpen: false })
+    }}>
+      <SidebarDialog>{content}</SidebarDialog>
+    </div>
+  </>
+}
+
+function SidebarToggle({ compact }: { compact: boolean }) {
+  return <IconButton icon={compact ? PanelLeftOpen : PanelLeftClose}
+    label={`${compact ? 'Expand' : 'Collapse'} sidebar (${modKey}+B)`}
+    aria-expanded={!compact} aria-controls="main-sidebar-navigation" data-sidebar-toggle
+    onClick={toggleSidebar} />
+}
+
+function SidebarDialog({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null)
+  useFocusTrap(ref, () => useUi.setState({ sidebarOverlayOpen: false }))
+  useEffect(() => () => {
+    setTimeout(() => document.querySelector<HTMLElement>('[data-sidebar-toggle]')?.focus(), 0)
+  }, [])
+  return <div ref={ref} role="dialog" aria-modal="true" aria-label="Navigation" tabIndex={-1} onKeyDown={(event) => {
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.code === 'KeyB') {
+      event.preventDefault(); event.stopPropagation(); toggleSidebar()
+    }
+  }}
+    className="h-full w-fit max-w-[90vw] outline-none">{children}</div>
 }
 
 function Section({ title, compact, children }: { title: string; compact: boolean; children: React.ReactNode }) {

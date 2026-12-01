@@ -42,6 +42,7 @@ def assemble(app, target):
         raise ValueError("Choose a new ZIP path outside the packaged app.")
     if not target.parent.is_dir():
         raise ValueError("The ZIP destination folder must exist.")
+    subprocess.run(["node", str(SOURCE / "scripts/check-packaged-credentials.mjs"), str(app)], cwd=SOURCE, check=True)
     pdf = app / "resources/app.asar.unpacked/node_modules/unpdf"
     required = [app / "faibots.exe", app / "resources/app.asar"]
     required.extend(pdf / name for name in NOTICES["pdfFiles"])
