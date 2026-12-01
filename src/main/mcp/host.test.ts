@@ -6,6 +6,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
 import type { McpServerConfig } from '@shared/domain'
+import type { ConnectorAuthStatus } from '@shared/connector-auth'
 import type { ToolContext } from '../contracts'
 import { createToolRegistry } from '../tools/registry'
 import { openStore, type PlatformStore } from '../store'
@@ -107,6 +108,29 @@ describe('McpHost', () => {
     }
   }
 
+  /** Exercise host lifecycle separately from the real SDK/HTTP protocol fixture in oauth.test.ts. */
+  const withOAuth = async (connect: Connector = connector) => {
+    await host.shutdown()
+    let state: ConnectorAuthStatus['state'] = 'not-connected'
+    let fail = false
+    let complete!: (id: string) => Promise<void>
+    const oauthFactory: NonNullable<Parameters<typeof createMcpHost>[0]['oauthFactory']> = (options) => {
+      complete = async (id) => { state = 'signed-in'; await options.authorized(id) }
+      return {
+        status: () => ({ state, canSignIn: true }),
+        authorize: async () => { state = fail ? 'error' : 'connecting'; return { state, canSignIn: true } },
+        cancel: () => { state = 'not-connected' }, forget: () => { state = 'not-connected' },
+        provider: () => { throw new Error('Host lifecycle fixture must not make HTTP requests') },
+        fetch, shutdown: () => {}
+      }
+    }
+    host = createMcpHost({ db: store.db, bus, homeDir: dir, store, connector: connect, oauthFactory,
+      secrets: {}, openExternal: async () => { throw new Error('Host lifecycle fixture must not open a browser') } })
+    servers.set('Browser app', fakeServer([{ name: 'read_record' }]))
+    const saved = host.save({ ...stdio('Browser app'), transport: 'http', url: 'https://apps.example.com/mcp', authMode: 'oauth', enabled: false })
+    return { saved, complete: (id = saved.id) => complete(id), failSignIn: () => { fail = true } }
+  }
+
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'faibots-mcp-'))
     store = openStore(':memory:', { homeDir: dir })
@@ -172,6 +196,80 @@ describe('McpHost', () => {
     expect((await offered[0]!.execute({}, ctx())).isError).toBe(true)
     expect(connects).toHaveLength(1)
     expect(await host.allTools()).toEqual([])
+  })
+
+  it('keeps a new connection off during sign-in and enables it exactly once after success', async () => {
+    const f = await withOAuth()
+    expect((await host.authorize(f.saved.id)).state).toBe('connecting')
+    expect(host.list()[0]?.server.enabled).toBe(false)
+    expect(await host.allTools()).toEqual([])
+    expect(connects).toEqual([])
+    await f.complete()
+    expect(host.list()[0]).toMatchObject({ server: { enabled: true }, status: { state: 'ready', toolCount: 1 } })
+    expect(connects).toEqual(['Browser app'])
+    await f.complete() // A duplicate completion must not reconnect or enable anything again.
+    expect(connects).toEqual(['Browser app'])
+  })
+
+  it('leaves cancelled and failed new connections off, including a late success callback', async () => {
+    const f = await withOAuth()
+    await host.authorize(f.saved.id)
+    host.cancelAuth(f.saved.id)
+    await f.complete()
+    expect(host.list()[0]?.server.enabled).toBe(false)
+    f.failSignIn()
+    expect((await host.authorize(f.saved.id)).state).toBe('error')
+    await f.complete()
+    expect(host.list()[0]?.server.enabled).toBe(false)
+    expect(connects).toEqual([])
+  })
+
+  it('does not revive a connection disconnected or deleted during sign-in', async () => {
+    const f = await withOAuth()
+    await host.authorize(f.saved.id)
+    await host.disconnect(f.saved.id)
+    await f.complete()
+    expect(host.list()[0]?.server.enabled).toBe(false)
+    await host.authorize(f.saved.id)
+    host.delete(f.saved.id)
+    await f.complete()
+    expect(host.list()).toEqual([])
+    expect(connects).toEqual([])
+  })
+
+  it('preserves an already enabled connection when reauthorization fails or is cancelled', async () => {
+    const f = await withOAuth()
+    host.save({ ...f.saved, enabled: true })
+    await host.allTools()
+    await host.authorize(f.saved.id)
+    host.cancelAuth(f.saved.id)
+    f.failSignIn()
+    expect((await host.authorize(f.saved.id)).state).toBe('error')
+    expect(host.list()[0]).toMatchObject({ server: { enabled: true }, status: { state: 'ready' } })
+    expect(connects).toEqual(['Browser app'])
+  })
+
+  it('rechecks cancellation after closing the previous connection during successful sign-in', async () => {
+    let closing!: () => void
+    let release!: () => void
+    const startedClosing = new Promise<void>((resolve) => { closing = resolve })
+    const finishClosing = new Promise<void>((resolve) => { release = resolve })
+    const f = await withOAuth(async (server, makeClient) => {
+      const opened = await connector(server, makeClient)
+      const close = opened.client.close.bind(opened.client)
+      opened.client.close = async () => { closing(); await finishClosing; await close() }
+      return opened
+    })
+    host.save({ ...f.saved, enabled: true })
+    await host.allTools()
+    await host.authorize(f.saved.id)
+    const completing = f.complete()
+    await startedClosing
+    await host.disconnect(f.saved.id)
+    release()
+    await completing
+    expect(host.list()[0]?.server.enabled).toBe(false)
+    expect(connects).toEqual(['Browser app'])
   })
 
   it('starts lazily, maps tools for the bots allowed to use them, and calls them', async () => {
