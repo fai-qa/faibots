@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { ProviderConfig, ProviderKind } from '@shared/domain'
 import type { ProviderRepo } from '../contracts'
-import { bool, num, optStr, str, type Db, type Row } from './db'
+import { bool, num, optStr, str, transaction, type Db, type Row } from './db'
 
 const KINDS: ProviderKind[] = ['anthropic', 'openai', 'google', 'xai', 'openai-compatible', 'claude-code', 'codex']
 
@@ -30,7 +30,7 @@ export function createProviderRepo(db: Db): ProviderRepo {
     list: () => db.prepare('select * from providers order by created_at, rowid').all().map(toProvider),
     get,
 
-    save(input) {
+    save(input, beforeCommit) {
       if (!KINDS.includes(input.kind)) throw new Error(`Unknown provider kind "${input.kind}"`)
       const label = input.label.trim()
       if (!label) throw new Error('A provider needs a label')
@@ -53,17 +53,20 @@ export function createProviderRepo(db: Db): ProviderRepo {
         createdAt: existing?.createdAt ?? now,
         updatedAt: now
       }
-      db.prepare(
-        `insert into providers (id, kind, label, base_url, has_api_key, default_model_id, enabled, created_at, updated_at)
-         values (?, ?, ?, ?, ?, ?, ?, ?, ?)
-         on conflict (id) do update set label = excluded.label, base_url = excluded.base_url,
-           has_api_key = excluded.has_api_key, default_model_id = excluded.default_model_id,
-           enabled = excluded.enabled, updated_at = excluded.updated_at`
-      ).run(
-        provider.id, provider.kind, provider.label, provider.baseUrl ?? null, provider.hasApiKey ? 1 : 0,
-        provider.defaultModelId, provider.enabled ? 1 : 0, provider.createdAt, provider.updatedAt
-      )
-      return provider
+      return transaction(db, () => {
+        db.prepare(
+          `insert into providers (id, kind, label, base_url, has_api_key, default_model_id, enabled, created_at, updated_at)
+           values (?, ?, ?, ?, ?, ?, ?, ?, ?)
+           on conflict (id) do update set label = excluded.label, base_url = excluded.base_url,
+             has_api_key = excluded.has_api_key, default_model_id = excluded.default_model_id,
+             enabled = excluded.enabled, updated_at = excluded.updated_at`
+        ).run(
+          provider.id, provider.kind, provider.label, provider.baseUrl ?? null, provider.hasApiKey ? 1 : 0,
+          provider.defaultModelId, provider.enabled ? 1 : 0, provider.createdAt, provider.updatedAt
+        )
+        beforeCommit?.(provider)
+        return provider
+      })
     },
 
     delete(id) {

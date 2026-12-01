@@ -181,6 +181,83 @@ describe('RecipeService', () => {
     expect(store.bots.list()).toHaveLength(count)
   })
 
+  it('exports routine definitions only when selected and imports them disabled without runtime authority', () => {
+    const source = store.bots.create({ name: 'Routine source', mcpServerIds: [] })
+    const routine = store.routines.insert({ botId: source.id, name: 'Morning task', prompt: 'Read the reviewed local report', schedule: { kind: 'daily', time: '8:00', days: [5, 1, 1] }, enabled: true, webhookEnabled: true, createdBy: 'user', nextRunAt: 123,
+      acceptance: { checks: [{ path: 'private-local-report.txt' }] } })
+    store.routines.setWebhookTokenHash(routine.id, 'fixture-token-hash')
+    store.routines.startRun({ routineId: routine.id, botId: source.id, trigger: 'webhook', status: 'done', startedAt: 1, summary: 'Private execution history' })
+    expect(recipes.exportRecipe(source.id)).not.toHaveProperty('routines')
+    const exported = recipes.exportRecipe(source.id, { includeRoutines: true })
+    expect(exported.routines).toEqual([{ name: 'Morning task', prompt: 'Read the reviewed local report', schedule: { kind: 'daily', time: '08:00', days: [1, 5] } }])
+    expect(JSON.stringify(exported)).not.toMatch(/fixture-token-hash|private-local-report|Private execution history|nextRunAt|webhookEnabled/)
+    expect(JSON.stringify(exported)).not.toContain(routine.id)
+    const declined = recipes.importRecipe(exported, { includeRoutines: false })
+    expect(store.routines.list(declined.id)).toEqual([])
+    const copy = recipes.importRecipe(exported, { includeRoutines: true })
+    expect(store.routines.list(copy.id)).toMatchObject([{ name: 'Morning task', enabled: false, webhookEnabled: false, hasWebhookToken: false, createdBy: 'user', acceptance: null }])
+    expect(store.routines.list(copy.id)[0]).not.toHaveProperty('nextRunAt')
+    expect(store.routines.runs({ botId: copy.id })).toEqual([])
+  })
+
+  it('strips imported routine IDs, secrets, history, paths and activation fields before preview', () => {
+    const input = { format: 'faibots.bot-recipe', version: 1, profile: { name: 'Portable' }, routines: [{
+      name: 'Task', prompt: 'Review a local file path before enabling', schedule: { kind: 'manual' },
+      id: 'foreign-id', botId: 'foreign-bot', enabled: true, webhookEnabled: true, webhookToken: 'fictional-token',
+      webhookTokenHash: 'fictional-hash', runHistory: ['fictional-history'], workspaceDir: 'fictional-absolute-path',
+      acceptance: { checks: [{ path: 'fictional-private-path' }] }, nextRunAt: 1
+    }] }
+    const before = store.bots.list().length
+    const preview = recipes.previewRecipe(input)
+    expect(store.bots.list()).toHaveLength(before)
+    expect(preview.recipe.routines).toEqual([{ name: 'Task', prompt: 'Review a local file path before enabling', schedule: { kind: 'manual' } }])
+    expect(JSON.stringify(preview.recipe)).not.toMatch(/foreign-id|foreign-bot|fictional-token|fictional-hash|fictional-history|fictional-absolute-path|fictional-private-path/)
+    expect(preview.warnings.join(' ')).toMatch(/import disabled/)
+    expect(preview.warnings.join(' ')).toMatch(/local time/)
+    const imported = recipes.importRecipe(input, { includeRoutines: true })
+    expect(store.routines.list(imported.id)[0]).toMatchObject({ enabled: false, webhookEnabled: false })
+  })
+
+  it.each([
+    { kind: 'daily', time: '25:00', days: [1] }, { kind: 'daily', time: '08:00', days: [] },
+    { kind: 'daily', time: '08:00', days: [8] }, { kind: 'daily', time: '08:00', days: [1], timezone: 'Invalid/Zone' },
+    { kind: 'daily', time: '08:00', days: [1], timezone: 'UTC' }, { kind: 'interval', everyMinutes: 1 },
+    { kind: 'interval', everyMinutes: 10081 }, { kind: 'interval', everyMinutes: 5.5 }, { kind: 'cron', expression: '* * * * *' }
+  ])('rejects an unsupported or invalid portable schedule before creating a bot: %j', schedule => {
+    const before = store.bots.list().length
+    const input = { format: 'faibots.bot-recipe', version: 1, profile: { name: 'Invalid task' }, routines: [{ name: 'Task', prompt: 'Do work', schedule }] }
+    expect(() => recipes.importRecipe(input, { includeRoutines: true })).toThrow(/not a faibots bot recipe/)
+    expect(store.bots.list()).toHaveLength(before)
+  })
+
+  it('bounds routine definitions and task text, and leaves old recipes unchanged', () => {
+    const input = { format: 'faibots.bot-recipe', version: 1, profile: { name: 'Portable' } }
+    const routine = { name: 'Task', prompt: 'Do work', schedule: { kind: 'manual' } }
+    const legacy = recipes.previewRecipe(input).recipe
+    expect(legacy).not.toHaveProperty('routines')
+    const count = store.bots.list().length
+    for (const routines of [Array(21).fill(routine), [{ ...routine, prompt: 'x'.repeat(8001) }], [{ ...routine, prompt: ' ' }], [{ ...routine, timezone: 'UTC' }]])
+      expect(() => recipes.importRecipe({ ...input, routines }, { includeRoutines: true })).toThrow()
+    expect(store.bots.list()).toHaveLength(count)
+    expect(recipes.previewRecipe(input).recipe).toEqual(legacy)
+    const imported = recipes.importRecipe({ ...input, routines: Array(20).fill(routine) }, { includeRoutines: true })
+    expect(store.routines.list(imported.id)).toHaveLength(20)
+    expect(store.routines.list(imported.id).every(item => !item.enabled && !item.webhookEnabled)).toBe(true)
+  })
+
+  it('rolls back the new bot, skills and any routine already inserted after a later import failure', () => {
+    const count = store.bots.list().length
+    const beforeRoutines = store.routines.list()
+    const insert = store.routines.insert.bind(store.routines)
+    vi.spyOn(store.routines, 'insert').mockImplementationOnce(insert).mockImplementationOnce(() => { throw new Error('Fictional routine write failure') })
+    const routine = { name: 'Task', prompt: 'Do work', schedule: { kind: 'manual' } }
+    expect(() => recipes.importRecipe({ format: 'faibots.bot-recipe', version: 1, profile: { name: 'Failed transfer' },
+      skills: [{ name: 'unique-transfer-skill', content: 'Fictional instructions' }], routines: [routine, routine] }, { includeRoutines: true })).toThrow(/routine write failure/)
+    expect(store.bots.list()).toHaveLength(count)
+    expect(store.routines.list()).toEqual(beforeRoutines)
+    expect(skills.list().some(item => item.name === 'unique-transfer-skill')).toBe(false)
+  })
+
   it('removes the new bot and its skills if a local write fails', () => {
     const count = store.bots.list().length
     const save = skills.save.bind(skills)

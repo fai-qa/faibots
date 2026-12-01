@@ -64,6 +64,19 @@ describe('file tools', () => {
     expect(tools.write_file!.autoAllow!({ path: join(outside, 'ref.md'), content: '' }, ctx)).toBe(false)
   })
 
+  it('publishes workspace HTML only through the host callback and refuses unavailable turns', async () => {
+    let snapshots = 0
+    ctx.publishHtmlPreview = source => { expect(source.html).toBe('<p>saved</p>'); snapshots++; return true }
+    await tools.write_file!.execute({ path: 'index.html', content: '<p>saved</p>' }, ctx)
+    expect((await tools.preview_html!.execute({ path: 'index.html' }, ctx)).isError).toBeUndefined()
+    expect(snapshots).toBe(1)
+    expect((await tools.preview_html!.execute({ path: '../secret.html' }, ctx)).isError).toBe(true)
+    expect((await tools.preview_html!.execute({ path: 'index.html' }, { ...ctx, publishHtmlPreview: undefined })).isError).toBe(true)
+    const stop = new AbortController(); stop.abort()
+    expect((await tools.preview_html!.execute({ path: 'index.html' }, { ...ctx, signal: stop.signal })).isError).toBe(true)
+    expect(snapshots).toBe(1)
+  })
+
   it('writes, reads with offset/limit, lists and edits', async () => {
     const lines = Array.from({ length: 10 }, (_, i) => `line ${i + 1}`).join('\n')
     expect(text(await tools.write_file!.execute({ path: 'docs/a.txt', content: lines }, ctx))).toContain('Wrote 10 lines')

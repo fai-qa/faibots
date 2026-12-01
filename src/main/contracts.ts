@@ -139,7 +139,8 @@ export interface SettingsRepo {
 export interface ProviderRepo {
   list(): ProviderConfig[]
   get(id: Id): ProviderConfig | undefined
-  save(input: Omit<SaveProviderRequest, 'apiKey'> & { hasApiKey: boolean }): ProviderConfig
+  /** A synchronous credential write may fail the metadata transaction before it commits. */
+  save(input: Omit<SaveProviderRequest, 'apiKey'> & { hasApiKey: boolean }, beforeCommit?: (provider: ProviderConfig) => void): ProviderConfig
   delete(id: Id): void
 }
 
@@ -181,7 +182,10 @@ export interface RoutineRepo {
   webhookTokenHash(id: Id): string | undefined
   setWebhookTokenHash(id: Id, hash: string | null): void
   startRun(input: Omit<RoutineRun, 'id' | 'summary'> & { summary?: string }): RoutineRun
-  finishRun(id: Id, patch: Partial<Omit<RoutineRun, 'id' | 'routineId' | 'botId' | 'trigger' | 'startedAt'>>): RoutineRun
+  getRun(id: Id): RoutineRun | undefined
+  retryFor(id: Id): RoutineRun | undefined
+  retryBlockReason(run: RoutineRun): string | undefined
+  finishRun(id: Id, patch: Partial<Omit<RoutineRun, 'id' | 'routineId' | 'botId' | 'trigger' | 'startedAt' | 'retryOfRunId' | 'taskPrompt' | 'retryRunId' | 'retryBlockedReason'>>): RoutineRun
   runs(filter: { routineId?: Id; botId?: Id; limit?: number }): RoutineRun[]
   closeInterruptedRuns(now: number): number
 }
@@ -339,6 +343,8 @@ export interface ToolContext {
   inGroup: boolean
   /** Bot's working folder (created on demand). */
   workspaceDir: string
+  /** Host-only publication of a workspace HTML snapshot in this turn’s conversation. */
+  publishHtmlPreview?(source: import('@shared/html-preview').HtmlArtifactSource): boolean
   /** Turn-start identity of each connector tool the model was offered: model-facing name -> server and the tool's own name there.
    * Names can be renumbered when grants change, so execute resolves connectors by this identity. Absent for older callers. */
   /** Built-in names admitted to this dispatch; the bridge also rechecks current permissions. */
@@ -535,6 +541,8 @@ export interface RoutineService {
   delete(id: Id): void
   /** Start a run now (it continues in the background). Throws when the routine is already running. */
   runNow(id: Id, trigger?: Extract<RoutineRunTrigger, 'manual' | 'webhook'>, payload?: string): RoutineRun
+  /** Explicit new attempt of the captured task, with current permissions and immutable lineage. */
+  retry(runId: Id, confirmed: boolean): RoutineRun
   runs(filter: { routineId?: Id; botId?: Id; limit?: number }): RoutineRun[]
   /** Make a new webhook token (the old one stops working). The plain token is returned once. */
   newWebhookToken(id: Id): string

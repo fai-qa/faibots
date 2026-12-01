@@ -6,6 +6,8 @@
 //   - the bot's live phase (reading, thinking, typing, tool) follows along
 // Every append also re-sends the conversation (`conv:changed`) because lastEntryAt / unread moved.
 
+import { createHash, randomUUID } from 'node:crypto'
+import type { HtmlArtifactSource } from '@shared/html-preview'
 import type { Bot, BotPhase, Conversation, Entry, Id, ToolCallInfo } from '@shared/domain'
 import type { EventBus, Store, ToolResult } from '../contracts'
 import type { LiveStates } from './live-state'
@@ -271,6 +273,26 @@ export class TurnRecorder {
     })
     if (entry) this.tools.set(callId, entry)
     return entry
+  }
+
+  /** Separate host-owned card works for native and external engines without trusting SDK text. */
+  htmlPreview(source: HtmlArtifactSource): boolean {
+    if (this.opts.signal?.aborted || this.held || this.refused || !this.deps.store.conversations.get(this.opts.conversation.id)) return false
+    this.endText()
+    const html = this.deps.redact(source.html)
+    const sha256 = createHash('sha256').update(html).digest('hex')
+    const prior = [...this.tools.values()].find(e => e.toolCall?.htmlPreview?.sha256 === sha256 && e.toolCall.htmlPreview.sourcePath === source.sourcePath)
+    if (prior && this.deps.store.entries.get(prior.id)?.toolCall?.htmlPreview?.sha256 === sha256) return true
+    const callId = randomUUID()
+    const title = `Preview ${this.deps.redact(source.name)}`
+    const entry = this.append({ conversationId: this.opts.conversation.id, kind: 'tool-call',
+      author: { kind: 'bot', botId: this.opts.bot.id }, text: title, mentions: [], mentionsEveryone: false,
+      ...(this.opts.replyToId && { replyToId: this.opts.replyToId }), attachments: [], isStreaming: false,
+      toolCall: { callId, toolName: 'html_preview', title, input: {}, status: 'done',
+        htmlPreview: { ...source, name: this.deps.redact(source.name), sourcePath: this.deps.redact(source.sourcePath),
+          html, sha256, capturedAt: Date.now(), redacted: html !== source.html } } })
+    if (entry) this.tools.set(callId, entry)
+    return !!entry
   }
 
   toolEnd(callId: string, result: ToolResult, aborted: boolean): void {

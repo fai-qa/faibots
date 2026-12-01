@@ -95,7 +95,7 @@ export function trailSteps(entries: Entry[], botName: string, activity?: string)
 
   for (const entry of entries) {
     const call = entry.toolCall
-    if (!call || call.toolName === 'pass_turn') continue
+    if (!call || call.toolName === 'pass_turn' || call.htmlPreview) continue
     const match = call.status === 'running'
       ? pending.find((item) => item.approval && !used.has(item.approval.approvalId) && sameRequest(call, item.approval))
       : undefined
@@ -131,7 +131,7 @@ export function trailSteps(entries: Entry[], botName: string, activity?: string)
 /** A single finished tool call is the tool card. A pending approval, or two or more steps, is a trail. */
 export function showAsTrail(entries: Entry[]): boolean {
   if (entries.some((entry) => entry.approval?.status === 'pending')) return true
-  return entries.filter((entry) => entry.toolCall && entry.toolCall.toolName !== 'pass_turn').length >= 2
+  return entries.filter((entry) => entry.toolCall && entry.toolCall.toolName !== 'pass_turn' && !entry.toolCall.htmlPreview).length >= 2
 }
 
 export function ChatTrail({ bot, entries, title, activity }: { bot: Bot; entries: Entry[]; title?: string; activity?: string }) {

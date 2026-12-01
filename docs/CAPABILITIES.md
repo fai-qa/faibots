@@ -2,23 +2,32 @@
 
 Open a bot’s details to find **Profile**, **Skills**, **Review**, **Activity** and **Meetings**. Plugin bundles are in **Settings → Plugins**. Screen capture is in the message composer.
 
+This guide describes capabilities implemented in this source revision. Provider, model, tool permissions and device support affect which paths you can use. A supported capability is not a claim that every configuration has been tested end to end. See the [public documentation](https://fai-qa.github.io/faibots/#docs) for setup and the [research and evidence guide](https://fai-qa.github.io/faibots/#docs/methodology) for the distinction between supported, tested and illustrative examples. Release notes identify the source behind each download.
+
 ## Preview a page or visual report
 
-Ask a bot to create a self-contained HTML page, interactive report or scorecard. Completed `html` code blocks have a **Preview HTML** action. Choose it to open the page inside faibots. **Desktop** and **Mobile** change the preview width; **Code** shows the exact source, and **Save HTML** downloads that source as `page.html`. **Restart** restores the page to its initial state, including after a blocked external navigation.
+Ask a bot to create a self-contained HTML page, interactive report or scorecard. You can review it in either form:
 
-The desktop preview supports inline CSS, JavaScript and embedded images. It is isolated from the app and cannot access your bots, files, credentials, clipboard or network. Remote images, fonts, libraries, APIs, frames and form submissions are blocked. Use a self-contained page for this preview; a multi-file app still needs its own development environment. Previews open only when you choose the action and are limited to 1 MiB each. Closing a preview releases its temporary document; reopening it creates a fresh preview.
+- **In the reply:** completed code blocks explicitly labelled `html` or `htm` show **Open preview**, with the source collapsed under **View HTML source**. The smaller **Preview HTML** action also opens the same page.
+- **From a saved workspace file:** ask the bot to use `preview_html` on its saved `.html` or `.htm` file. This explicitly adds an immutable snapshot to the current conversation, with its relative path and version. Choose **Preview HTML** or **View code** on that output. The snapshot remains available after the file changes or the app reopens; editing the file requires a new `preview_html` call to capture the new version. This tool only reads HTML inside that bot's workspace, not arbitrary files elsewhere. A path mentioned in chat does not automatically open a file.
 
-The browser-only UI demonstration offers a static preview, clearly labelled. Interactive previews run in the desktop app. Creating or previewing an output does not publish it, and illustrative scores are not measured business results.
+Inside the preview, **Desktop** and **Mobile** change the width, **Code** shows the snapshot's source, and **Save HTML** downloads that source as `page.html`. **Restart** restores the page to its initial state, including after a blocked external navigation. Saving exports the source, not the page's current JavaScript state.
+
+The desktop preview supports inline CSS, JavaScript and embedded images. It is isolated from the app and cannot access your bots, files, credentials, clipboard or network. Remote images, fonts, libraries, APIs, frames and form submissions are blocked. Use a self-contained page for this preview; a multi-file app still needs its own development environment. Previews open only when you choose the action and are limited to 1 MiB each. Closing releases the temporary rendering document; a saved chat snapshot remains available. Reopening starts its JavaScript state again.
+
+The browser-only UI demonstration offers a static preview, clearly labelled. Interactive previews run in the desktop app. Publishing a snapshot to a conversation does not deploy a website or make it public, and illustrative scores are not measured business results.
 
 ## Transfer a bot recipe
 
-In **Profile**, choose **Export recipe**. Profile memory and remembered facts are separate options, both off by default. Choose **Preview export**, review the included instructions, then **Save recipe**.
+In **Profile**, choose **Export recipe**. Profile memory, remembered facts and **Include routine definitions** are optional and off by default. Choose **Preview export**, review the included instructions, then **Save recipe**.
 
-Choose **Import recipe** to select a local recipe JSON file, up to 5 MB. The preview shows its profile, skills, optional memory, local connector matches and tool permission changes. Select the memory and connectors you want, choose approval or denial for the listed tool overrides, then **Create bot from recipe**. Choose the new bot’s model in **Profile**.
+Choose **Import recipe** to select a local recipe JSON file, up to 5 MB. The preview shows its profile, skills, optional memory and routines, local connector matches and tool permission changes. Select the memory and connectors you want and choose approval or denial for the listed tool overrides. Under **Optional routines**, **Import routine definitions (N)** is unchecked by default. Review the selected content, then **Create bot from recipe**. Choose the new bot’s model in **Profile**.
+
+Routine definitions contain tasks and schedules, interpreted in the receiving computer's local time. Imported routines and their webhooks are turned off. Review task paths, commands, model and tool access before enabling them. Routine IDs, webhook tokens, execution history and acceptance receipts are not transferred.
 
 Missing, disabled or ambiguous connectors are omitted. A local denial remains denied. Importing creates a new bot and does not run its instructions. Version 1 recipes remain supported.
 
-Recipes exclude provider accounts, keys, connector commands, schedules and chat history. Instructions and selected memory are free text: review them for personal information before sharing the file.
+Recipes exclude provider accounts, keys, connector commands and chat history. Instructions, selected memory and optional routine tasks are free text: review them for personal information before sharing the file. Exporting or importing definitions does not execute or schedule them automatically.
 
 ## Add a marketplace bot
 
@@ -26,7 +35,7 @@ Open a bot in the website's **Marketplace**, review its instructions and skills,
 
 The first catalogue contains eight original fai starter recipes. They do not include accounts, memory, scheduled jobs or connector access. Import creates a new local bot; it does not run a prompt or connect a provider. A link selects a recipe already bundled with the app and checks its version and digest. It cannot download an arbitrary recipe or execute a command.
 
-If the browser does not open the app, choose **Download recipe** on the same detail page. Open faibots, choose **Import recipe**, select the saved JSON file, review it and confirm creation. This also works with a development copy that has no registered website link handler. Keep the detail page open while installing an updated app. Open the app once after setup to register its website link handler, then return and try **Add to faibots** again; installation alone does not transfer a pending selection. Test profiles with an explicit data directory never register the handler.
+If the browser does not open the app, expand **Add it another way** on the same detail page and choose **Download recipe JSON**. Open faibots, choose **Profile → Import recipe**, select the saved file, review it and choose **Create bot from recipe**. This also works with the portable preview or a development copy that has no registered website link handler. Keep the detail page open while installing an updated app. Open the installed app once after setup to register its website link handler, then return and try **Add to faibots** again; installation alone does not transfer a pending selection. Test profiles with an explicit data directory never register the handler.
 
 Unknown or outdated links show an error without creating a bot. Use the current recipe download or update the app. Cancelling the desktop review leaves your bots unchanged. Repeated delivery of a pending link reuses the same review.
 
@@ -35,6 +44,8 @@ Unknown or outdated links show an error without creating a bot. Use the current 
 In **Skills**, create or open a skill, edit its name, description and instructions, then choose **Review changes**. Compare **Original** and **Modified** before selecting **Apply reviewed changes**. If the saved skill changed while you were editing, **Load latest for comparison** refreshes the original while keeping your draft. Review the comparison again before applying. Read-only skills remain read-only.
 
 Use **Review** for proposed memory and private skill changes. Ask a bot to propose a change, or choose **New suggestion** to enter one yourself. Suggestions are grouped by date and include the content before and after the proposed change.
+
+For a tool-generated proposal with recorded provenance, **Open source chat** returns to its originating conversation. Manual suggestions and older items without a recorded source are identified separately. A removed or unavailable source cannot be opened. This queue covers proposals; direct memory and skill tool actions still follow their own permission rules.
 
 Accept or reject an item individually, or select up to 100 for a bulk decision. A failed acceptance keeps the draft and its error; other selected items can still succeed. Retry a temporary failure, or request a new suggestion if the underlying content has changed. **All decisions** shows accepted and rejected suggestions as well as those awaiting review.
 
@@ -46,12 +57,20 @@ Cancelled work and unknown outcomes remain visible after reopening. An unknown o
 
 Use **Manage tags** to create, rename, recolor or delete local tags. Use **Edit tags & links** on an activity to apply tags and add pull request references. Each reference can include an HTTPS URL, title, number and status. Status is maintained manually; faibots does not query the repository. Opening a reference opens its website.
 
+If tags change while you are editing, the app preserves your proposed change for **Retry tag change** or **Dismiss tag change**. Pull request reference edits are kept while you resolve the tag conflict.
+
+## Retry a routine task
+
+For an eligible failed routine run, choose **Retry**, review **Retry this recorded task?**, then confirm **Retry task**. This starts a linked new attempt using the recorded task with current permissions and limits. It does not change the routine's schedule. History identifies the original run and the new attempt.
+
+Retry is blocked when an action's outcome is unresolved or a required action receipt is missing. Inspect the related chat and resolve that uncertainty before starting another attempt; failure is not proof that the prior action had no effect.
+
 ## Record and review meetings
 
 1. Open **Meetings**, enter a title, and choose microphone, computer audio or both. Confirm that everyone has agreed to recording, then choose **Start recording**. Computer audio also requires a fresh capture confirmation.
 2. Choose **Stop recording** when finished. Leaving the tab stops recording too. One recording can run at a time, with a 25 MB limit. If computer audio is unavailable on the device, choose the microphone source.
 3. Select a saved recording. To transcribe it, choose an enabled transcription provider, enter its transcription model, and choose **Transcribe**. The confirmation identifies the provider and model before audio is sent. A local transcription server can be used when configured; the selected provider must support audio transcription.
-4. Correct the transcript and choose **Save transcript revision**. You can also enter the transcript yourself. Write a summary manually, or choose **Draft summary** and confirm sending the saved transcript to the bot’s selected model provider. Use a direct model provider in **Profile** for this step.
+4. Correct the transcript and choose **Save transcript revision**. You can also enter the transcript yourself. Write a summary manually, or choose a direct model connection under **Summary provider** and optionally enter a **Summary model**. The default is the bot’s chat model when that route is supported; Codex and Claude Code routes cannot draft meeting summaries. Choose **Draft summary** and review the actual provider and model before confirming the transcript transfer. This selection applies to the summary only and does not change the bot’s chat model. Missing or unsupported model setup is explained before submission; manual summaries remain available.
 5. Review the summary against the saved transcript and choose **Accept reviewed summary**. Select a project and choose **Save reviewed Page to project**. The Page includes the reviewed summary and transcript. Later edits require another review; an already saved Page keeps its original content.
 
 Audio stays on this computer until you confirm transcription. **Cancel processing** keeps the local recording. After an interruption, reopen the saved recording and review its state before retrying.
@@ -90,6 +109,6 @@ Manifests are JSON files under 2 MB, with up to 20 connectors and 30 skills. Bun
 
 ## Add a window or screen to a message
 
-Choose **Capture context** in the message composer, then select a window or screen. Drag over the preview to crop it, or choose **Use full image**. Select **Attach capture** to add the image to your draft.
+Choose **Capture context** in the message composer, then select a window or screen. The app captures a larger still image for that selection and shows its actual pixel dimensions. Drag over the image to crop it, or use the keyboard-accessible **Left (x)**, **Top (y)**, **Width** and **Height** fields. Choose **Use full image** to clear the crop. Invalid regions cannot be attached.
 
-The captured preview is a still image. Reopen capture to take a fresh one; previews expire after two minutes. Check the image and remove it from the draft if needed. It is sent to the selected model provider only when you send the message.
+Use **Refresh image** if the content changed, or **Refresh list** to find a different window. Captures expire after two minutes; refresh and review the image before attaching it. Capture resolution is bounded, so the image can be smaller than the original screen. **Attach capture** saves the reviewed pixels, without taking another screenshot, and adds the result to your draft. Check or remove it there before sending. It goes to the selected model provider only when you send the message.

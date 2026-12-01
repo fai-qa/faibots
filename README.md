@@ -29,7 +29,24 @@ Chat one-to-one or in a group. Run routines. Bring your own model providers and 
 
 ## Quick start
 
-Use Windows x64, Git and Node.js 24.20.0.
+Get the Windows x64 preview from [Releases](https://github.com/fai-qa/faibots/releases).
+
+- **Installer:** run the release's `faibots-Setup-<version>.exe`, then open faibots.
+- **Portable ZIP:** extract the entire archive and run `Open faibots preview.cmd`. Keep the `app` folder beside the launcher. The launcher uses a separate preview profile; use the installer for website-to-app links.
+
+The preview is unsigned, so Windows may show a publisher warning. Bring your own model connection; provider charges and plan limits apply. You do not need Git or Node.js to use the packaged app.
+
+Continue with [Start with fai](#start-with-fai), or open the [documentation](https://fai-qa.github.io/faibots/#docs) for provider setup, marketplace imports and output guides.
+
+## What you can do
+
+Give each bot a role and a model. Talk to one directly, or bring several into a group chat, where they can ask each other for help. You choose which tools and connectors each bot can use, and which actions need your approval.
+
+The [capability guide](docs/CAPABILITIES.md) covers HTML previews, marketplace starters and reviewed bot imports, skill and knowledge review, Activity tags and pull request links, meeting notes, local plugin bundles and window or screen capture.
+
+## Run from source
+
+For development, use Windows x64, Git and Node.js 24.20.0. Run these commands from a working directory you control:
 
 ```powershell
 git clone https://github.com/fai-qa/faibots.git
@@ -38,15 +55,7 @@ npm ci
 npm run dev
 ```
 
-## What you can do
-
-Give each bot a role and a model. Talk to one directly, or bring several into a group chat, where they can ask each other for help. You choose which tools and connectors each bot can use, and which actions need your approval.
-
-The [capability guide](docs/CAPABILITIES.md) covers marketplace starters and reviewed bot imports, skill and knowledge review, Activity tags and pull request links, meeting notes, local plugin bundles and window or screen capture.
-
-## Run from source
-
-Model availability and sign-in depend on your provider. Install and start from the source directory with the Quick start commands.
+Model availability and sign-in depend on your provider. For the exact source behind a published download, use the commit or tag named in that release; the default branch may include newer changes.
 
 ## Start with fai
 
@@ -77,17 +86,11 @@ npm test
 npm run build
 ```
 
-The desktop app uses Electron. The optional browser UI preview uses example data. Routines require the desktop process to be running. This release is a source preview. Build configuration is included for maintainers preparing a Windows installer.
+The desktop app uses Electron. The optional browser UI preview uses example data. Routines require the desktop process to be running. Installers and portable ZIPs are published in [Releases](https://github.com/fai-qa/faibots/releases).
 
-On Windows, `npm run prestart` followed by `node tests/windows-desktop-smoke.cjs` checks the built desktop app with a local model fixture. It exercises the desktop runtime with fictional data and checks that records survive reopening.
+Windows CI also checks the built desktop runtime with fictional data and disposable profiles. Dedicated native checks cover HTML interaction and isolation, plus reviewed marketplace import and persistence. They require no real model account; synthetic protocol events do not prove browser-to-installed-app dispatch.
 
-Maintainers can assemble a portable ZIP from the same checkout with Python 3.12 or later. After building the app, run these commands from the repository root on Windows. Choose a new ZIP filename for each build.
-
-```powershell
-npm run prestart
-npx --no-install electron-builder --win --x64 --dir --publish never
-python -B scripts/package-windows-preview.py dist/win-unpacked dist/faibots-windows-x64.zip
-```
+See [Packaging and release checks](docs/PACKAGING.md) for native test commands, installer and ZIP assembly, and the additional checks needed before publishing a build. Test results describe the checked revision and scope, not the quality of every model response.
 
 ## Troubleshooting
 

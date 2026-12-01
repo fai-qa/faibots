@@ -91,17 +91,24 @@ export function createSecretVault(opts: {
 
   const load = (): Map<string, string> => {
     if (cache) return cache
-    cache = new Map()
-    if (!existsSync(filePath)) return cache
-    const file = JSON.parse(readFileSync(filePath, 'utf8')) as SecretsFile
-    for (const [id, encoded] of Object.entries(file.values ?? {})) {
+    // Publish the cache only after the whole file is validated and decrypted. A failed
+    // load must keep failing; an empty/partial cache could silently erase stored keys.
+    const values = new Map<string, string>()
+    if (existsSync(filePath)) {
       try {
-        cache.set(id, cipher.decrypt(Buffer.from(encoded, 'base64')))
+        const file: unknown = JSON.parse(readFileSync(filePath, 'utf8'))
+        if (!file || typeof file !== 'object' || Array.isArray(file)) throw new Error('Invalid vault')
+        const { version, values: encodedValues } = file as Partial<SecretsFile>
+        if (version !== 1 || !encodedValues || typeof encodedValues !== 'object' || Array.isArray(encodedValues)) throw new Error('Invalid vault')
+        for (const [id, encoded] of Object.entries(encodedValues)) {
+          if (typeof encoded !== 'string' || !encoded || Buffer.from(encoded, 'base64').toString('base64') !== encoded) throw new Error('Invalid encrypted value')
+          values.set(id, cipher.decrypt(Buffer.from(encoded, 'base64')))
+        }
       } catch {
-        // Undecryptable (OS key changed, file copied from another machine): treat as missing.
-        console.warn(`[secrets] could not decrypt stored value ${id}; it must be set again`)
+        throw new Error('Stored secrets could not be read. Restore a valid secrets file or recover it before saving new credentials.')
       }
     }
+    cache = values
     return cache
   }
 
@@ -181,8 +188,10 @@ export function createSecretVault(opts: {
     },
 
     delete(id) {
-      db.prepare('delete from secrets where id = ?').run(id)
-      if (load().has(id)) setValue(id, null)
+      transaction(db, () => {
+        db.prepare('delete from secrets where id = ?').run(id)
+        if (load().has(id)) setValue(id, null)
+      })
     },
 
     envForBot(botId) {

@@ -12,6 +12,8 @@ import { readPageEvidence } from '../store/page-evidence'
 import { meetingPages } from './pages'
 import { transcribeAudio } from './transcription'
 import type { ProviderConfig } from '@shared/domain'
+import { createProviderService } from '../providers/provider-service'
+import type { ModelAdapter } from '../providers/types'
 
 describe('local meetings', () => {
   let directory: string, store: PlatformStore, service: ReturnType<typeof createMeetingService>
@@ -57,6 +59,71 @@ describe('local meetings', () => {
     expect(service.list(botId)[0]?.reviewedRevision).toBeUndefined()
     expect(() => service.review(meeting.id, 'Old notes', 1)).toThrow(/changed/)
     expect(service.list(botId)[0]?.transcripts).toHaveLength(2)
+  })
+
+  function summaryRuntime() {
+    const providers = createProviderService({ store, bus: deps.bus, secrets: { getProviderKey: () => undefined, setProviderKey: () => {} } })
+    const complete = vi.fn(async () => 'Sam: send the agenda.')
+    const adapter = vi.spyOn(providers, 'adapterFor').mockReturnValue({ complete } as unknown as ModelAdapter)
+    deps.providers = providers
+    service = createMeetingService(deps)
+    return { complete, adapter }
+  }
+
+  it('uses an explicit direct summary model without changing the bot’s subscription chat route', async () => {
+    const subscription = store.providers.save({ kind: 'codex', label: 'Codex', enabled: true, hasApiKey: false, defaultModelId: 'default' })
+    store.bots.update(botId, { model: { providerId: subscription.id, modelId: '' } })
+    const meeting = record(); service.saveTranscript(meeting.id, 'Sam will send the agenda.')
+    const { complete, adapter } = summaryRuntime()
+    const result = await service.summarize(meeting.id, { providerId, modelId: 'summary-model' })
+    expect(result).toMatchObject({ state: 'ready', summary: 'Sam: send the agenda.' })
+    expect(adapter.mock.calls[0]![0].id).toBe(providerId)
+    expect(complete).toHaveBeenCalledWith(expect.objectContaining({ modelId: 'summary-model', prompt: 'Sam will send the agenda.', maxTokens: 2000 }))
+    expect(store.bots.get(botId)!.model).toEqual({ providerId: subscription.id, modelId: '' })
+    expect(result.reviewedRevision).toBeUndefined()
+  })
+
+  it.each(['codex', 'claude-code'] as const)('rejects a %s summary before changing saved meeting state', kind => {
+    const provider = store.providers.save({ kind, label: 'Subscription', enabled: true, hasApiKey: false, defaultModelId: 'default' })
+    store.bots.update(botId, { model: { providerId: provider.id, modelId: '' } })
+    const meeting = record(); service.saveTranscript(meeting.id, 'Checked transcript.')
+    service.review(meeting.id, 'Previous reviewed summary.', 1)
+    const before = service.list(botId)[0]!
+    const { adapter } = summaryRuntime()
+    expect(() => service.summarize(meeting.id)).toThrow(/Choose a direct model provider/)
+    expect(service.list(botId)[0]).toEqual(before)
+    expect(adapter).not.toHaveBeenCalled()
+  })
+
+  it('keeps manual review usable when a selected summary provider is missing, disabled or unconfigured', () => {
+    const meeting = record(); service.saveTranscript(meeting.id, 'Checked transcript.')
+    const { adapter } = summaryRuntime()
+    const before = service.list(botId)[0]
+    expect(() => service.summarize(meeting.id, { providerId: 'missing', modelId: '' })).toThrow(/removed/)
+    const provider = store.providers.get(providerId)!
+    store.providers.save({ ...provider, enabled: false })
+    expect(() => service.summarize(meeting.id, { providerId, modelId: '' })).toThrow(/turned off/)
+    store.providers.save({ ...provider, defaultModelId: '' })
+    expect(() => service.summarize(meeting.id, { providerId, modelId: '' })).toThrow(/Choose a model/)
+    expect(service.list(botId)[0]).toEqual(before)
+    expect(adapter).not.toHaveBeenCalled()
+    expect(service.review(meeting.id, 'Written by the owner.', 1).summary).toBe('Written by the owner.')
+  })
+
+  it('uses the configured native chat model by default and ignores a late cancelled summary', async () => {
+    store.bots.update(botId, { model: { providerId, modelId: '' } })
+    const meeting = record(); service.saveTranscript(meeting.id, 'Original transcript.')
+    const { complete } = summaryRuntime()
+    let release!: (value: string) => void
+    complete.mockImplementation(() => new Promise(resolve => { release = resolve }))
+    const pending = service.summarize(meeting.id)
+    expect(complete).toHaveBeenCalledWith(expect.objectContaining({ modelId: 'fixture' }))
+    service.cancel(meeting.id)
+    service.saveTranscript(meeting.id, 'New transcript.')
+    service.review(meeting.id, 'New manual summary.', 2)
+    release('Late summary.')
+    await expect(pending).rejects.toThrow(/cancelled/)
+    expect(service.list(botId)[0]).toMatchObject({ summary: 'New manual summary.', reviewedRevision: 2 })
   })
   it('cancels a late transcription without overwriting a subsequent manual revision', async () => {
     let release!: (value: string) => void

@@ -263,12 +263,62 @@ describe('orchestrator', () => {
       }
     })
 
-    it('router policy falls back to open when there is no default model', async () => {
+    it('router policy asks the owner to choose recipients when there is no default model', async () => {
       const ada = h.bot('Ada')
       const bob = h.bot('Bob')
       const room = h.group([ada, bob], { turnPolicy: 'router', allowBotToBot: false })
       await h.send(room.id, 'hello')
-      expect(h.engine.turns.map((t) => t.handle).sort()).toEqual(['ada', 'bob'])
+      expect(h.engine.turns).toHaveLength(0)
+      expect(h.services.store.entries.page(room.id, { limit: 20 }).entries.some(e => e.text.includes('No bots were asked to reply'))).toBe(true)
+    })
+
+    it.each(['codex', 'claude-code'] as const)('never broadens router recipients for a %s default, but honors explicit mentions', async kind => {
+      const ada = h.bot('Ada'), bob = h.bot('Bob')
+      const provider = h.services.store.providers.save({ kind, label: 'Subscription', enabled: true, hasApiKey: false, defaultModelId: 'default' })
+      h.services.store.settings.update({ defaultModel: { providerId: provider.id, modelId: '' } })
+      const room = h.group([ada, bob], { turnPolicy: 'router', allowBotToBot: false })
+      await h.send(room.id, 'Choose someone')
+      expect(h.engine.turns).toHaveLength(0)
+      expect(h.services.store.entries.page(room.id, { limit: 20 }).entries.some(e => e.text.includes('@mention a bot'))).toBe(true)
+      await h.send(room.id, '@Bob please answer', { mentions: [bob.id] })
+      expect(h.engine.turns.map(t => t.handle)).toEqual(['bob'])
+    })
+
+    it.each(['not a routing decision', '{"handles":["unknown"]}'])('does not dispatch members after an unusable router response: %s', async reply => {
+      const isolated = createHarness({ providers: { languageModel: () => () => routerModel(reply) } })
+      try {
+        const ada = isolated.bot('Ada'), bob = isolated.bot('Bob')
+        isolated.services.store.settings.update({ defaultModel: { providerId: isolated.providerId, modelId: 'router-model' } })
+        const room = isolated.group([ada, bob], { turnPolicy: 'router', allowBotToBot: false })
+        await isolated.send(room.id, 'Choose someone')
+        expect(isolated.engine.turns).toHaveLength(0)
+        expect(isolated.services.store.entries.page(room.id, { limit: 20 }).entries.some(e => e.text.includes('Automatic routing is unavailable'))).toBe(true)
+      } finally { await isolated.runtime.shutdown(); isolated.cleanup() }
+    })
+
+    it('does not dispatch members when the configured router provider is disabled', async () => {
+      const ada = h.bot('Ada'), bob = h.bot('Bob')
+      h.services.store.settings.update({ defaultModel: { providerId: h.providerId, modelId: 'router-model' } })
+      const provider = h.services.store.providers.get(h.providerId)!
+      h.services.store.providers.save({ ...provider, enabled: false })
+      const room = h.group([ada, bob], { turnPolicy: 'router', allowBotToBot: false })
+      await h.send(room.id, 'Choose someone')
+      expect(h.engine.turns).toHaveLength(0)
+      expect(h.services.store.entries.page(room.id, { limit: 20 }).entries.some(e => e.text.includes('No bots were asked'))).toBe(true)
+    })
+
+    it('leaves recipients unselected when the router adapter fails', async () => {
+      const isolated = createHarness({ providers: { languageModel: () => () => { throw new Error('Fixture transport unavailable') } } })
+      try {
+        const ada = isolated.bot('Ada'), bob = isolated.bot('Bob')
+        isolated.services.store.settings.update({ defaultModel: { providerId: isolated.providerId, modelId: 'router-model' } })
+        const room = isolated.group([ada, bob], { turnPolicy: 'router', allowBotToBot: false })
+        await isolated.send(room.id, 'Choose someone')
+        expect(isolated.engine.turns).toHaveLength(0)
+        const events = isolated.services.store.entries.page(room.id, { limit: 20 }).entries.filter(e => e.kind === 'event')
+        expect(events.some(e => e.text.includes('Automatic routing is unavailable'))).toBe(true)
+        expect(events.some(e => e.text.includes('Fixture transport'))).toBe(false)
+      } finally { await isolated.runtime.shutdown(); isolated.cleanup() }
     })
 
     it('validates groups', () => {

@@ -1,7 +1,7 @@
 {
   "name": "faibots",
   "productName": "faibots",
-  "version": "0.1.0-preview.8",
+  "version": "0.1.0-preview.10",
   "description": "Local, model-agnostic multi-bot desktop agent. Bring your own models and MCP connectors.",
   "author": "Fahed",
   "private": true,

@@ -114,19 +114,24 @@ function Pre({ children, node: _node, ...rest }: ComponentProps<'pre'> & { node?
   const lang = /language-([\w-]+)/.exec(className)?.[1]
   const source = codeText(children)
   const [preview, setPreview] = useState<string | null>(null)
+  const visual = canPreviewHtml(lang, source)
   return (
     <>
     <div className="code-block my-2 overflow-hidden rounded-[10px] border border-line bg-sunken">
       <div className="flex min-h-9 items-center justify-between gap-2 border-b border-line-soft pl-3 pr-1.5 text-2xs text-fg-3">
-        <span className="font-mono">{lang ?? 'text'}</span>
+        <span className="font-mono">{visual ? 'HTML page' : lang ?? 'text'}</span>
         <div className="flex items-center gap-2">
-          {canPreviewHtml(lang, source) && <button type="button" className="inline-flex min-h-8 items-center gap-1 rounded px-2 hover:bg-hover hover:text-fg" onClick={() => setPreview(source)}><Eye size={12} />Preview HTML</button>}
-          <CopyButton getText={() => ref.current?.innerText ?? ''} label="Copy code" />
+          {visual && <button type="button" className="inline-flex min-h-8 items-center gap-1 rounded px-2 hover:bg-hover hover:text-fg" onClick={() => setPreview(source)}><Eye size={12} />Preview HTML</button>}
+          <CopyButton getText={() => source} label="Copy code" />
         </div>
       </div>
-      <pre ref={ref} {...rest}>
-        {children}
-      </pre>
+      {visual ? <>
+        <div className="flex flex-wrap items-center justify-between gap-3 p-4">
+          <div><p className="!m-0 text-sm font-medium text-fg">Your page is ready to explore.</p><p className="!m-0 pt-1 text-xs text-fg-3">Open the interactive preview. The source is here whenever you need it.</p></div>
+          <button type="button" className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-ink px-3 text-sm font-medium text-on-ink" onClick={() => setPreview(source)}><Eye size={14} />Open preview</button>
+        </div>
+        <details className="border-t border-line-soft"><summary className="cursor-pointer px-4 py-2 text-xs text-fg-3">View HTML source</summary><pre ref={ref} {...rest}>{children}</pre></details>
+      </> : <pre ref={ref} {...rest}>{children}</pre>}
     </div>
     {preview !== null && <HtmlPreviewDialog html={preview} onClose={() => setPreview(null)} />}
     </>

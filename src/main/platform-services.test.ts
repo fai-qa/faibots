@@ -26,13 +26,13 @@ describe('createPlatformServices', () => {
   it('registers the built-in, memory and skill tools', async () => {
     const names = (await services.tools.info()).map((t) => t.name)
     expect(names).toEqual([
-      'shell', 'read_file', 'list_dir', 'write_file', 'edit_file', 'web_fetch',
+      'shell', 'read_file', 'list_dir', 'write_file', 'edit_file', 'preview_html', 'web_fetch',
       'update_memory', 'recall_memory', 'skill', 'update_skill'
     ])
     const defaults = Object.fromEntries((await services.tools.info()).map((t) => [t.name, t.defaultPermission]))
-    expect(defaults).toMatchObject({ shell: 'ask', web_fetch: 'always', update_memory: 'always', skill: 'always' })
+    expect(defaults).toMatchObject({ shell: 'ask', preview_html: 'ask', web_fetch: 'always', update_memory: 'always', skill: 'always' })
     const free = (await services.tools.info()).filter((t) => t.autoAllowedInWorkspace).map((t) => t.name)
-    expect(free).toEqual(['read_file', 'list_dir', 'write_file', 'edit_file'])
+    expect(free).toEqual(['read_file', 'list_dir', 'write_file', 'edit_file', 'preview_html'])
     expect(existsSync(join(dir, 'data', 'faibots.db'))).toBe(true)
   })
 

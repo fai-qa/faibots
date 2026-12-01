@@ -46,6 +46,7 @@ export function ActivityMetadataEditor({ row, botId, metadata, tags, onSaved, on
   row: ActivityRecord; botId?: string; metadata: TaskMetadata; tags: TaskTag[]; onSaved: (metadata: TaskMetadata) => void; onClose: () => void
 }) {
   const [current, setCurrent] = useState(metadata)
+  const [tagRetry, setTagRetry] = useState<{ tagId: string; selected: boolean }>()
   const [reference, setReference] = useState<Omit<TaskPrReference, 'id'> & { id?: string }>({ url: '', title: '', status: 'unknown' })
   const [pending, setPending] = useState(false), [error, setError] = useState('')
   const scope = { key: row.key, botId }
@@ -54,15 +55,23 @@ export function ActivityMetadataEditor({ row, botId, metadata, tags, onSaved, on
     try { const saved = await action(); setCurrent(saved); onSaved(saved) } catch (err) { setError(errorMessage(err)) }
     finally { setPending(false) }
   }
+  const changeTag = async (intent: { tagId: string; selected: boolean }) => {
+    setPending(true); setError(''); setTagRetry(intent)
+    try {
+      const saved = await invoke('activity:change-tag', { ...scope, ...intent })
+      setCurrent(saved); onSaved(saved); setTagRetry(undefined)
+    } catch (err) { setError(errorMessage(err)) }
+    finally { setPending(false) }
+  }
   return <Dialog title="Tags and pull requests" description={row.title} onClose={onClose} width={560}>
     <div className="space-y-4">
       <fieldset disabled={pending} className="space-y-2"><legend className="mb-2 text-[13px] font-medium">Tags</legend>
         {!tags.length && <p className="text-[12px] text-fg-3">Use Manage tags in Activity to create a tag.</p>}
         {tags.map(tag => <label key={tag.id} className="flex items-center gap-2"><input type="checkbox" checked={current.tags.some(t => t.id === tag.id)} onChange={e => {
-          const tagIds = e.target.checked ? [...current.tags.map(t => t.id), tag.id] : current.tags.filter(t => t.id !== tag.id).map(t => t.id)
-          void run(() => invoke('activity:set-tags', { ...scope, tagIds }))
+          void changeTag({ tagId: tag.id, selected: e.target.checked })
         }} /><TagLabel tag={tag} /></label>)}
       </fieldset>
+      {tagRetry && !pending && <div role="status" className="space-y-2 text-[12px] text-fg-2"><p>Your requested tag change has not been saved. The reference you are editing is kept.</p><Button size="sm" onClick={() => void changeTag(tagRetry)}>Retry tag change</Button> <Button size="sm" onClick={() => setTagRetry(undefined)}>Dismiss tag change</Button></div>}
       <div className="space-y-2"><h3 className="text-[13px] font-medium">Pull requests</h3><p className="text-[12px] text-fg-3">References and status are maintained here manually. faibots does not contact the repository.</p>
         {current.pullRequests.map(pr => <div key={pr.id} className="flex items-center gap-2 rounded border border-line-soft p-2 text-[12px]">
           <a className="min-w-0 flex-1 break-words underline" href={pr.url} target="_blank" rel="noreferrer">{pr.title || new URL(pr.url).hostname}{pr.number ? ` #${pr.number}` : ''} · {pr.status}</a>

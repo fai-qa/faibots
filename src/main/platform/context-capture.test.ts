@@ -5,15 +5,15 @@ import { tmpdir } from 'node:os'
 
 const sources = vi.hoisted(() => vi.fn())
 vi.mock('electron', () => ({ desktopCapturer: { getSources: sources }, nativeImage: {
-  createFromBuffer: (bytes: Buffer) => ({ toPNG: () => bytes, crop: (region: unknown) => ({ toPNG: () => Buffer.from(JSON.stringify(region)) }) })
+  createFromBuffer: () => ({ toPNG: () => Buffer.from('reencoded image'), crop: (region: unknown) => ({ toPNG: () => Buffer.from(JSON.stringify(region)) }) })
 } }))
 import { createContextCapture } from './context-capture'
 
 describe('selected context capture', () => {
   let directory: string
-  const preview = { name: 'Fictional app', thumbnail: { isEmpty: () => false, toPNG: () => Buffer.from('synthetic pixels'), getSize: () => ({ width: 100, height: 80 }) } }
+  const preview = { id: 'window:1', name: 'Fictional app', thumbnail: { isEmpty: () => false, toPNG: () => Buffer.from('synthetic pixels'), getSize: () => ({ width: 100, height: 80 }) } }
   beforeEach(() => { directory = mkdtempSync(join(tmpdir(), 'faibots-capture-test-')); sources.mockReset(); sources.mockResolvedValue([preview]) })
-  afterEach(() => { vi.useRealTimers(); rmSync(directory, { recursive: true, force: true }) })
+  afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); rmSync(directory, { recursive: true, force: true }) })
   it('saves exactly the previewed image and consumes its token', async () => {
     const service = createContextCapture(directory), [image] = await service.previews()
     const saved = service.save(image!.token)
@@ -36,5 +36,64 @@ describe('selected context capture', () => {
     const service = createContextCapture(directory), pending = service.previews()
     service.discard(); finish([preview])
     expect(await pending).toEqual([])
+  })
+
+  it('captures the selected source at larger bounded size and saves only the reviewed pixels', async () => {
+    const service = createContextCapture(directory), [listed] = await service.previews()
+    const high = { ...preview, thumbnail: { ...preview.thumbnail, toPNG: () => Buffer.from('reviewed large image'), getSize: () => ({ width: 2400, height: 1500 }) } }
+    sources.mockResolvedValue([high])
+    const selected = await service.select(listed!.token)
+    expect(sources).toHaveBeenLastCalledWith({ types: ['window'], thumbnailSize: { width: 2560, height: 1600 }, fetchWindowIcons: false })
+    expect(selected).toMatchObject({ width: 2400, height: 1500, image: `data:image/png;base64,${Buffer.from('reviewed large image').toString('base64')}` })
+    expect(selected.token).not.toBe(listed!.token)
+    sources.mockRejectedValue(new Error('The source changed after review'))
+    expect(readFileSync(service.save(selected.token).path, 'utf8')).toBe('reviewed large image')
+    expect(sources).toHaveBeenCalledTimes(2)
+  })
+
+  it('refreshes an expired selected image and invalidates the prior selected token', async () => {
+    vi.useFakeTimers(); vi.setSystemTime(10_000)
+    const service = createContextCapture(directory), [listed] = await service.previews()
+    const first = await service.select(listed!.token)
+    vi.advanceTimersByTime(120_000)
+    expect(() => service.save(first.token)).toThrow(/Refresh/)
+    const refreshed = await service.select(first.token)
+    expect(refreshed.expiresAt).toBe(250_000)
+    expect(() => service.save(first.token)).toThrow(/expired/)
+    expect(readFileSync(service.save(refreshed.token).path, 'utf8')).toBe('synthetic pixels')
+  })
+
+  it('does not retain a selected capture that finishes after discard or refresh', async () => {
+    const service = createContextCapture(directory), [listed] = await service.previews()
+    let finish!: (result: unknown[]) => void
+    sources.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    const pending = service.select(listed!.token)
+    const rejected = expect(pending).rejects.toThrow(/changed/)
+    service.discard(); finish([preview]); await rejected
+    expect(() => service.save(listed!.token)).toThrow(/expired/)
+    const [next] = await service.previews()
+    sources.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    const late = service.select(next!.token), lateRejected = expect(late).rejects.toThrow(/changed/)
+    await service.previews(); finish([preview]); await lateRejected
+  })
+
+  it('rejects a vanished source and rejects oversized selected image bytes', async () => {
+    const service = createContextCapture(directory), [listed] = await service.previews()
+    sources.mockResolvedValueOnce([])
+    await expect(service.select(listed!.token)).rejects.toThrow(/no longer available/)
+    const huge = Buffer.alloc(12 * 1024 * 1024 + 1)
+    const thumbnail = { ...preview.thumbnail, toPNG: () => huge, resize: vi.fn(() => thumbnail) }
+    sources.mockResolvedValueOnce([{ ...preview, thumbnail }])
+    await expect(service.select(listed!.token)).rejects.toThrow(/too large/)
+    expect(thumbnail.resize).toHaveBeenCalled()
+  })
+
+  it('reduces oversized dimensions without enlarging already small sources', async () => {
+    const service = createContextCapture(directory), [listed] = await service.previews()
+    const resize = vi.fn(() => ({ ...preview.thumbnail, getSize: () => ({ width: 2560, height: 1440 }) }))
+    sources.mockResolvedValueOnce([{ ...preview, thumbnail: { ...preview.thumbnail, getSize: () => ({ width: 7680, height: 4320 }), resize } }])
+    const bounded = await service.select(listed!.token)
+    expect(resize).toHaveBeenCalledWith({ width: 2560, height: 1440, quality: 'best' })
+    expect(bounded.width * bounded.height).toBeLessThanOrEqual(2560 * 1600)
   })
 })

@@ -694,6 +694,9 @@ export class Orchestrator implements Runtime, CollabRuntime {
     if (policy === 'router') {
       const picked = await this.route(members, trigger.text, signal)
       if (picked) return members.filter((b) => picked.includes(b.id)).map((bot) => ({ bot, mustAnswer: true }))
+      if (!signal.aborted) this.systemEvent(trigger.conversationId,
+        'Automatic routing is unavailable. No bots were asked to reply. @mention a bot, choose Mentions only or Everyone reads in group settings, or configure a direct default model in Models & providers.')
+      return []
     }
     return members.map((bot) => ({ bot, mustAnswer: false }))
   }
@@ -711,7 +714,7 @@ export class Orchestrator implements Runtime, CollabRuntime {
     return out
   }
 
-  /** Router policy: settings.defaultModel picks who answers. Undefined = fall back to open. */
+  /** Router policy: settings.defaultModel picks who answers. Undefined leaves the choice to the user. */
   private async route(members: Bot[], text: string, signal: AbortSignal): Promise<Id[] | undefined> {
     const { store, providers } = this.deps
     const settings = store.settings.get()
@@ -930,6 +933,7 @@ export class Orchestrator implements Runtime, CollabRuntime {
         inGroup: req.inGroup,
         workspaceDir,
         readProjectNote: req.readProjectNote,
+        publishHtmlPreview: source => recorder.htmlPreview(source),
         mcpTools,
         admittedTools: new Set(turnTools.map((tool) => tool.name))
       }

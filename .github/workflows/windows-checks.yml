@@ -29,7 +29,7 @@ jobs:
       # Database recovery tests share the hosted Windows disk. Run one test file at a time.
       - run: npm test -- --maxWorkers=1
       - run: npm run build
-      - name: Check desktop chat, workflows and persistence
+      - name: Prepare the native test runtime
         shell: pwsh
         run: |
           npm run prestart
@@ -37,7 +37,14 @@ jobs:
           $runtime = Join-Path $env:RUNNER_TEMP 'faibots-electron'
           New-Item -ItemType Directory -Path $runtime -Force | Out-Null
           Copy-Item -Path 'node_modules/electron/dist/*' -Destination $runtime -Recurse
-          $env:FAIBOTS_SMOKE_ELECTRON = Join-Path $runtime 'electron.exe'
+          $electron = Join-Path $runtime 'electron.exe'
+          if (-not (Test-Path -LiteralPath $electron -PathType Leaf)) {
+            throw 'The native tests require the locked Electron runtime.'
+          }
+          "FAIBOTS_SMOKE_ELECTRON=$electron" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Check desktop chat, workflows and persistence
+        shell: pwsh
+        run: |
           node tests/windows-desktop-smoke.cjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node tests/windows-delegation-restart.cjs
@@ -45,3 +52,18 @@ jobs:
           node tests/windows-project-instructions.cjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node tests/windows-capabilities.cjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      # These harnesses create disposable profiles. HTML uses a loopback model fixture;
+      # marketplace events are synthetic and protocol registration is forbidden.
+      - name: Check native HTML interaction and isolation
+        timeout-minutes: 3
+        shell: pwsh
+        run: |
+          node tests/windows-html-preview-smoke.cjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Check reviewed marketplace import and reopen
+        timeout-minutes: 3
+        shell: pwsh
+        run: |
+          node scripts/windows-marketplace-smoke.cjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

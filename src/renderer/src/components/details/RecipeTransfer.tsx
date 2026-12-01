@@ -4,6 +4,7 @@ import type { Bot, BotRecipe } from '@shared/domain'
 import type { MarketplaceRequest } from '@shared/marketplace'
 import { MAX_RECIPE_BYTES, type RecipePreview, type RecipeTransferOptions } from '@shared/recipes'
 import { errorMessage, invoke } from '../../lib/bridge'
+import { describeSchedule } from '@shared/routines'
 import { openBot } from '../../store/actions'
 import { toast } from '../../store/ui'
 import { Button } from '../ui/Button'
@@ -26,14 +27,28 @@ function MemoryChoices({ options, onChange, counts, disabled }: {
   </fieldset>
 }
 
+function RoutineChoices({ options, onChange, count, disabled }: {
+  options: RecipeTransferOptions; onChange: (options: RecipeTransferOptions) => void; count?: number; disabled?: boolean
+}) {
+  if (count === 0) return null
+  return <fieldset disabled={disabled} className="space-y-2 rounded-lg border border-line-soft p-3 text-[12.5px]">
+    <legend className="px-1 font-medium">Optional routines</legend>
+    <label className="flex items-center gap-2"><input type="checkbox" checked={!!options.includeRoutines}
+      onChange={event => onChange({ ...options, includeRoutines: event.target.checked })} />
+      {count === undefined ? 'Include routine definitions' : `Import routine definitions (${count})`}</label>
+    <p className="text-fg-3">Tasks and local-time schedules only. Imported routines stay off, with webhooks off. Review task paths and commands before enabling them.</p>
+  </fieldset>
+}
+
 function RecipeContents({ recipe }: { recipe: BotRecipe }) {
   return <details className="rounded-lg border border-line-soft p-3 text-[12.5px]">
-    <summary className="cursor-pointer font-medium">Review instructions and included memory</summary>
+    <summary className="cursor-pointer font-medium">Review instructions, memory and routines</summary>
     <div className="mt-3 max-h-64 space-y-3 overflow-auto whitespace-pre-wrap break-words text-fg-2">
       <p>{recipe.profile.description || 'No description.'}</p>
       <p>{recipe.soul || 'No soul instructions.'}</p>
       {recipe.skills.map((skill, index) => <div key={index}><strong>{skill.name}</strong><p>{skill.description}</p><p>{skill.content}</p></div>)}
       {recipe.memory.map((entry, index) => <div key={index}><strong>{entry.tier === 'profile' ? 'Profile memory' : 'Remembered fact'}</strong><p>{entry.content}</p></div>)}
+      {recipe.routines?.map((routine, index) => <div key={`routine-${index}`}><strong>{routine.name}</strong><p>{describeSchedule(routine.schedule)} · receiving computer’s local time · imports off</p><p>{routine.prompt}</p></div>)}
     </div>
   </details>
 }
@@ -68,9 +83,10 @@ export function RecipeExportDialog({ bot, onClose }: { bot: Bot; onClose: () => 
       : <Button variant="primary" onClick={() => void preview()} disabled={busy}>{busy ? 'Preparing…' : 'Preview export'}</Button>}</>}>
     <div className="space-y-4">
       <MemoryChoices options={options} disabled={busy} onChange={next => { setOptions(next); setRecipe(undefined) }} />
-      <p className="text-[12.5px] text-fg-3">Keys, provider accounts, connector configuration, chat history and schedules are excluded. Review free text before sharing.</p>
+      <RoutineChoices options={options} disabled={busy} onChange={next => { setOptions(next); setRecipe(undefined) }} />
+      <p className="text-[12.5px] text-fg-3">Keys, provider accounts, connector configuration, webhook tokens and run/chat history are excluded. Review free text for personal information, absolute file paths and machine-specific commands before sharing.</p>
       {error && <p role="alert" className="text-[12px] text-danger-fg">{error}</p>}
-      {recipe && <><p className="text-[12.5px]">{recipe.skills.length} skills · {recipe.memory.length} memory entries · {recipe.mcpServers.length} named connectors</p><RecipeContents recipe={recipe} /></>}
+      {recipe && <><p className="text-[12.5px]">{recipe.skills.length} skills · {recipe.memory.length} memory entries · {recipe.mcpServers.length} named connectors · {recipe.routines?.length ?? 0} routine definitions</p><RecipeContents recipe={recipe} /></>}
     </div>
   </Dialog>
 }
@@ -126,6 +142,7 @@ export function RecipeImportDialog({ onClose, onImported, marketplace, closing, 
       {preview && <>
         <div><h3 className="font-semibold">{preview.recipe.profile.name}</h3><p className="text-[12.5px] text-fg-3">{preview.recipe.skills.length} skills · {preview.memory.profile + preview.memory.log} optional memory entries</p></div>
         <MemoryChoices options={options} onChange={setOptions} counts={preview.memory} disabled={busy} />
+        <RoutineChoices options={options} onChange={setOptions} count={preview.recipe.routines?.length ?? 0} disabled={busy} />
         <fieldset disabled={busy} className="space-y-2 rounded-lg border border-line-soft p-3 text-[12.5px]"><legend className="px-1 font-medium">Local connectors</legend>
           {!preview.connectors.length && <p className="text-fg-3">No connectors selected.</p>}
           {preview.connectors.map(c => <label key={c.name} className="flex items-center gap-2"><input type="checkbox" disabled={c.status !== 'available'} checked={options.connectorNames?.includes(c.name) ?? false}

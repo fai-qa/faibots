@@ -13,7 +13,7 @@ export interface MeetingInvoke {
   'meetings:stop': { req: { id: string; interrupted?: boolean }; res: Meeting }
   'meetings:transcribe': { req: { id: string; providerId: string; model: string; consent: boolean }; res: Meeting }
   'meetings:transcript': { req: { id: string; text: string }; res: Meeting }
-  'meetings:summarize': { req: { id: string }; res: Meeting }
+  'meetings:summarize': { req: { id: string; model?: { providerId: string; modelId: string } }; res: Meeting }
   'meetings:review': { req: { id: string; summary: string; revision: number }; res: Meeting }
   'meetings:cancel': { req: { id: string }; res: Meeting }
   'meetings:delete-audio': { req: { id: string }; res: Meeting }

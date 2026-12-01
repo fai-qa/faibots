@@ -7,3 +7,6 @@ create table knowledge_proposals (
 );
 create index knowledge_proposals_bot on knowledge_proposals(bot_id,created_at);
 `
+
+/** Existing suggestions have no trustworthy origin to backfill. */
+export const KNOWLEDGE_SOURCE_SCHEMA = 'alter table knowledge_proposals add column source text;'

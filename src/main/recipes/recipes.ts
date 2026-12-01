@@ -1,13 +1,25 @@
 // Recipes contain portable instructions, never provider credentials or connector configuration.
 import { z } from 'zod'
-import { AVATAR_SHAPES, BOT_COLORS, MAX_SKILL_CHARS, MAX_SKILLS_PER_BOT, type BotRecipe, type Id } from '@shared/domain'
+import { AVATAR_SHAPES, BOT_COLORS, MAX_SKILL_CHARS, MAX_SKILLS_PER_BOT, MAX_ROUTINES_PER_BOT, MAX_ROUTINE_PROMPT_CHARS, MIN_ROUTINE_INTERVAL_MINUTES, type BotRecipe, type Id } from '@shared/domain'
 import { MAX_RECIPE_BYTES, type RecipePreview, type RecipeTransferOptions } from '@shared/recipes'
 import type { McpHost, RecipeService, Store } from '../contracts'
+import { normalizeSchedule } from '@shared/routines'
 import type { PlatformMemoryService } from '../memory/memory'
 import { MAX_SKILL_DESCRIPTION, slugifySkillName, uniqueName } from '../skills/naming'
 import type { PlatformSkillService } from '../skills/skills'
 
 const MAX_PROFILE_CHARS = 20_000
+// This scheduler uses the receiving computer's local wall clock. Reject timezone fields
+// rather than silently importing a time in a different zone. Strip outer runtime metadata.
+const portableSchedule = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('manual') }).strict(),
+  z.object({ kind: z.literal('interval'), everyMinutes: z.number().int().min(MIN_ROUTINE_INTERVAL_MINUTES).max(7 * 24 * 60) }).strict(),
+  z.object({ kind: z.literal('daily'), time: z.string().regex(/^([01]?\d|2[0-3]):([0-5]\d)$/), days: z.array(z.number().int().min(0).max(6)).min(1).max(7) }).strict()
+]).transform(normalizeSchedule)
+const portableRoutine = z.object({
+  name: z.string().trim().min(1).max(80), prompt: z.string().trim().min(1).max(MAX_ROUTINE_PROMPT_CHARS),
+  schedule: portableSchedule, timezone: z.never().optional()
+})
 const recipeSchema = z.object({
   format: z.literal('faibots.bot-recipe'), version: z.literal(1),
   profile: z.object({
@@ -26,12 +38,13 @@ const recipeSchema = z.object({
   })).max(MAX_SKILLS_PER_BOT).default([]),
   mcpServers: z.array(z.object({ name: z.string().trim().min(1).max(200), description: z.string().max(4000).optional() })).max(250).default([]),
   connectorScope: z.enum(['all', 'selected']).optional(),
+  routines: z.array(portableRoutine).max(MAX_ROUTINES_PER_BOT).optional(),
   toolPermissions: z.record(z.string().min(1).max(250), z.enum(['always', 'ask', 'never'])).refine(p => Object.keys(p).length <= 500, 'Too many permissions').optional()
 }).refine(r => r.memory.filter(m => m.tier === 'profile').reduce((n, m) => n + m.content.length + 2, 0) <= MAX_PROFILE_CHARS + 2,
   'The combined profile memory is too large')
 
 const optionsSchema = z.object({
-  includeProfileMemory: z.boolean().optional(), includeLogMemory: z.boolean().optional(),
+  includeProfileMemory: z.boolean().optional(), includeLogMemory: z.boolean().optional(), includeRoutines: z.boolean().optional(),
   connectorNames: z.array(z.string().min(1).max(200)).max(250).optional(),
   permissionOverrides: z.record(z.string().min(1).max(250), z.enum(['ask', 'never'])).optional()
 }).strict()
@@ -46,7 +59,7 @@ function parseRecipe(input: unknown): BotRecipe {
 }
 
 export function createRecipeService(deps: {
-  store: Pick<Store, 'bots' | 'settings'>; memory: PlatformMemoryService; skills: PlatformSkillService; mcp: Pick<McpHost, 'list'>
+  store: Pick<Store, 'bots' | 'settings' | 'routines'>; memory: PlatformMemoryService; skills: PlatformSkillService; mcp: Pick<McpHost, 'list'>
 }): RecipeService {
   const { store, memory, skills, mcp } = deps
   const previewRecipe = (input: unknown): RecipePreview => {
@@ -66,11 +79,13 @@ export function createRecipeService(deps: {
         effective: defaults[toolName] === 'never' || requested === 'never' ? 'never' : 'ask',
         ...(defaults[toolName] === 'never' && { locked: true }) })),
       warnings: [
-        'Provider accounts, keys, connector commands, schedules and chat history are not imported. Choose a model after import.',
+        'Provider accounts, keys, connector commands and chat history are not imported. Choose a model after import.',
         'Review the instructions and any included memory before sharing. Free text may contain personal information.',
         ...(all ? ['This recipe uses all connectors. Choose the local connectors to give the new bot.'] : []),
         ...(connectors.some(c => c.status !== 'available') ? ['Missing, disabled or ambiguous connectors will be omitted.'] : []),
-        'Imported tool overrides ask for approval or deny access. Other tools use your local defaults.'
+        'Imported tool overrides ask for approval or deny access. Other tools use your local defaults.',
+        ...(recipe.routines?.length ? ['Routine definitions are optional and import disabled, with webhooks off. Nothing is scheduled until you review and enable it.',
+          'Times use this computer’s local time. Review every task for personal information, absolute file paths and commands that depend on another machine. Tokens, run history and prior acceptance evidence are excluded.'] : [])
       ]
     }
   }
@@ -93,7 +108,8 @@ export function createRecipeService(deps: {
         skills: skills.list(botId).map(s => { const full = skills.get(s.id); return { name: full.name, description: full.description, content: full.body } }),
         mcpServers: selectedIds === 'all' ? [] : mcp.list().map(s => s.server).filter(s => selectedIds.includes(s.id)).map(s => ({ name: s.name })),
         connectorScope: selectedIds === 'all' ? 'all' : 'selected',
-        toolPermissions: { ...bot.toolPermissions }
+        toolPermissions: { ...bot.toolPermissions },
+        ...(options.includeRoutines && { routines: store.routines.list(botId).map(({ name, prompt, schedule }) => ({ name, prompt, schedule })) })
       }
       return parseRecipe(recipe)
     },
@@ -129,6 +145,11 @@ export function createRecipeService(deps: {
           const name = uniqueName(slugifySkillName(skill.name) || 'skill', n => names.has(n))
           skills.save({ name, description: skill.description.trim() || 'Imported with ' + recipe.profile.name, body: skill.content, ownerBotId: bot.id })
           names.add(name)
+        }
+        if (options.includeRoutines) for (const routine of recipe.routines ?? []) {
+          // Portable definitions have no authority to schedule, call a webhook, carry old
+          // acceptance receipts or select machine-specific workspace configuration.
+          store.routines.insert({ ...routine, botId: bot.id, enabled: false, webhookEnabled: false, createdBy: 'user' })
         }
         return store.bots.get(bot.id)!
       } catch (error) {

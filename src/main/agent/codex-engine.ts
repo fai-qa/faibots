@@ -32,7 +32,7 @@ const BRIDGE_TOKEN_ENV = 'FAIBOTS_BRIDGE_TOKEN'
 const TOOL_TIMEOUT_SEC = 30 * 60
 // These app tools keep their native permission checks, even when invoked by the subscription CLI.
 const desktopTools = [
-  'read_file', 'write_file', 'shell', 'send_to_agent', 'list_bots', 'create_bot', 'pass_turn',
+  'read_file', 'write_file', 'preview_html', 'shell', 'send_to_agent', 'list_bots', 'create_bot', 'pass_turn',
   'assign_to_agent', 'assignment_status', 'wait_for_assignment', 'cancel_assignment', 'group_work_snapshot',
   'plan_work', 'review_work', 'list_routines', 'read_handoff', 'read_project_result'
 ]

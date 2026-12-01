@@ -56,11 +56,12 @@ export interface PlatformMcpHost extends McpHost, McpToolSource {}
 
 const sanitize = (s: string) => s.replace(/[^a-zA-Z0-9_-]/g, '_')
 
-/** mcp__<server>__<tool>, at most 64 characters; long names get a hash so they stay unique. */
-export function mcpToolName(serverName: string, toolName: string): string {
-  const full = `mcp__${sanitize(serverName)}__${sanitize(toolName)}`
-  if (full.length <= 64) return full
-  return `${full.slice(0, 57)}_${createHash('sha256').update(full).digest('hex').slice(0, 6)}`
+/** Stable permission identity: neither display-name collisions nor grant order can reassign it.
+ * Old name-only overrides intentionally do not migrate: their connector authority is ambiguous.
+ * Keep a readable tool prefix and a 128-bit fingerprint of the server id + original tool name. */
+export function mcpToolName(serverId: Id, toolName: string): string {
+  const identity = createHash('sha256').update(JSON.stringify([serverId, toolName])).digest('hex').slice(0, 32)
+  return `mcp__${sanitize(toolName).slice(0, 20)}__${identity}`
 }
 
 function toConfig(r: Row): McpServerConfig {
@@ -380,7 +381,7 @@ export function createMcpHost(deps: {
     c.tools
       .filter((t) => !server.disabledTools.includes(t.name))
       .map((tool): ToolDefinition => ({
-        name: mcpToolName(server.name, tool.name),
+        name: mcpToolName(server.id, tool.name),
         description: (tool.description || tool.title || `${tool.name} from ${server.name}`).slice(0, 4000),
         inputSchema: (tool.inputSchema as Record<string, unknown>) ?? { type: 'object' },
         source: 'mcp',

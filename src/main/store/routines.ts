@@ -39,6 +39,9 @@ function toRun(r: Row): RoutineRun {
   const error = optStr(r['error'])
   return {
     id: str(r['id']),
+    ...(optStr(r['retry_of_run_id']) && { retryOfRunId: optStr(r['retry_of_run_id']) }),
+    ...(optStr(r['task_prompt']) && { taskPrompt: optStr(r['task_prompt']) }),
+    ...(optStr(r['turn_id']) && { turnId: optStr(r['turn_id']) }),
     routineId: str(r['routine_id']),
     botId: str(r['bot_id']),
     trigger: str(r['trigger']) as RoutineRun['trigger'],
@@ -111,15 +114,37 @@ export function createRoutineRepo(db: Db): RoutineRepo {
       db.prepare('update routines set webhook_token_hash = ?, updated_at = ? where id = ?').run(hash, Date.now(), id)
     },
 
+    getRun,
+    retryFor(id) {
+      const row = db.prepare('select * from routine_runs where retry_of_run_id = ?').get(id)
+      return row ? toRun(row) : undefined
+    },
+    retryBlockReason(run) {
+      if (run.status === 'running') return 'This run is still in progress.'
+      if (run.status === 'done' && run.acceptance?.status !== 'failed') return 'This run finished. Use Run now for a new task.'
+      if (!run.taskPrompt) return 'This older run has no recorded task. Review the current routine and use Run now.'
+      if (db.prepare("select 1 from actions where bot_id = ? and state in ('claimed','dispatched','recovering','unknown') limit 1").get(run.botId))
+        return 'An action for this bot has an unresolved outcome. Reconcile it in chat before retrying.'
+      if (run.status !== 'skipped' && !run.turnId)
+        return 'This run has no completed execution receipt. Review the chat before starting a new run.'
+      if (run.turnId && db.prepare(`select 1 from entries where kind = 'tool-call' and json_extract(meta, '$.turnId') = ?
+          and coalesce(json_extract(tool_call, '$.actionId'), '') = ''
+          and not (json_extract(tool_call, '$.toolName') = 'html_preview' and coalesce(json_type(tool_call, '$.htmlPreview'), '') = 'object')
+          and coalesce(json_extract(tool_call, '$.status'), '') not in ('denied', 'cancelled') limit 1`).get(run.turnId))
+        return 'This run used tools without action receipts. Check their effects in chat before starting a new run.'
+      return undefined
+    },
+
     startRun(input) {
       const run: RoutineRun = { ...input, id: randomUUID(), summary: input.summary ?? '' }
       db.prepare(
         `insert into routine_runs (id, routine_id, bot_id, trigger, status, started_at, ended_at, conversation_id,
-           entry_id, summary, error, acceptance)
-         values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+           entry_id, summary, error, acceptance, retry_of_run_id, task_prompt, turn_id)
+         values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ).run(
         run.id, run.routineId, run.botId, run.trigger, run.status, run.startedAt, run.endedAt ?? null,
-        run.conversationId ?? null, run.entryId ?? null, run.summary, run.error ?? null, JSON.stringify(run.acceptance ?? null)
+        run.conversationId ?? null, run.entryId ?? null, run.summary, run.error ?? null, JSON.stringify(run.acceptance ?? null),
+        run.retryOfRunId ?? null, run.taskPrompt ?? null, run.turnId ?? null
       )
       db.prepare(
         `delete from routine_runs where routine_id = ? and id not in
@@ -130,11 +155,11 @@ export function createRoutineRepo(db: Db): RoutineRepo {
     finishRun(id, patch) {
       const current = getRun(id)
       if (!current) throw new Error('Run not found')
-      const next: RoutineRun = { ...current, ...patch }
+      const next: RoutineRun = { ...current, ...patch, retryOfRunId: current.retryOfRunId, taskPrompt: current.taskPrompt }
       db.prepare(
-        `update routine_runs set status = ?, ended_at = ?, conversation_id = ?, entry_id = ?, summary = ?, error = ?, acceptance = ?
+        `update routine_runs set status = ?, ended_at = ?, conversation_id = ?, entry_id = ?, summary = ?, error = ?, acceptance = ?, turn_id = ?
          where id = ?`
-      ).run(next.status, next.endedAt ?? null, next.conversationId ?? null, next.entryId ?? null, next.summary, next.error ?? null, JSON.stringify(next.acceptance ?? null), id)
+      ).run(next.status, next.endedAt ?? null, next.conversationId ?? null, next.entryId ?? null, next.summary, next.error ?? null, JSON.stringify(next.acceptance ?? null), next.turnId ?? null, id)
       return next
     },
     runs(filter) {

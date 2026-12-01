@@ -8,6 +8,7 @@ import { z } from 'zod'
 import type { ToolContext } from '../../contracts'
 import { defineTool, errorResult, textResult } from '../define'
 import { isReallyInside, resolveToolPath } from '../paths'
+import { readHtmlArtifact } from '../html-artifact'
 
 const DEFAULT_LINE_LIMIT = 2000
 const MAX_LINE_CHARS = 2000
@@ -206,5 +207,25 @@ export function fileTools(deps: FileToolDeps) {
     }
   })
 
-  return [readFile, listDir, writeFile, editFile]
+  const previewHtml = defineTool({
+    name: 'preview_html',
+    description: 'Publish an immutable visual preview of an HTML file in your workspace. Call after writing a self-contained page. Inline CSS and JavaScript work offline; external assets and APIs are blocked. Later edits require a new preview.',
+    schema: z.object({ path: z.string().min(1).describe('HTML file inside your workspace') }),
+    source: 'builtin', defaultPermission: 'ask', autoAllowedInWorkspace: true,
+    activityLabel: 'Preparing a visual preview',
+    isAvailable: ctx => !ctx.projectResultTrigger,
+    summarize: input => `Preview HTML file ${input.path}`,
+    autoAllow: (input, ctx) => inWorkspace(where(input.path, ctx, deps.homeDir), ctx),
+    async execute(input, ctx) {
+      if (ctx.signal.aborted || !ctx.publishHtmlPreview) return errorResult('A preview cannot be published in this turn.')
+      try {
+        const snapshot = readHtmlArtifact(where(input.path, ctx, deps.homeDir), ctx.workspaceDir)
+        if (!ctx.publishHtmlPreview(snapshot)) return errorResult('The preview was not published. This turn is no longer available.')
+        return textResult(`Published an offline preview of ${snapshot.sourcePath}. The owner can open Preview HTML in this conversation. This is a saved snapshot, not a deployment.`)
+      } catch (error) { return errorResult(error instanceof Error ? error.message : 'The HTML file could not be previewed.') }
+    }
+  })
+  // A fresh explicit preview always reads current bytes; do not replay an old action receipt.
+  previewHtml.requiresLiveRead = true
+  return [readFile, listDir, writeFile, editFile, previewHtml]
 }
