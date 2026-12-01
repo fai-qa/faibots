@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Workshop launch checklist</title>
+<style>
+  :root {
+    color-scheme: light;
+    --ink: #17223b;
+    --muted: #526078;
+    --line: #d9e1ec;
+    --accent: #4055b5;
+    --pale: #eef1ff;
+    --paper: #fff;
+    --bg: #f4f6fa;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font: 16px/1.55 system-ui, sans-serif;
+  }
+  main { max-width: 1050px; margin: auto; padding: 28px 20px 60px; }
+  header, section {
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    padding: 24px;
+    margin-bottom: 16px;
+  }
+  header { background: var(--ink); color: white; }
+  .eyebrow {
+    text-transform: uppercase;
+    letter-spacing: .1em;
+    font-size: .75rem;
+    font-weight: 700;
+  }
+  h1 { font-size: clamp(2rem, 5vw, 3rem); line-height: 1.1; margin: .3em 0; }
+  h2 { margin: 0 0 .45em; font-size: 1.35rem; }
+  h3 { margin: 0 0 .4em; font-size: 1.05rem; }
+  p { margin: .45em 0 .85em; }
+  header p { color: #dbe3f8; }
+  .meta, .grid { display: grid; gap: 12px; }
+  .meta { grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); margin-top: 20px; }
+  .meta div { border: 1px solid #65718d; border-radius: 10px; padding: 10px 12px; }
+  .meta strong, .meta span { display: block; }
+  .meta span { color: #dbe3f8; font-size: .85rem; }
+  .grid { grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+  .card { border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+  .note { background: var(--pale); border-left: 4px solid var(--accent); padding: 12px 16px; border-radius: 6px; }
+  .muted { color: var(--muted); }
+  .progress-row { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; flex-wrap: wrap; }
+  progress { width: 100%; height: 14px; accent-color: var(--accent); }
+  ul { padding: 0; margin: .5em 0 0; list-style: none; }
+  li { margin: 0; border-top: 1px solid var(--line); }
+  li:first-child { border-top: 0; }
+  label { display: flex; align-items: flex-start; gap: 10px; padding: 10px 0; cursor: pointer; }
+  input { width: 18px; height: 18px; flex: none; margin: 3px 0 0; accent-color: var(--accent); }
+  input:focus-visible { outline: 3px solid #8a9af0; outline-offset: 3px; }
+  .score { font-size: 1.6rem; font-weight: 750; color: var(--accent); }
+  .agenda { display: grid; grid-template-columns: 100px 1fr; gap: 0 14px; }
+  .agenda div { padding: 9px 0; border-bottom: 1px solid var(--line); }
+  .agenda div:nth-last-child(-n+2) { border-bottom: 0; }
+  .time { font-weight: 700; color: var(--accent); }
+  small { color: var(--muted); }
+  @media (max-width: 480px) {
+    main { padding: 12px 12px 40px; }
+    header, section { padding: 18px; }
+    .agenda { grid-template-columns: 75px 1fr; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="eyebrow">Fictional project · launch brief</div>
+    <h1>AI workshop launch</h1>
+    <p>A practical preparation checklist for a free workshop for independent designers.</p>
+    <div class="meta">
+      <div><strong>45 minutes</strong><span>Workshop length</span></div>
+      <div><strong>12 designers</strong><span>Planned group</span></div>
+      <div><strong>Free</strong><span>Workshop price</span></div>
+      <div><strong>3 days</strong><span>Preparation plan</span></div>
+    </div>
+  </header>
+
+  <section>
+    <h2>Facts and assumptions</h2>
+    <p><strong>Established:</strong> This is a fictional, free, 45-minute AI workshop for 12 independent designers. There are no real attendees or accounts, and no external actions are being taken.</p>
+    <div class="note"><strong>Planning assumptions:</strong> The session is introductory and online; experience may vary. A proposed outcome is to create and critique one AI-assisted concept from a fictional design brief. Confirm or change these choices before using the plan.</div>
+  </section>
+
+  <section>
+    <div class="progress-row">
+      <div>
+        <h2>Preparation progress</h2>
+        <p class="muted">Check an item when its preparation is complete.</p>
+      </div>
+      <strong id="count" aria-live="polite">0 of 12 complete</strong>
+    </div>
+    <progress id="progress" value="0" max="12" aria-label="Checklist completion"></progress>
+    <p><small>Checkboxes and scores update in this page. They reset when the page is reloaded.</small></p>
+  </section>
+
+  <section>
+    <h2>Three-day preparation plan</h2>
+    <div class="grid">
+      <div class="card">
+        <h3>Three days before</h3>
+        <p class="muted">Set the direction.</p>
+        <ul>
+          <li><label><input type="checkbox" data-score="content"> Confirm the goal and format, or revise the assumptions.</label></li>
+          <li><label><input type="checkbox" data-score="content"> Choose one narrow workflow and define the intended outcome.</label></li>
+          <li><label><input type="checkbox"> Write a short fictional design brief and evaluation questions.</label></li>
+          <li><label><input type="checkbox"> Identify what participants would need to take part.</label></li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>Two days before</h3>
+        <p class="muted">Build the exercise and fallback.</p>
+        <ul>
+          <li><label><input type="checkbox" data-score="access"> Check the proposed tool’s free access path, limits and suitability for 12 users.</label></li>
+          <li><label><input type="checkbox" data-score="access"> Prepare a no-account, facilitator-led alternative and a text description.</label></li>
+          <li><label><input type="checkbox"> Prepare a demonstration, a sample output and simple exercise steps.</label></li>
+          <li><label><input type="checkbox" data-score="delivery"> Rehearse the demonstration within eight minutes.</label></li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>One day before</h3>
+        <p class="muted">Test the full experience.</p>
+        <ul>
+          <li><label><input type="checkbox"> Test the planned joining and demonstration setup, if the online assumption is confirmed.</label></li>
+          <li><label><input type="checkbox"> Prepare joining details and access instructions for a future real session.</label></li>
+          <li><label><input type="checkbox" data-score="delivery"> Rehearse the complete agenda with a timer, including the fallback.</label></li>
+          <li><label><input type="checkbox"> Keep the brief, instructions, sample output and discussion prompts ready.</label></li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Readiness assessment</h2>
+    <p class="muted">Each criterion has two linked checks: 0 means neither is complete, 1 means one is complete, and 2 means both are complete. These are planning assessments based on your selections, not measured benchmarks or verified results.</p>
+    <div class="grid">
+      <div class="card">
+        <h3>Outcome and content</h3>
+        <div class="score"><span id="content-score">0</span>/2</div>
+        <p>Is the format and goal confirmed, and is the exercise focused on a clear outcome?</p>
+      </div>
+      <div class="card">
+        <h3>Access and fallback</h3>
+        <div class="score"><span id="access-score">0</span>/2</div>
+        <p>Has the proposed access route been checked, and is an alternative ready if it fails?</p>
+      </div>
+      <div class="card">
+        <h3>Timing and delivery</h3>
+        <div class="score"><span id="delivery-score">0</span>/2</div>
+        <p>Have the demonstration and full session, including the fallback, been rehearsed?</p>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Proposed 45-minute run of show</h2>
+    <div class="agenda">
+      <div class="time">0–5 min</div><div>Welcome, explain the outcome and access route, and check experience.</div>
+      <div class="time">5–12 min</div><div>Introduce the workflow, fictional brief and evaluation questions.</div>
+      <div class="time">12–20 min</div><div>Demonstrate a rehearsed example; keep a prepared output available.</div>
+      <div class="time">20–33 min</div><div>Try the exercise, or critique the prepared output using the fallback.</div>
+      <div class="time">33–41 min</div><div>Invite brief observations and discuss two or three examples; speaking is optional.</div>
+      <div class="time">41–45 min</div><div>Recap, ask what participants would change next, and close.</div>
+    </div>
+    <p class="note"><strong>Review prompts:</strong> Does the result address the brief? What needs human revision? What should be checked before use? Treat the result as a draft.</p>
+  </section>
+</main>
+<script>
+  const boxes = Array.from(document.querySelectorAll('input[type="checkbox"]'));
+  const count = document.getElementById('count');
+  const progress = document.getElementById('progress');
+
+  function update() {
+    const completed = boxes.filter(box => box.checked).length;
+    count.textContent = `${completed} of ${boxes.length} complete`;
+    progress.max = boxes.length;
+    progress.value = completed;
+    for (const key of ['content', 'access', 'delivery']) {
+      document.getElementById(`${key}-score`).textContent =
+        boxes.filter(box => box.dataset.score === key && box.checked).length;
+    }
+  }
+  boxes.forEach(box => box.addEventListener('change', update));
+  update();
+</script>
+</body>
+</html>
