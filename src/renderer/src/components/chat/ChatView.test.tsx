@@ -33,7 +33,9 @@ describe('empty group guidance', () => {
   })
   it('describes mention-based replies without promising every bot reads', () => {
     const html = emptyGroup('mentions')
-    expect(html).toContain('Only @mentioned bots reply')
+    expect(html).toContain('@mention bots to choose who replies')
+    expect(html).toContain('Without a mention, the main bot or first member answers')
+    expect(html).not.toContain('Only @mentioned bots reply')
     expect(html).not.toContain('Everyone here reads each message')
   })
   it('describes direct-model selection and mention fallback when routing is unavailable', () => {

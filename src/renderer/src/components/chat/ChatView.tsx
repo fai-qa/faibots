@@ -64,7 +64,7 @@ export function ChatView({ conv }: { conv: Conversation }) {
         <div className="mt-3 text-[15px] font-semibold text-fg">{conversationTitle(conv, botMap)}</div>
         <p className="mt-1 max-w-[340px] text-[12.5px] text-fg-3">
           {conv.group?.turnPolicy === 'mentions'
-            ? 'Only @mentioned bots reply. Without a mention, the main bot or first member answers.'
+            ? '@mention bots to choose who replies. Without a mention, the main bot or first member answers.'
             : conv.group?.turnPolicy === 'router'
               ? 'The default direct model picks who answers. If routing is unavailable, @mention a bot to choose directly.'
               : 'Every bot reads each message and may reply or pass. @mention a bot to make sure it answers.'}
