@@ -1,7 +1,8 @@
 // Schema migrations, applied in order. PRAGMA user_version holds how many have run.
 // Never edit a shipped migration: append a new one.
 import { PLUGIN_SCHEMA } from '../plugins/schema'
-import { KNOWLEDGE_SCHEMA } from '../knowledge/schema'
+import { ROUTINE_RETRY_SCHEMA } from './routine-retry-schema'
+import { KNOWLEDGE_SCHEMA, KNOWLEDGE_SOURCE_SCHEMA } from '../knowledge/schema'
 import { TASK_METADATA_SCHEMA } from '../activity/task-metadata-schema'
 import { MEETING_SCHEMA } from '../meetings/schema'
 import { TURN_CONTEXT_SCHEMA } from './turn-context-schema'
@@ -404,5 +405,7 @@ export const MIGRATIONS: string[] = [
   /* 28: local recording sessions and reviewed meeting Pages. */ MEETING_SCHEMA,
   /* 29: local activity labels and code-review references. */ TASK_METADATA_SCHEMA,
   /* 30: owner-reviewed knowledge suggestions. */ KNOWLEDGE_SCHEMA,
-  /* 31: local plugin ownership and interrupted file recovery. */ PLUGIN_SCHEMA
+  /* 31: local plugin ownership and interrupted file recovery. */ PLUGIN_SCHEMA,
+  /* 32: retain host-owned knowledge suggestion provenance without inventing legacy sources. */ KNOWLEDGE_SOURCE_SCHEMA,
+  /* 33: immutable routine retry lineage and original task snapshots. */ ROUTINE_RETRY_SCHEMA
 ]

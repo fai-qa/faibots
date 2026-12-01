@@ -1,0 +1,74 @@
+# Packaging and release checks
+
+Build the Windows x64 installer and portable ZIP from the same reviewed source revision. A successful build produces files; release acceptance also requires checking their behavior and identity.
+
+## Prerequisites
+
+- Windows x64 and Node.js 24.20.0, matching the Windows workflows.
+- Dependencies installed from the checkout's lockfile with `npm ci`.
+- Python 3.12 or later for the portable ZIP assembler.
+- A clean, reviewed source revision with the intended package version. Use a new version when the distributed application changes; do not overwrite an existing release's tag or binaries.
+
+`npm run prestart` and the development/distribution pre-scripts obtain the locked Electron runtime. The native checks below use an existing executable and disposable data. They do not need a model account or a paid API key.
+
+## Check the production build
+
+Run from the repository root:
+
+```powershell
+npm run typecheck
+npm test -- --maxWorkers=1
+npm run build
+npm run prestart
+$env:FAIBOTS_SMOKE_ELECTRON = (Resolve-Path 'node_modules/electron/dist/electron.exe').Path
+node tests/windows-desktop-smoke.cjs
+node tests/windows-delegation-restart.cjs
+node tests/windows-project-instructions.cjs
+node tests/windows-capabilities.cjs
+node tests/windows-html-preview-smoke.cjs
+node scripts/windows-marketplace-smoke.cjs
+```
+
+Check each command's exit code before continuing. `.github/workflows/windows-checks.yml` also runs dependency audits and release-content checks. It copies the locked Electron runtime into the runner's temporary directory and uses it for the native checks.
+
+The HTML harness starts a loopback model fixture, renders a fictional page, checks local interaction and export, and probes isolation and blocked external requests. The marketplace harness uses synthetic protocol events to check review, cancellation, import and persistence after reopening. Each creates its own temporary profile. The marketplace harness explicitly forbids OS protocol registration. Neither harness establishes real-model quality, installer lifecycle or browser-to-installed-app dispatch.
+
+## Build the installer
+
+```powershell
+$env:CSC_IDENTITY_AUTO_DISCOVERY = 'false'
+npm run dist -- --publish never
+```
+
+`electron-builder.yml` defines the unsigned, per-user NSIS installer at `dist/faibots-Setup-<version>.exe`. It also produces `dist/win-unpacked`, the application used by the portable assembler. `--publish never` prevents the build command from uploading a release.
+
+The `afterPack` hook adds distribution notices. The installer workflow runs `scripts/windows-notices.cjs` against the resulting installer and checks that Authenticode reports `NotSigned`. Its artifact is a candidate, not an installation or upgrade test.
+
+The configuration enables Electron fuses for the packaged executable, including ASAR integrity validation and disabling Node runtime/inspection options. These settings do not cover every threat or replace package verification. Keep the app's privileged renderer policy and generated-HTML preview isolation intact.
+
+## Assemble the portable ZIP
+
+Use the `win-unpacked` output from the same build. Replace `<version>` with that build's version and choose a new destination filename:
+
+```powershell
+python -B scripts/package-windows-preview.py dist/win-unpacked 'dist/faibots-windows-x64-<version>.zip'
+```
+
+The destination directory must exist on the local NTFS volume. The script refuses to replace an existing ZIP, checks required files and notices, includes the capability guide and records the source commit in `Read me.txt`. It prints the completed ZIP's SHA-256 hash.
+
+Users extract the entire archive and run `Open faibots preview.cmd`. The launcher opens a separate preview profile under `%LOCALAPPDATA%\faibots Preview`, retaining the previous preview profile where supported. It does not move or combine the installed app's profile. Use the installed app for registered marketplace links; the portable app supports recipe-file import.
+
+## Qualify the exact artifacts
+
+Before publication, record the source commit, package version, file sizes and SHA-256 hashes of the final installer and ZIP. For example:
+
+```powershell
+Get-FileHash -Algorithm SHA256 -LiteralPath 'dist/faibots-Setup-<version>.exe'
+Get-FileHash -Algorithm SHA256 -LiteralPath 'dist/faibots-windows-x64-<version>.zip'
+```
+
+Verify that both distributions contain the intended application and notices. Check the packaged native HTML and recipe-import paths, the installer launch and relevant upgrade path, and persistence after reopening using disposable test data. Check OS protocol dispatch separately from the synthetic marketplace harness; browsers can block app links, so retain the download/import fallback.
+
+Use only explicitly authorized accounts and data for any real-model trial. Label fixture results, real-model observations and authored demonstrations separately in the release notes. A fixture that returns HTML proves the app can handle that input; it does not prove a model generated it.
+
+Publish only after the required review and artifact checks. The release should name its exact source, explain unsigned-preview and provider-cost limits, and include matching checksums. After publication, verify the public tag, asset digests and download links before updating website or documentation version pointers.

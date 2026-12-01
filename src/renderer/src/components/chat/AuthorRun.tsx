@@ -49,7 +49,7 @@ export function AuthorRun({ author, entries, conv, prompt }: { author: Author; e
   const covered = new Set(
     asTrail
       ? entries.flatMap((entry) =>
-          (entry.approval?.status === 'pending' || (entry.kind === 'tool-call' && entry.toolCall?.toolName !== 'pass_turn')) ? [entry.id] : []
+          (entry.approval?.status === 'pending' || (entry.kind === 'tool-call' && entry.toolCall?.toolName !== 'pass_turn' && !entry.toolCall?.htmlPreview)) ? [entry.id] : []
         )
       : []
   )

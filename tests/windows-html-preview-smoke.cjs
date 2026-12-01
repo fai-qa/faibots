@@ -51,10 +51,21 @@ async function fixture() {
       return
     }
     if (req.url !== '/v1/chat/completions') { res.writeHead(404); res.end(); return }
-    for await (const _chunk of req) { /* drain only fictional fixture input */ }
+    let body = ''; for await (const chunk of req) body += chunk
+    const messages = JSON.parse(body).messages
+    const lastUser = messages.findLastIndex(message => message.role === 'user')
+    const requestText = JSON.stringify(messages[lastUser]?.content ?? '')
+    const fileOutput = requestText.includes('file snapshot')
+    const revised = requestText.includes('second file snapshot')
+    const toolResults = messages.slice(lastUser + 1).filter(message => message.role === 'tool').length
     res.writeHead(200, { 'content-type': 'text/event-stream' })
     const reply = 'Here is the fictional working page.\n\n```html\n' + html + '\n```'
-    for (const [delta, finish_reason] of [[{ role: 'assistant', content: reply }, null], [{}, 'stop']]) {
+    const tool = toolResults === 0 ? { name: 'write_file', arguments: JSON.stringify({ path: 'index.html', content: revised ? html.replace('Fictional HTML output', 'Revised HTML output') : html }) }
+      : { name: 'preview_html', arguments: JSON.stringify({ path: 'index.html' }) }
+    const deltas = fileOutput && toolResults < 2
+      ? [[{ role: 'assistant', tool_calls: [{ index: 0, id: 'file-tool-' + toolResults, type: 'function', function: tool }] }, null], [{}, 'tool_calls']]
+      : [[{ role: 'assistant', content: fileOutput ? 'The file snapshot is ready.' : reply }, null], [{}, 'stop']]
+    for (const [delta, finish_reason] of deltas) {
       res.write('data: ' + JSON.stringify({ id: 'html-fixture', object: 'chat.completion.chunk', created: 0, model: modelId,
         choices: [{ index: 0, delta, finish_reason }] }) + '\n\n')
     }
@@ -159,7 +170,31 @@ function runDesktop() {
         await evaluate("document.querySelector('[role=dialog] button[aria-label=Close]').click()")
         await until(() => evaluate("!document.querySelector('[role=dialog]')"), 'preview close')
         assert.equal(await evaluate("document.querySelectorAll('iframe').length"), 0)
+        // The real tool pipeline writes a file, publishes immutable bytes, then revises it.
+        for (const version of ['first', 'second']) {
+          await invoke('conv:send', { conversationId: conversation.id, text: `Build the ${version} file snapshot.`, clientNonce: 'html-file-' + version,
+            mentions: [], mentionsEveryone: false, attachmentPaths: [] })
+          await until(async () => (await invoke('conv:entries', { conversationId: conversation.id })).entries.filter(entry => entry.toolCall?.htmlPreview).length === (version === 'first' ? 1 : 2), version + ' file snapshot')
+          await until(async () => (await invoke('conv:entries', { conversationId: conversation.id })).entries.filter(entry => entry.kind === 'message' && entry.author.kind === 'bot' && !entry.isStreaming && entry.text.includes('file snapshot is ready')).length === (version === 'first' ? 1 : 2), version + ' completed file turn')
+        }
+        const snapshots = (await invoke('conv:entries', { conversationId: conversation.id })).entries.filter(entry => entry.toolCall?.htmlPreview)
+        assert.equal(snapshots[0].toolCall.htmlPreview.html, documentHtml(base + '/probe'))
+        assert.notEqual(snapshots[0].toolCall.htmlPreview.sha256, snapshots[1].toolCall.htmlPreview.sha256)
+        assert.equal(snapshots[0].toolCall.htmlPreview.sourcePath, 'index.html')
+        const ready = new Promise(done => win.webContents.once('did-finish-load', done))
+        win.webContents.reload(); await ready
+        await until(() => evaluate(`Boolean(document.querySelector('[aria-label="Open fai"]'))`), 'reopen bot')
+        await evaluate(`document.querySelector('[aria-label="Open fai"]').click()`)
+        await until(() => evaluate(`document.querySelectorAll('[aria-label="HTML output: index.html"]').length===2`), 'persisted snapshot cards')
+        await evaluate(`document.querySelector('[aria-label="HTML output: index.html"] button').click()`)
+        frame = await until(() => win.webContents.mainFrame.frames.find(f => f.url.startsWith('faibots-preview:')), 'file snapshot frame')
+        await until(() => frame.executeJavaScript("document.documentElement.dataset.inline==='ran'"), 'file snapshot interaction')
+        assert.equal(await frame.executeJavaScript('document.querySelector("h1").textContent'), 'Fictional HTML output')
+        await frame.executeJavaScript("document.getElementById('increment').click()")
+        assert.equal(await frame.executeJavaScript("document.getElementById('count').textContent"), '1')
+        await evaluate("document.querySelector('[role=dialog] button[aria-label=Close]').click()")
         writeFileSync(join(profile, 'html-preview-proof.json'), JSON.stringify({ probe, nativeUrl, hostUrl, interactive: true,
+          writtenFilePreview: true, immutableRevisions: true, rendererReopen: true,
           noExternalWindow: true, iframeNavigationBlocked: true, codeView: true, mobileWidth, desktopWidth,
           exactDownload: true, closed: true, restartAfterBlockedNavigation: true, fixture: true }, null, 2))
         console.log('Native HTML preview: interaction, isolation, blocked network/navigation, width, code, download and close passed.')

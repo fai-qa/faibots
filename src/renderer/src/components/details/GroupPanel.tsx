@@ -3,8 +3,9 @@
 import { MessageSquare, Minus, Plus, RotateCcw, Trash, UserMinus, UserPlus, X } from 'lucide-react'
 import { useState } from 'react'
 import { MAX_GROUP_BOTS, type Conversation, type GroupSettings, type GroupTurnPolicy } from '@shared/domain'
+import { directModelIssue } from '@shared/provider-capabilities'
 import { useData } from '../../store/data'
-import { confirmDialog, openDetails } from '../../store/ui'
+import { confirmDialog, openDetails, useUi } from '../../store/ui'
 import { openBot, updateConversation } from '../../store/actions'
 import { conversationTitle, membersOf } from '../../lib/bots'
 import { useDraftValue } from '../../lib/hooks'
@@ -19,7 +20,7 @@ import { confirmDeleteGroup, confirmReset } from '../sidebar/SidebarRow'
 const POLICY_HINTS: Record<GroupTurnPolicy, string> = {
   open: 'Every bot reads each message and replies, or passes when it has nothing to add.',
   mentions: 'Only @mentioned bots reply. With no mention, the primary bot answers.',
-  router: 'A quick model call picks which bots should answer.'
+  router: 'The default direct model picks who answers. If routing is unavailable, no bot replies until you choose one. @mentions always take priority.'
 }
 
 function Stepper({ value, min, max, onChange, label }: { value: number; min: number; max: number; onChange: (v: number) => void; label: string }) {
@@ -37,6 +38,9 @@ function Stepper({ value, min, max, onChange, label }: { value: number; min: num
 export function GroupPanel({ conv, onClose }: { conv: Conversation; onClose: () => void }) {
   const botMap = useData((s) => s.botMap)
   const bots = useData((s) => s.bots)
+  const defaultModel = useData((s) => s.settings?.defaultModel)
+  const routingProvider = useData((s) => s.providers.find(p => p.id === defaultModel?.providerId))
+  const routingIssue = directModelIssue(routingProvider, defaultModel?.modelId ?? '')
   const members = membersOf(conv, botMap)
   const settings = conv.group
   const [title, setTitle] = useDraftValue(conv.title, conv.id)
@@ -114,6 +118,10 @@ export function GroupPanel({ conv, onClose }: { conv: Conversation; onClose: () 
               ]}
             />
             <p className="mt-2 text-[12px] text-fg-3">{POLICY_HINTS[settings.turnPolicy]}</p>
+            {settings.turnPolicy === 'router' && routingIssue && <div role="status" className="mt-2 space-y-2 rounded-lg border border-line-soft p-2 text-[12px] text-fg-2">
+              <p>{routingIssue} You can @mention a bot now, or choose another reply policy above.</p>
+              <Button size="sm" onClick={() => useUi.setState({ settingsSection: 'providers' })}>Models & providers</Button>
+            </div>}
 
             <div className="mt-3 divide-y divide-line-soft rounded-xl border border-line-soft px-3">
               <SettingRow title="Rounds" description="Each message starts up to this many rounds. Later rounds let bots answer each other.">

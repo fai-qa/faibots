@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { Bot } from '@shared/domain'
 import type { KnowledgeChange, KnowledgeProposal } from '@shared/knowledge-review'
 import { errorMessage, invoke } from '../../lib/bridge'
+import { navigate } from '../../store/ui'
 import { Button } from '../ui/Button'
 import { Dialog } from '../ui/Dialog'
 import { Field, Select, TextArea, TextInput } from '../ui/Field'
@@ -9,6 +10,24 @@ import { Field, Select, TextArea, TextInput } from '../ui/Field'
 const titleFor = (change: KnowledgeChange) => change.kind === 'skill' ? `Skill: ${change.name}` : change.kind === 'memory-profile' ? 'Profile memory' : change.factId ? 'Update remembered fact' : 'New remembered fact'
 const afterText = (change: KnowledgeChange) => change.kind === 'skill' ? `${change.name}\n${change.description}\n\n${change.body}` : change.kind === 'memory-profile' ? change.content : change.text
 const actionable = (proposal: KnowledgeProposal) => proposal.status === 'pending' || proposal.status === 'failed'
+
+export function KnowledgeSourceLink({ proposal }: { proposal: KnowledgeProposal }) {
+  const [error, setError] = useState(''), [pending, setPending] = useState(false)
+  if (!proposal.source || proposal.source.kind === 'legacy') return <p className="text-[11px] text-fg-3">Source was not recorded for this older suggestion.</p>
+  if (proposal.source.kind === 'manual') return <p className="text-[11px] text-fg-3">Created by you in Review.</p>
+  const open = async () => {
+    setPending(true); setError('')
+    try {
+      const source = await invoke('knowledge:source', { botId: proposal.botId, id: proposal.id })
+      navigate({ kind: 'conversation', id: source.conversationId })
+    } catch (cause) { setError(errorMessage(cause)) }
+    finally { setPending(false) }
+  }
+  return <div className="space-y-1 text-[11px] text-fg-3">
+    {proposal.source.available ? <Button size="sm" disabled={pending} onClick={() => void open()}>Open source chat</Button> : <p>The source conversation or message is no longer available.</p>}
+    {error && <p role="alert">{error}</p>}
+  </div>
+}
 
 function NewSuggestion({ bot, onClose, onSaved }: { bot: Bot; onClose: () => void; onSaved: () => void }) {
   const [kind, setKind] = useState<KnowledgeChange['kind']>('memory-fact')
@@ -72,7 +91,7 @@ export function KnowledgeReviewTab({ bot }: { bot: Bot }) {
   for (const proposal of rows) { const day = new Date(proposal.createdAt).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' }); groups.set(day, [...(groups.get(day) ?? []), proposal]) }
   const selectedActionable = selected.filter(id => proposals.some(p => p.id === id && actionable(p)))
   return <section aria-label="Knowledge review" className="space-y-4 p-4">
-    <div><h2 className="text-[15px] font-semibold">Review knowledge changes</h2><p className="mt-1 text-[12px] text-fg-3">Suggestions wait here until you accept or reject them.</p></div>
+    <div><h2 className="text-[15px] font-semibold">Review knowledge changes</h2><p className="mt-1 text-[12px] text-fg-3">Suggestions wait here until you accept or reject them. Direct memory and skill tools follow your tool permissions and are separate from this review list.</p></div>
     <div className="flex flex-wrap gap-2"><Button size="sm" disabled={pending} onClick={() => setCreating(true)}>New suggestion</Button><Button size="sm" disabled={pending} onClick={reload}>Refresh</Button></div>
     <Field label="Show"><Select value={history ? 'all' : 'pending'} onChange={e => { setHistory(e.target.value === 'all'); setSelected([]) }}><option value="pending">Needs review</option><option value="all">All decisions</option></Select></Field>
     <div className="flex flex-wrap items-center gap-2 text-[12px]"><label className="flex items-center gap-1.5"><input type="checkbox" disabled={pending || !rows.some(actionable)} checked={rows.some(actionable) && rows.filter(actionable).slice(0, 100).every(p => selected.includes(p.id))}
@@ -85,6 +104,7 @@ export function KnowledgeReviewTab({ bot }: { bot: Bot }) {
     {[...groups].map(([day, items]) => <section key={day} className="space-y-2"><h3 className="text-[12px] font-semibold text-fg-3">{day}</h3>{items.map(proposal => <article key={proposal.id} className="space-y-2 rounded-lg border border-line-soft p-3">
       <div className="flex items-start gap-2">{actionable(proposal) && <input aria-label={`Select ${titleFor(proposal.change)}`} type="checkbox" disabled={pending || (!selected.includes(proposal.id) && selected.length >= 100)} checked={selected.includes(proposal.id)} onChange={e => setSelected(ids => e.target.checked ? [...ids, proposal.id] : ids.filter(id => id !== proposal.id))} />}
         <h4 className="min-w-0 flex-1 break-words text-[13px] font-medium">{titleFor(proposal.change)}</h4><span className="text-[11px] text-fg-3">{proposal.status}</span></div>
+      <KnowledgeSourceLink proposal={proposal} />
       <details className="text-[12px]" open={proposal.status === 'failed'}><summary className="cursor-pointer">Compare current-at-proposal and proposed content</summary>
         <p className="mt-2 font-medium text-fg-3">Before</p><pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded bg-sunken p-2 font-sans">{proposal.before || '(empty)'}</pre>
         <p className="mt-2 font-medium text-fg-3">Proposed</p><pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded bg-sunken p-2 font-sans">{afterText(proposal.change) || '(empty)'}</pre></details>

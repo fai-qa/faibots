@@ -52,13 +52,29 @@ export function taskMetadataHandlers(db: Db): Handlers {
       return [...new Set(input.keys)].map(key => metadata(key, input.botId))
     },
     'activity:set-tags': req => {
-      const input = scope.extend({ tagIds: z.array(id).max(20) }).strict().parse(req)
+      const input = scope.extend({ tagIds: z.array(id).max(20), expectedTagIds: z.array(id).max(20).optional() }).strict().parse(req)
       return transaction(db, () => {
         assertScope(db, input.key, input.botId)
+        const currentIds = metadata(input.key, input.botId).tags.map(t => t.id).sort()
+        if (!input.expectedTagIds || JSON.stringify([...new Set(input.expectedTagIds)].sort()) !== JSON.stringify(currentIds))
+          throw new Error('Tags changed since they were opened. Reload the current tags and review your selection before replacing it.')
         const selected = [...new Set(input.tagIds)]
         for (const tagId of selected) if (!db.prepare('select 1 from activity_tags where id=?').get(tagId)) throw new Error('Tag no longer exists.')
         db.prepare('delete from activity_tag_links where activity_key=?').run(input.key)
         for (const tagId of selected) db.prepare('insert into activity_tag_links values (?,?)').run(input.key, tagId)
+        return metadata(input.key, input.botId)
+      })
+    },
+    'activity:change-tag': req => {
+      const input = scope.extend({ tagId: id, selected: z.boolean() }).strict().parse(req)
+      return transaction(db, () => {
+        assertScope(db, input.key, input.botId)
+        if (!db.prepare('select 1 from activity_tags where id=?').get(input.tagId)) throw new Error('This tag was deleted. Your other tags and draft reference are unchanged.')
+        if (input.selected) {
+          const current = metadata(input.key, input.botId).tags
+          if (!current.some(tag => tag.id === input.tagId) && current.length >= 20) throw new Error('An activity can have up to 20 tags. Remove a tag before adding another.')
+          db.prepare('insert into activity_tag_links values (?,?) on conflict do nothing').run(input.key, input.tagId)
+        } else db.prepare('delete from activity_tag_links where activity_key=? and tag_id=?').run(input.key, input.tagId)
         return metadata(input.key, input.botId)
       })
     },

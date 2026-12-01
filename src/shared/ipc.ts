@@ -199,6 +199,7 @@ export interface InvokeMap extends HtmlPreviewInvoke, MarketplaceInvoke, Knowled
   'routines:delete': { req: { id: Id }; res: void }
   /** Start a run now; it continues in the background (watch routines:changed). */
   'routines:run-now': { req: { id: Id }; res: RoutineRun }
+  'routines:retry': { req: { runId: Id; confirmed: boolean }; res: RoutineRun }
   'routines:runs': { req: { routineId?: Id; botId?: Id; limit?: number }; res: RoutineRun[] }
   /** New webhook token (the old one stops working). Returned once, with the URL to call. */
   'routines:webhook-token': { req: { id: Id }; res: { token: string; url: string } }
@@ -292,7 +293,7 @@ export const INVOKE_CHANNELS = [
   'mcp:list', 'mcp:save', 'mcp:delete', 'mcp:restart', 'mcp:tools', 'mcp:import',
   'providers:list', 'providers:save', 'providers:delete', 'providers:test', 'providers:models',
   'secrets:list', 'secrets:set', 'secrets:delete',
-  'routines:list', 'routines:save', 'routines:delete', 'routines:run-now', 'routines:runs', 'routines:webhook-token',
+  'routines:list', 'routines:save', 'routines:delete', 'routines:run-now', 'routines:retry', 'routines:runs', 'routines:webhook-token',
   'routines:webhook-status',
   'usage:summary',
   'settings:get', 'settings:update',

@@ -9,6 +9,8 @@ import { openStore, type PlatformStore } from '../store'
 import { fakeBus } from '../store/test-helpers'
 import { createKnowledgeService } from './service'
 import { knowledgeProposalTool } from './tool'
+import { DatabaseSync } from 'node:sqlite'
+import { MIGRATIONS } from '../store/schema'
 
 describe('knowledge suggestions', () => {
   let dir: string, store: PlatformStore, memory: ReturnType<typeof createMemoryService>, skills: ReturnType<typeof createSkillService>, service: ReturnType<typeof createKnowledgeService>
@@ -98,7 +100,8 @@ describe('knowledge suggestions', () => {
 
   it('submits the tool suggestion once per action without applying it and validates bounds', async () => {
     const bot = store.bots.create({ name: 'Fixture' }), tool = knowledgeProposalTool(service)
-    const context = { bot, turnId: 'fixture-turn', callId: 'fixture-call', actionId: 'fixture-action', signal: new AbortController().signal } as ToolContext
+    const conversation = store.conversations.create({ kind: 'dm', title: 'Fixture', botIds: [bot.id] })
+    const context = { bot, conversation, turnId: 'fixture-turn', callId: 'fixture-call', actionId: 'fixture-action', signal: new AbortController().signal } as ToolContext
     const input = { change: { kind: 'memory-fact', text: 'Propose only' } }
     expect((await tool.execute(input, context)).isError).not.toBe(true)
     expect((await tool.recovery!.recover(input, context))?.isError).not.toBe(true)
@@ -107,5 +110,70 @@ describe('knowledge suggestions', () => {
     expect((await tool.execute({ change: { kind: 'memory-fact', text: 'Different input' } }, context)).isError).toBe(true)
     expect(() => service.propose(bot.id, { kind: 'memory-fact', text: 'x'.repeat(4001) })).toThrow()
     expect(() => service.decide({ botId: bot.id, ids: [], decision: 'accept' })).toThrow()
+  })
+
+  it('keeps exact tool source references across reopen and carries an accepted fact’s source without applying early', async () => {
+    const bot = store.bots.create({ name: 'Fixture' }), conversation = store.conversations.create({ kind: 'dm', title: 'Source', botIds: [bot.id] })
+    const entry = store.entries.append({ conversationId: conversation.id, kind: 'message', author: { kind: 'user' }, text: 'Synthetic source', mentions: [], mentionsEveryone: false, attachments: [], isStreaming: false })
+    const tool = knowledgeProposalTool(service), context = { bot, conversation, userEntryId: entry.id, turnId: 'source-turn', callId: 'call', actionId: 'source-action', signal: new AbortController().signal } as ToolContext
+    const input = { change: { kind: 'memory-fact', text: 'A reviewed preference.' } }
+    expect((await tool.execute(input, context)).isError).not.toBe(true)
+    const proposal = service.list(bot.id)[0]!
+    expect(proposal.source).toEqual({ kind: 'tool', available: true })
+    expect(memory.list(bot.id)).toHaveLength(0)
+    store.close(); initialize()
+    expect(service.source(bot.id, proposal.id)).toEqual({ conversationId: conversation.id, turnId: 'source-turn', entryId: entry.id })
+    expect((await knowledgeProposalTool(service).recovery!.recover(input, context))?.isError).not.toBe(true)
+    expect(service.list(bot.id)).toHaveLength(1)
+    service.decide({ botId: bot.id, ids: [proposal.id], decision: 'accept' })
+    expect(memory.list(bot.id)[0]?.source).toEqual({ conversationId: conversation.id, entryId: entry.id })
+  })
+
+  it('checks live source membership and message identity, and keeps deleted-source suggestions reviewable', () => {
+    const bot = store.bots.create({ name: 'Fixture' }), other = store.bots.create({ name: 'Other' })
+    const chat = store.conversations.create({ kind: 'group', title: 'Source', botIds: [bot.id, other.id] })
+    const foreign = store.conversations.create({ kind: 'dm', title: 'Other', botIds: [other.id] })
+    const message = store.entries.append({ conversationId: chat.id, kind: 'message', author: { kind: 'user' }, text: 'Source', mentions: [], mentionsEveryone: false, attachments: [], isStreaming: false })
+    const change = { kind: 'memory-fact' as const, text: 'Kept suggestion' }
+    expect(() => service.propose(bot.id, change, 'wrong', { conversationId: foreign.id, turnId: 'turn' })).toThrow(/source/)
+    expect(() => service.propose(other.id, change, 'cross-message', { conversationId: foreign.id, turnId: 'turn', entryId: message.id })).toThrow(/source/)
+    const proposal = service.propose(bot.id, change, 'source', { conversationId: chat.id, turnId: 'turn', entryId: message.id })
+    expect(() => service.source(other.id, proposal.id)).toThrow(/belong/)
+    store.conversations.update(chat.id, { botIds: [other.id] })
+    expect(service.list(bot.id)[0]?.source).toEqual({ kind: 'tool', available: false })
+    expect(() => service.source(bot.id, proposal.id)).toThrow(/no longer available/)
+    store.conversations.update(chat.id, { botIds: [bot.id, other.id] })
+    store.db.prepare('delete from entries where id=?').run(message.id)
+    expect(() => service.source(bot.id, proposal.id)).toThrow(/no longer available/)
+    expect(service.decide({ botId: bot.id, ids: [proposal.id], decision: 'reject' })[0]?.status).toBe('rejected')
+    expect(service.propose(bot.id, change).source).toEqual({ kind: 'manual' })
+  })
+
+  it('does not rebind an existing proposal to a different source on replay', () => {
+    const bot = store.bots.create({ name: 'Fixture' }), chat = store.conversations.create({ kind: 'dm', title: 'Source', botIds: [bot.id] })
+    const change = { kind: 'memory-profile' as const, content: 'Checked profile' }
+    const source = { conversationId: chat.id, turnId: 'original-turn' }
+    const proposal = service.propose(bot.id, change, 'stable-action', source)
+    expect(() => service.propose(bot.id, change, 'stable-action', { ...source, turnId: 'different-turn' })).toThrow(/source does not match/)
+    store.conversations.delete(chat.id)
+    expect(service.propose(bot.id, change, 'stable-action', source).source).toEqual({ kind: 'tool', available: false })
+    expect(service.list(bot.id)[0]?.id).toBe(proposal.id)
+  })
+
+  it('upgrades a schema31 database without inventing sources for existing rows', () => {
+    const path = join(dir, 'legacy.db'), legacy = new DatabaseSync(path)
+    for (const migration of MIGRATIONS.slice(0, 31)) legacy.exec(migration)
+    legacy.exec('pragma user_version=31')
+    legacy.prepare('insert into bots(id,name,handle,avatar,model,created_at,updated_at) values (?,?,?,?,?,?,?)')
+      .run('legacy-bot', 'Legacy fixture', 'legacy', '{}', '{}', 0, 0)
+    legacy.prepare('insert into knowledge_proposals(id,bot_id,change,before_text,baseline,status,created_at,updated_at) values (?,?,?,?,?,?,?,?)')
+      .run('legacy', 'legacy-bot', JSON.stringify({ kind: 'memory-fact', text: 'Old suggestion' }), '', 'baseline', 'pending', 0, 0)
+    legacy.close()
+    const reopened = openStore(path, { homeDir: dir })
+    try {
+      const migrated = createKnowledgeService({ store: reopened, memory: createMemoryService(reopened.db), skills })
+      expect(migrated.list('legacy-bot')[0]?.source).toEqual({ kind: 'legacy' })
+      expect(() => migrated.source('legacy-bot', 'legacy')).toThrow(/no longer available/)
+    } finally { reopened.close() }
   })
 })

@@ -212,7 +212,7 @@ function RoutineCard({
         </div>
       </div>
       {routine.createdBy === 'bot' && !open && <p className="border-t border-line-soft px-3 py-1.5 text-[11px] text-fg-4">{bot.name} set this up in the chat.</p>}
-      {open && <RunHistory runs={runs.data ?? []} loading={runs.loading} bot={bot} />}
+      {open && <RunHistory runs={runs.data ?? []} loading={runs.loading} bot={bot} ready={ready} onChanged={runs.reload} />}
     </li>
   )
 }
@@ -240,11 +240,24 @@ function RunStatusIcon({ status }: { status: RoutineRun['status'] }) {
   return <CircleMinus size={12} className="text-fg-4" aria-label="Skipped" />
 }
 
-function RunHistory({ runs, loading, bot }: { runs: RoutineRun[]; loading: boolean; bot: Bot }) {
+function RunHistory({ runs, loading, bot, ready, onChanged }: { runs: RoutineRun[]; loading: boolean; bot: Bot; ready: boolean; onChanged: () => void }) {
+  const [review, setReview] = useState<RoutineRun | null>(null)
+  const [retrying, setRetrying] = useState(false)
+  const retryLock = useRef(false)
+  const busy = runs.some(item => item.status === 'running')
+  const retry = async () => {
+    if (!review || retryLock.current || busy || !ready) return
+    retryLock.current = true
+    setRetrying(true)
+    try {
+      const started = await attempt('routines:retry', { runId: review.id, confirmed: true }, "Couldn't retry the run.")
+      if (started) { setReview(null); onChanged(); toast('Retry started', 'success') }
+    } finally { retryLock.current = false; setRetrying(false) }
+  }
   if (runs.length === 0) {
     return <p className="border-t border-line-soft px-3 py-2.5 text-[12px] text-fg-3">{loading ? 'Loading…' : 'No runs yet. Press Run now to try it.'}</p>
   }
-  return (
+  return (<>
     <ul className="divide-y divide-line-soft border-t border-line-soft">
       {runs.map((r) => (
         <li key={r.id} className="px-3 py-2">
@@ -262,6 +275,14 @@ function RunHistory({ runs, loading, bot }: { runs: RoutineRun[]; loading: boole
               </button>
             )}
           </div>
+          {r.retryOfRunId && <p className="mt-1 pl-[18px] text-[11px] text-fg-3">Retry of run {r.retryOfRunId.slice(0, 8)} · new attempt</p>}
+          {(r.status === 'error' || r.status === 'cancelled' || r.status === 'skipped' || r.acceptance?.status === 'failed') && (
+            <div className="mt-1 pl-[18px]">
+              {r.retryRunId ? <p className="text-[11px] text-fg-3">Retried as {r.retryRunId.slice(0, 8)}</p> : r.retryBlockedReason ?
+                <p className="text-[11px] leading-relaxed text-fg-3">{r.retryBlockedReason}</p> :
+                <Button size="sm" variant="ghost" disabled={!ready || busy || retrying} onClick={() => setReview(r)}>Retry</Button>}
+            </div>
+          )}
           {(r.summary || r.error) && (
             <p className={clsx('mt-1 line-clamp-3 pl-[18px] text-[12px] leading-snug', r.status === 'error' ? 'text-danger-fg' : 'text-fg-3')}>
               {r.summary || r.error}
@@ -270,7 +291,16 @@ function RunHistory({ runs, loading, bot }: { runs: RoutineRun[]; loading: boole
         </li>
       ))}
     </ul>
-  )
+    {review && <Dialog title="Retry this recorded task?" onClose={() => { if (!retrying) setReview(null) }} width={560}>
+      <p className="text-[13px] leading-relaxed text-fg-2">This starts a new attempt with the current model, permissions and daily limits. Review what already happened in chat first; completed actions may repeat. The schedule stays unchanged.</p>
+      <pre className="my-4 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-line bg-sunken p-3 text-[12px] text-fg-2" tabIndex={0} aria-label="Recorded task to retry">{review.taskPrompt}</pre>
+      <p className="mb-4 text-[12px] text-fg-3">Current acceptance checks will be applied. The original run stays in history.</p>
+      <div className="flex justify-end gap-2">
+        <Button disabled={retrying} onClick={() => setReview(null)}>Cancel</Button>
+        <Button variant="primary" disabled={retrying || busy || !ready} aria-busy={retrying} onClick={() => void retry()}>{retrying ? 'Starting…' : 'Retry task'}</Button>
+      </div>
+    </Dialog>}
+  </>)
 }
 
 // ---------------------------------------------------------------------------------------------

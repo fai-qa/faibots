@@ -123,20 +123,21 @@ export function createRoutineService(deps: RoutineServiceDeps): RoutineService &
 
   const recordSkipped = (routine: Routine, trigger: RoutineRunTrigger, why: string) => {
     const t = now()
-    repo.startRun({ routineId: routine.id, botId: routine.botId, trigger, status: 'skipped', startedAt: t, endedAt: t, summary: why })
+    repo.startRun({ routineId: routine.id, botId: routine.botId, trigger, status: 'skipped', startedAt: t, endedAt: t, summary: why, taskPrompt: routine.prompt })
     changed(routine.botId)
   }
 
-  const execute = (routine: Routine, trigger: RoutineRunTrigger, payload?: string): RoutineRun => {
+  const execute = (routine: Routine, trigger: RoutineRunTrigger, payload?: string, retryOf?: RoutineRun): RoutineRun => {
     const startedAt = now()
     const bot = store.bots.get(routine.botId)
     if (!bot) throw new Error('Bot not found')
     const workspace = join(store.settings.get().workspaceRoot, bot.handle)
     const evidence = captureAcceptance(workspace, normalizeAcceptance(routine.acceptance))
-    const run = repo.startRun({ routineId: routine.id, botId: routine.botId, trigger, status: 'running', startedAt, acceptance: evidence })
+    const text = retryOf?.taskPrompt ?? (payload ? `${routine.prompt}\n\n${webhookPayloadBlock(payload)}` : routine.prompt)
+    const run = repo.startRun({ routineId: routine.id, botId: routine.botId, trigger, status: 'running', startedAt, acceptance: evidence, taskPrompt: text,
+      ...(retryOf && { retryOfRunId: retryOf.id }) })
     repo.update(routine.id, { lastRunAt: startedAt })
     const abort = new AbortController()
-    const text = payload ? `${routine.prompt}\n\n${webhookPayloadBlock(payload)}` : routine.prompt
     const done = (async () => deps.runtime.runAutomated({
         botId: routine.botId,
         text,
@@ -154,6 +155,7 @@ export function createRoutineService(deps: RoutineServiceDeps): RoutineService &
           endedAt: now(),
           conversationId: result.conversationId,
           entryId: result.entryId,
+          ...(result.turnId && { turnId: result.turnId }),
           summary: clip(`${prefix} ${result.reply || result.error || (result.status === 'done' ? 'Finished without a reply.' : '')}`),
           ...(result.error && { error: result.error })
         })
@@ -271,7 +273,27 @@ export function createRoutineService(deps: RoutineServiceDeps): RoutineService &
       return execute(routine, trigger, payload)
     },
 
-    runs: (filter: { routineId?: Id; botId?: Id; limit?: number }) => repo.runs(filter),
+    retry(runId: Id, confirmed: boolean): RoutineRun {
+      if (typeof runId !== 'string' || !runId || runId.length > 100 || confirmed !== true) throw new Error('Review and confirm the retry first.')
+      // The original run is the durable idempotency key, even after the first child finishes.
+      const existing = repo.retryFor(runId)
+      if (existing) return existing
+      const original = repo.getRun(runId)
+      if (!original) throw new Error('Run not found')
+      const routine = getOrThrow(original.routineId)
+      if (running.has(routine.id)) throw new Error(`“${routine.name}” is already running.`)
+      const blocked = repo.retryBlockReason(original)
+      if (blocked) throw new Error(blocked)
+      // No old tool calls or permission decisions are replayed. The runtime reads the current
+      // bot/model and tool grants; daily limits and approval cards apply to this new turn.
+      return execute(routine, 'manual', undefined, original)
+    },
+
+    runs: (filter: { routineId?: Id; botId?: Id; limit?: number }) => repo.runs(filter).map(run => {
+      const retryRunId = repo.retryFor(run.id)?.id
+      const retryBlockedReason = repo.retryBlockReason(run)
+      return { ...run, ...(retryRunId && { retryRunId }), ...(retryBlockedReason && { retryBlockedReason }) }
+    }),
 
     newWebhookToken(id: Id): string {
       const routine = getOrThrow(id)

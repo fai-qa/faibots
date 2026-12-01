@@ -92,6 +92,38 @@ describe('ProviderService', () => {
     expect(secrets.keys.has(saved.id)).toBe(false)
   })
 
+  it('rolls back provider metadata and keeps the old key if credential replacement fails', () => {
+    const service = make()
+    const original = save(service, { kind: 'openai', label: 'Working provider', apiKey: 'fictional-old-key', defaultModelId: 'old-model' })
+    const priorEvents = bus.of('providers:changed').length
+    const failing = make({ secrets: { getProviderKey: secrets.getProviderKey,
+      setProviderKey: () => { throw new Error('Fictional vault write failed') } } })
+    for (const apiKey of ['fictional-new-key', '']) {
+      expect(() => save(failing, { id: original.id, kind: 'openai', label: 'Changed provider', defaultModelId: 'new-model', apiKey })).toThrow(/vault write failed/)
+      expect(store.providers.get(original.id)).toEqual(original)
+      expect(secrets.getProviderKey(original.id)).toBe('fictional-old-key')
+      expect(failing.resolve({ providerId: original.id, modelId: 'old-model' }).provider.hasApiKey).toBe(true)
+    }
+    expect(bus.of('providers:changed')).toHaveLength(priorEvents)
+  })
+
+  it('does not leave a new provider behind when credential storage fails', () => {
+    const before = store.providers.list()
+    const failing = make({ secrets: { getProviderKey: secrets.getProviderKey,
+      setProviderKey: () => { throw new Error('OS encryption is not available') } } })
+    expect(() => save(failing, { kind: 'openai', apiKey: 'fictional-new-key' })).toThrow(/encryption/)
+    expect(store.providers.list()).toEqual(before)
+    expect(bus.of('providers:changed')).toEqual([])
+  })
+
+  it('does not change credentials when provider validation fails', () => {
+    const service = make()
+    const original = save(service, { kind: 'openai', apiKey: 'fictional-old-key' })
+    expect(() => save(service, { id: original.id, kind: 'openai', label: '', apiKey: 'fictional-new-key' })).toThrow(/label/)
+    expect(store.providers.get(original.id)).toEqual(original)
+    expect(secrets.getProviderKey(original.id)).toBe('fictional-old-key')
+  })
+
   it('fills default models and refuses a key for Claude Code', () => {
     const service = make()
     expect(save(service, { kind: 'anthropic' }).defaultModelId).toBe('claude-opus-5-5')

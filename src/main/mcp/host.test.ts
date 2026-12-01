@@ -7,6 +7,7 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
 import type { McpServerConfig } from '@shared/domain'
 import type { ToolContext } from '../contracts'
+import { createToolRegistry } from '../tools/registry'
 import { openStore, type PlatformStore } from '../store'
 import { fakeBus } from '../store/test-helpers'
 import { convertCallResult, createMcpHost, mcpToolName, type Connector, type PlatformMcpHost } from './host'
@@ -42,11 +43,13 @@ const until = async (check: () => boolean) => {
 
 describe('mcpToolName', () => {
   it('namespaces, sanitizes and caps at 64 characters', () => {
-    expect(mcpToolName('git hub', 'create.issue')).toBe('mcp__git_hub__create_issue')
+    expect(mcpToolName('server-id', 'create.issue')).toMatch(/^mcp__create_issue__[a-f0-9]{32}$/)
     const long = mcpToolName('a'.repeat(40), 'b'.repeat(40))
-    expect(long).toHaveLength(64)
+    expect(long.length).toBeLessThanOrEqual(64)
     expect(long).toMatch(/^[a-zA-Z0-9_-]+$/)
     expect(mcpToolName('a'.repeat(40), 'c'.repeat(40))).not.toBe(long)
+    expect(mcpToolName('server-a', 'create.issue')).not.toBe(mcpToolName('server-b', 'create.issue'))
+    expect(mcpToolName('server-a', 'create.issue')).not.toBe(mcpToolName('server-a', 'create_issue'))
   })
 })
 
@@ -141,10 +144,10 @@ describe('McpHost', () => {
     expect(connects).toEqual([])
 
     const tools = await host.toolsForBot(all)
-    expect(tools.map((t) => t.name)).toEqual(['mcp__github__create_issue', 'mcp__notes__search'])
+    expect(tools.map((t) => t.name)).toEqual([mcpToolName(github.id, 'create_issue'), mcpToolName(notes.id, 'search')])
     expect(tools[0]).toMatchObject({ source: 'mcp', serverId: github.id, defaultPermission: 'ask', description: 'Create an issue' })
     expect(host.list().map((s) => s.status)).toEqual([{ state: 'ready', toolCount: 2 }, { state: 'ready', toolCount: 1 }])
-    expect((await host.toolsForBot(onlyNotes)).map((t) => t.name)).toEqual(['mcp__notes__search'])
+    expect((await host.toolsForBot(onlyNotes)).map((t) => t.name)).toEqual([mcpToolName(notes.id, 'search')])
     expect(connects).toEqual(['github', 'notes'])
 
     const result = await tools[0]!.execute({ q: 'bug' }, ctx())
@@ -159,16 +162,46 @@ describe('McpHost', () => {
     ])
   })
 
+  it('keeps connector approvals bound to identity across colliding names, grants and renames', async () => {
+    servers.set('same name', fakeServer([{ name: 'write' }]))
+    servers.set('same.name', fakeServer([{ name: 'write' }]))
+    const a = host.save(stdio('same name'))
+    const b = host.save(stdio('same.name'))
+    const bot = store.bots.create({ name: 'Worker', mcpServerIds: [a.id, b.id],
+      toolPermissions: { mcp__same_name__write: 'always' } })
+    let approvals = 0
+    const registry = createToolRegistry({ store, mcp: host, secrets: { redact: text => text }, bus,
+      approvals: { request: async () => ++approvals === 1 ? 'always' : 'deny', resolve() {}, subscribe: () => () => {} } })
+    const currentContext = async (): Promise<ToolContext> => {
+      const current = store.bots.get(bot.id)!
+      const offered = await registry.forTurn({ bot: current, conversation: ctx().conversation, inGroup: false })
+      return { ...ctx(), bot: current, mcpTools: new Map(offered.map(tool => [tool.name, { serverId: tool.serverId!, remoteName: tool.remoteName! }])) }
+    }
+    const original = await host.toolsForBot(bot)
+    const aName = original.find(tool => tool.serverId === a.id)!.name
+    const bName = original.find(tool => tool.serverId === b.id)!.name
+    expect(aName).not.toBe(bName)
+    expect((await registry.execute(aName, {}, await currentContext())).isError).not.toBe(true)
+    expect(approvals).toBe(1) // The legacy ambiguous Always override was not transferred.
+    store.bots.update(bot.id, { mcpServerIds: [b.id] })
+    expect((await host.toolsForBot(store.bots.get(bot.id)!))[0]!.name).toBe(bName)
+    expect((await registry.execute(bName, {}, await currentContext())).outcome).toBe('denied')
+    expect(approvals).toBe(2) // A's new Always override cannot authorize B.
+    host.save({ ...b, name: 'renamed connector' })
+    expect((await host.toolsForBot(store.bots.get(bot.id)!))[0]!.name).toBe(bName)
+    expect((await host.allTools()).find(tool => tool.serverId === b.id)!.name).toBe(bName)
+  })
+
   it('refreshes the cached tool list on list_changed', async () => {
     const fake = fakeServer([{ name: 'a' }])
     servers.set('srv', fake)
     const srv = host.save(stdio('srv'))
     const bot = store.bots.create({ name: 'B' })
-    expect((await host.toolsForBot(bot)).map((t) => t.name)).toEqual(['mcp__srv__a'])
+    expect((await host.toolsForBot(bot)).map((t) => t.name)).toEqual([mcpToolName(srv.id, 'a')])
     await fake.setTools([{ name: 'a' }, { name: 'b' }])
     await until(() => host.list().find((s) => s.server.id === srv.id)!.status.state === 'ready' &&
       (host.list()[0]!.status as { toolCount: number }).toolCount === 2)
-    expect((await host.toolsForBot(bot)).map((t) => t.name)).toEqual(['mcp__srv__a', 'mcp__srv__b'])
+    expect((await host.toolsForBot(bot)).map((t) => t.name)).toEqual([mcpToolName(srv.id, 'a'), mcpToolName(srv.id, 'b')])
   })
 
   it('reports start failures, cools down, and restarts on demand', async () => {
@@ -212,7 +245,7 @@ describe('McpHost', () => {
 
   it('restarts a server that crashes', async () => {
     servers.set('crashy', fakeServer([{ name: 'x' }]))
-    host.save(stdio('crashy'))
+    const crashy = host.save(stdio('crashy'))
     const bot = store.bots.create({ name: 'B' })
     await host.toolsForBot(bot)
     const old = servers.get('crashy')!
@@ -221,7 +254,7 @@ describe('McpHost', () => {
     await until(() => host.list()[0]!.status.state === 'error')
     await until(() => host.list()[0]!.status.state === 'ready')
     expect(connects).toEqual(['crashy', 'crashy'])
-    expect((await host.toolsForBot(bot)).map((t) => t.name)).toEqual(['mcp__crashy__x', 'mcp__crashy__y'])
+    expect((await host.toolsForBot(bot)).map((t) => t.name)).toEqual([mcpToolName(crashy.id, 'x'), mcpToolName(crashy.id, 'y')])
   })
 
   it('disabled servers and config changes stop the connection', async () => {

@@ -826,10 +826,10 @@ export function createMockBridge(): FaiBotsBridge {
     'preview:html-open': () => { throw new Error('Interactive HTML previews are available in the desktop app.') },
     'preview:html-close': () => {},
     'marketplace:pending': () => null, 'marketplace:dismiss': () => {}, 'marketplace:import': desktopContent,
-    'knowledge:list': () => [], 'knowledge:propose': desktopContent, 'knowledge:decide': desktopContent,
-    'capture:previews': desktopContent, 'capture:save': desktopContent, 'capture:discard': () => {},
+    'knowledge:list': () => [], 'knowledge:propose': desktopContent, 'knowledge:decide': desktopContent, 'knowledge:source': desktopContent,
+    'capture:previews': desktopContent, 'capture:select': desktopContent, 'capture:save': desktopContent, 'capture:discard': () => {},
     'activity:tags': () => [], 'activity:save-tag': desktopContent, 'activity:delete-tag': desktopContent,
-    'activity:metadata': () => [], 'activity:set-tags': desktopContent, 'activity:save-pr': desktopContent, 'activity:delete-pr': desktopContent,
+    'activity:metadata': () => [], 'activity:set-tags': desktopContent, 'activity:change-tag': desktopContent, 'activity:save-pr': desktopContent, 'activity:delete-pr': desktopContent,
     'skills:read-for-edit': desktopContent, 'skills:preview-edit': desktopContent, 'skills:apply-edit': desktopContent, 'skills:delete-reviewed': desktopContent,
     'activity:list': () => ({ records: [] }),
     'bots:preview-recipe': desktopContent,
@@ -921,7 +921,7 @@ export function createMockBridge(): FaiBotsBridge {
       db.secrets = db.secrets.filter((s) => s.botId !== id)
       emitBots()
     },
-    'bots:export-recipe': ({ id }) => {
+    'bots:export-recipe': ({ id, options }) => {
       const bot = mustBot(id)
       const recipe: BotRecipe = {
         format: 'faibots.bot-recipe',
@@ -929,11 +929,12 @@ export function createMockBridge(): FaiBotsBridge {
         profile: { name: bot.name, label: bot.label, description: bot.description, avatarColor: bot.avatar.color, avatarShape: bot.avatar.shape },
         soul: bot.soul,
         memory: [
-          ...(db.profiles[id]?.content ? [{ tier: 'profile' as const, content: db.profiles[id]!.content }] : []),
-          ...db.facts.filter((f) => f.botId === id).map((f) => ({ tier: 'log' as const, content: f.text, createdAt: new Date(f.createdAt).toISOString() }))
+          ...(options?.includeProfileMemory && db.profiles[id]?.content ? [{ tier: 'profile' as const, content: db.profiles[id]!.content }] : []),
+          ...db.facts.filter((f) => options?.includeLogMemory && f.botId === id).map((f) => ({ tier: 'log' as const, content: f.text, createdAt: new Date(f.createdAt).toISOString() }))
         ],
         skills: db.skills.filter((s) => s.ownerBotId === id).map((s) => ({ name: s.name, description: s.description, content: s.body })),
-        mcpServers: []
+        mcpServers: [],
+        ...(options?.includeRoutines && { routines: db.routines.filter(routine => routine.botId === id).map(({ name, prompt, schedule }) => ({ name, prompt, schedule })) })
       }
       return recipe
     },
@@ -1383,6 +1384,7 @@ export function createMockBridge(): FaiBotsBridge {
       if (db.runs.some((x) => x.routineId === id && x.status === 'running')) throw new Error(`“${r.name}” is already running.`)
       return startMockRun(r)
     },
+    'routines:retry': () => { throw new Error('Routine retry is available in the desktop app. This browser preview does not run real tasks.') },
     'routines:runs': ({ routineId, botId, limit }) =>
       db.runs
         .filter((x) => (routineId ? x.routineId === routineId : botId ? x.botId === botId : true))

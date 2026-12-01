@@ -178,6 +178,8 @@ export interface ToolCallInfo {
   resultText?: string
   /** For send_to_agent: the exchange conversation the user can open. */
   exchangeConversationId?: Id
+  /** Immutable offline preview snapshot, scoped to this conversation entry. */
+  htmlPreview?: import('./html-preview').HtmlArtifact
 }
 
 export type ApprovalDecision = 'allow_once' | 'always' | 'deny' | 'never'
@@ -542,6 +544,14 @@ export interface RoutineAcceptanceEvidence {
 
 export interface RoutineRun {
   id: Id
+  /** Immutable origin of an explicit retry; retries are new runs, never replayed tool calls. */
+  retryOfRunId?: Id
+  /** Exact task recorded at start, including a fenced webhook payload when present. */
+  taskPrompt?: string
+  turnId?: Id
+  /** Current host-computed retry availability, never client authority. */
+  retryBlockedReason?: string
+  retryRunId?: Id
   routineId: Id
   botId: Id
   trigger: RoutineRunTrigger
@@ -744,6 +754,8 @@ export interface UsageSummary {
 // ---------------------------------------------------------------------------
 
 export interface BotRecipe {
+  /** Optional portable definitions; importing never activates schedules or webhooks. */
+  routines?: Array<Pick<Routine, 'name' | 'prompt' | 'schedule'>>
   connectorScope?: 'all' | 'selected'
   toolPermissions?: Record<string, PermissionMode>
   format: 'faibots.bot-recipe'

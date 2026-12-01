@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -91,11 +91,47 @@ describe('SecretVault', () => {
     expect(vault.redact('orphan-value')).toBe('orphan-value')
   })
 
-  it('treats undecryptable values as missing instead of failing', () => {
+  it('preserves secret metadata when a corrupt vault prevents deletion', () => {
+    const info = vault.set({ botId, name: 'TOKEN', description: '', value: 'fictional-existing-key' })
+    const filePath = join(dir, 'secrets.json')
+    const corrupt = '{"version":1,"values":'
+    writeFileSync(filePath, corrupt)
+    const reloaded = createSecretVault({ db: store.db, cipher: fakeCipher, filePath })
+    expect(() => reloaded.delete(info.id)).toThrow(/Stored secrets could not be read/)
+    expect(reloaded.list()).toEqual([info])
+    expect(readFileSync(filePath, 'utf8')).toBe(corrupt)
+  })
+
+  it('preserves undecryptable values and refuses repeated reads and writes', () => {
     vault.set({ botId, name: 'TOKEN', description: '', value: 'value-123' })
+    const filePath = join(dir, 'secrets.json')
+    const before = readFileSync(filePath, 'utf8')
     const broken: Cipher = { encrypt: fakeCipher.encrypt, decrypt: () => { throw new Error('key changed') } }
-    const reloaded = createSecretVault({ db: store.db, cipher: broken, filePath: join(dir, 'secrets.json') })
-    expect(reloaded.envForBot(botId)).toEqual({})
+    const reloaded = createSecretVault({ db: store.db, cipher: broken, filePath })
+    expect(() => reloaded.envForBot(botId)).toThrow(/Stored secrets could not be read/)
+    expect(() => reloaded.envForBot(botId)).toThrow(/Stored secrets could not be read/)
+    expect(() => reloaded.setProviderKey('new', 'fictional-new-key')).toThrow(/Stored secrets could not be read/)
+    expect(readFileSync(filePath, 'utf8')).toBe(before)
+  })
+
+  it.each(['{"version":1,"values":', '{}', '{"version":2,"values":{}}',
+    '{"version":1,"values":[]}', '{"version":1,"values":{"old":null}}',
+    '{"version":1,"values":{"old":"not-base64!"}}'])('fails closed on invalid vault data without poisoning later recovery: %s', corrupt => {
+    const filePath = join(dir, 'secrets.json')
+    writeFileSync(filePath, corrupt)
+    expect(() => vault.getProviderKey('old')).toThrow(/Stored secrets could not be read/)
+    expect(() => vault.getProviderKey('old')).toThrow(/Stored secrets could not be read/)
+    expect(() => vault.setProviderKey('new', 'fictional-new-key')).toThrow(/Stored secrets could not be read/)
+    expect(() => vault.set({ botId, name: 'TOKEN', description: '', value: 'fictional-new-key' })).toThrow(/Stored secrets could not be read/)
+    expect(vault.list()).toEqual([])
+    expect(readFileSync(filePath, 'utf8')).toBe(corrupt)
+    // External recovery becomes readable; failed loads never published a cached empty vault.
+    writeFileSync(filePath, JSON.stringify({ version: 1, values: { 'provider:old': fakeCipher.encrypt('fictional-old-key').toString('base64') } }))
+    expect(vault.getProviderKey('old')).toBe('fictional-old-key')
+    vault.setProviderKey('new', 'fictional-new-key')
+    const reloaded = createSecretVault({ db: store.db, cipher: fakeCipher, filePath })
+    expect(reloaded.getProviderKey('old')).toBe('fictional-old-key')
+    expect(reloaded.getProviderKey('new')).toBe('fictional-new-key')
   })
 })
 

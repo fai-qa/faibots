@@ -22,7 +22,11 @@ import { workBriefSchema } from '../src/main/store/work-brief-schema'
 import { TURN_CONTEXT_SCHEMA } from '../src/main/store/turn-context-schema'
 import { DELEGATION_ATTEMPT_SCHEMA } from '../src/main/store/delegation-attempt-schema'
 import { ARTIFACT_SAVE_SCHEMA } from '../src/main/store/artifact-save-schema'
+import { KNOWLEDGE_SOURCE_SCHEMA } from '../src/main/knowledge/schema'
+import { ROUTINE_RETRY_SCHEMA } from '../src/main/store/routine-retry-schema'
 
+const KNOWLEDGE_SOURCE_VERSION = MIGRATIONS.indexOf(KNOWLEDGE_SOURCE_SCHEMA) + 1
+const ROUTINE_RETRY_VERSION = MIGRATIONS.indexOf(ROUTINE_RETRY_SCHEMA) + 1
 const CONTEXT_VERSION = MIGRATIONS.indexOf(TURN_CONTEXT_SCHEMA) + 1
 const ATTEMPT_VERSION = MIGRATIONS.indexOf(DELEGATION_ATTEMPT_SCHEMA) + 1
 const SAVE_VERSION = MIGRATIONS.indexOf(ARTIFACT_SAVE_SCHEMA) + 1
@@ -38,7 +42,7 @@ const RESULT_REQUEST_VERSION = 19
 const LATEST = MIGRATIONS.length
 
 // Every user-data table, the version that introduced it, and the columns we seed and hash
-// (columns added by later migrations are deliberately left out so the hash is comparable).
+// (new columns are included only when comparing a version that already contains them).
 const TABLES: { name: string; since: number; cols: string[]; order: string }[] = [
   { name:'meetings', since:28, cols:['id','bot_id','data'], order:'id' },
   { name:'meeting_chunks', since:28, cols:['meeting_id','sequence','bytes','sha256'], order:'meeting_id,sequence' },
@@ -128,7 +132,12 @@ function seed(db: DatabaseSync, v: number): void {
       `turn-${t}`, `bot-${t}`, `conv-${t}`)
     run(`insert into routines (id, bot_id, name, prompt, schedule, created_at, updated_at) values (?, ?, ?, 'p', 'daily', 1, 2)`,
       `rout-${t}`, `bot-${t}`, `Routine ${t}`)
-    run(`insert into routine_runs (id, routine_id, bot_id, trigger, status, started_at) values (?, ?, ?, 'schedule', 'ok', 1)`,
+    if (v >= ROUTINE_RETRY_VERSION) {
+      run(`insert into routine_runs (id, routine_id, bot_id, trigger, status, started_at, task_prompt, turn_id) values (?, ?, ?, 'schedule', 'error', 1, ?, ?)`,
+        `run-${t}`, `rout-${t}`, `bot-${t}`, `Recorded task ${t}`, `turn-${t}`)
+      run(`insert into routine_runs (id, routine_id, bot_id, trigger, status, started_at, retry_of_run_id, task_prompt, turn_id) values (?, ?, ?, 'manual', 'done', 2, ?, ?, ?)`,
+        `retry-${t}`, `rout-${t}`, `bot-${t}`, `run-${t}`, `Recorded task ${t}`, `turn-${t}`)
+    } else run(`insert into routine_runs (id, routine_id, bot_id, trigger, status, started_at) values (?, ?, ?, 'schedule', 'ok', 1)`,
       `run-${t}`, `rout-${t}`, `bot-${t}`)
   }
   if (v >= 3) {
@@ -215,7 +224,9 @@ function seed(db: DatabaseSync, v: number): void {
     run('insert into activity_tag_links values (?,?)',`turn:turn-${t}`,`tag-${t}`)
     run('insert into activity_pr_refs values (?,?,?,?,?,?)',`pr-${t}`,`turn:turn-${t}`,'https://example.test/pull/1','Fixture review',1,'open')
   }
-  if (v >= 30) run('insert into knowledge_proposals values (?,?,?,?,?,?,?,?,?,?)',`knowledge-${t}`,`bot-${t}`,'{"kind":"memory-fact","text":"Fixture fact"}','','baseline','pending',null,`request-${t}`,1,1)
+  if (v >= 30) run('insert into knowledge_proposals(id,bot_id,change,before_text,baseline,status,error,request_id,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?)',`knowledge-${t}`,`bot-${t}`,'{"kind":"memory-fact","text":"Fixture fact"}','','baseline','pending',null,`request-${t}`,1,1)
+  if (v >= KNOWLEDGE_SOURCE_VERSION) run('update knowledge_proposals set source=? where id=?',
+    JSON.stringify({ conversationId: `conv-${t}`, turnId: `turn-${t}`, entryId: `entry-${t}` }), `knowledge-${t}`)
   if (v >= 31) {
     run('insert into plugin_bundles values (?,?)',`bundle-${t}`,'{"manifest":{"id":"fixture"},"owned":[]}')
     run('insert into plugin_file_journal values (?,?)',`journal-${t}`,'[]')
@@ -229,7 +240,10 @@ function snapshot(db: DatabaseSync, version: number): Snapshot {
   const counts: Record<string, number> = {}
   const h = createHash('sha256')
   for (const table of TABLES.filter((x) => x.since <= version)) {
-    const rows = db.prepare(`select ${table.cols.join(', ')} from ${table.name} order by ${table.order}`).all()
+    const cols = [...table.cols,
+      ...(table.name === 'knowledge_proposals' && version >= KNOWLEDGE_SOURCE_VERSION ? ['source'] : []),
+      ...(table.name === 'routine_runs' && version >= ROUTINE_RETRY_VERSION ? ['retry_of_run_id', 'task_prompt', 'turn_id'] : [])]
+    const rows = db.prepare(`select ${cols.join(', ')} from ${table.name} order by ${table.order}`).all()
     counts[table.name] = rows.length
     h.update(`${table.name}:${JSON.stringify(rows)}\n`)
   }
@@ -248,13 +262,18 @@ function fileHash(path: string): string {
 /** A raw database migrated to `version`, with synthetic rows seeded at every version on the way. */
 function build(path: string, version: number): DatabaseSync {
   const db = new DatabaseSync(path)
-  db.exec('pragma journal_mode = wal')
-  db.exec('pragma foreign_keys = on')
-  for (let v = 1; v <= version; v++) {
-    migrate(db, MIGRATIONS.slice(0, v))
-    transaction(db, () => seed(db, v))
+  try {
+    db.exec('pragma journal_mode = wal')
+    db.exec('pragma foreign_keys = on')
+    for (let v = 1; v <= version; v++) {
+      migrate(db, MIGRATIONS.slice(0, v))
+      transaction(db, () => seed(db, v))
+    }
+    return db
+  } catch (error) {
+    db.close()
+    throw error
   }
-  return db
 }
 
 let dir = ''

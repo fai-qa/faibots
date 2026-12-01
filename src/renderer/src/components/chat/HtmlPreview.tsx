@@ -5,8 +5,8 @@ import { Dialog } from '../ui/Dialog'
 import { invoke, isMockBridge, errorMessage } from '../../lib/bridge'
 import { downloadHtml, staticHtmlPreview } from '../../lib/html-preview'
 
-export function HtmlPreviewDialog({ html, onClose }: { html: string; onClose: () => void }) {
-  const [view, setView] = useState<'preview' | 'code'>('preview')
+export function HtmlPreviewDialog({ html, onClose, initialView = 'preview' }: { html: string; onClose: () => void; initialView?: 'preview' | 'code' }) {
+  const [view, setView] = useState<'preview' | 'code'>(initialView)
   const [mobile, setMobile] = useState(false)
   const [url, setUrl] = useState<string>()
   const [error, setError] = useState<string>()

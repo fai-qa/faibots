@@ -10,7 +10,10 @@ export function knowledgeProposalTool(service: KnowledgeService) {
     async execute(input, ctx) {
       if (ctx.signal.aborted) return errorResult('Suggestion cancelled.')
       try {
-        const proposal = service.propose(ctx.bot.id, input.change, ctx.actionId ?? `${ctx.turnId}:${ctx.callId}`)
+        const proposal = service.propose(ctx.bot.id, input.change, ctx.actionId ?? `${ctx.turnId}:${ctx.callId}`, {
+          conversationId: ctx.conversation.id, turnId: ctx.turnId,
+          ...(ctx.userEntryId && { entryId: ctx.userEntryId })
+        })
         return textResult(`Knowledge suggestion ${proposal.id} is ${proposal.status}. It has not been applied by this tool. The owner can review it in the Review tab.`)
       } catch (error) { return errorResult(error instanceof Error ? error.message : String(error)) }
     }

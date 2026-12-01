@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Bot, Project, ProviderConfig } from '@shared/domain'
 import type { Meeting, MeetingInput } from '@shared/meetings'
+import { directModelIssue, isDirectModelProvider } from '@shared/provider-capabilities'
+import { resolveModelId } from '@shared/provider-catalog'
 import { invoke, on, errorMessage } from '../../lib/bridge'
-import { confirmDialog } from '../../store/ui'
+import { confirmDialog, useUi } from '../../store/ui'
 import { Button } from '../ui/Button'
 import { captureAudio } from './capture'
 
@@ -22,6 +24,7 @@ export function MeetingsTab({ bot }: { bot: Bot }) {
   const [title, setTitle] = useState('Meeting notes'), [input, setInput] = useState<MeetingInput>('microphone')
   const [consent, setConsent] = useState(false), [error, setError] = useState(''), [pending, setPending] = useState(false)
   const [providers, setProviders] = useState<ProviderConfig[]>([]), [providerId, setProvider] = useState(''), [model, setModel] = useState('')
+  const [summaryProviderId, setSummaryProvider] = useState(''), [summaryModel, setSummaryModel] = useState('')
   const [projects, setProjects] = useState<Project[]>([]), [projectId, setProject] = useState('')
   const [transcript, setTranscript] = useState(''), [summary, setSummary] = useState('')
   const capture = useRef<CaptureOperation | null>(null)
@@ -62,13 +65,19 @@ export function MeetingsTab({ bot }: { bot: Bot }) {
     let active = true
     const isCurrent = () => mounted.current && active
     void reload().catch(e => { if (isCurrent()) setError(errorMessage(e)) })
-    void invoke('providers:list', undefined).then(rows => { if (isCurrent()) setProviders(rows.filter(p => p.enabled && ['openai', 'openai-compatible'].includes(p.kind))) })
+    const loadProviders = () => { void invoke('providers:list', undefined).then(rows => { if (isCurrent()) setProviders(rows) }).catch(e => { if (isCurrent()) setError(errorMessage(e)) }) }
+    loadProviders()
+    const offProviders = on('providers:changed', loadProviders)
     void invoke('projects:list', undefined).then(rows => { if (isCurrent()) setProjects(rows) })
     const off = on('meetings:changed', event => { if (event.botId === bot.id) void reload().catch(() => {}) })
-    return () => { active = false; mounted.current = false; generation.current++; off(); void stop(true).catch(() => {}) }
+    return () => { active = false; mounted.current = false; generation.current++; off(); offProviders(); void stop(true).catch(() => {}) }
   }, [bot.id])
   const meeting = meetings.find(m => m.id === selected)
   const revision = meeting?.transcripts.at(-1)
+  const summaryRoute = summaryProviderId ? { providerId: summaryProviderId, modelId: summaryModel.trim() } : { providerId: bot.model.providerId, modelId: bot.model.modelId }
+  const summaryProvider = providers.find(p => p.id === summaryRoute.providerId)
+  const summaryIssue = directModelIssue(summaryProvider, summaryRoute.modelId)
+  const summaryModelId = summaryProvider ? resolveModelId(summaryProvider, summaryRoute.modelId) : ''
   useEffect(() => { setTranscript(revision?.text ?? ''); setSummary(meeting?.summary ?? '') }, [meeting?.id, revision?.revision, meeting?.summary])
   const active = meeting && ['recording', 'transcribing', 'summarizing'].includes(meeting.state)
   const begin = () => {
@@ -109,14 +118,14 @@ export function MeetingsTab({ bot }: { bot: Bot }) {
     <label className="flex gap-2 text-xs"><input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} />Everyone has agreed to recording.</label>
     <Button disabled={!consent || pending || meetings.some(m => m.state === 'recording')} onClick={() => void begin()}>Start recording</Button>
     {captureState && <div role="status" className="rounded border border-danger p-2">{captureState === 'starting' ? 'Waiting for recording permission…' : 'Recording audio…'} <Button onClick={() => void run(() => stop())}>{captureState === 'starting' ? 'Cancel recording' : 'Stop recording'}</Button></div>}
-    <label className="block">Saved recordings<select className="mt-1 w-full rounded bg-pane p-2" value={selected} onChange={e => setSelected(e.target.value)}>
+    <label className="block">Saved recordings<select aria-label="Saved recordings" className="mt-1 w-full rounded bg-pane p-2" value={selected} onChange={e => setSelected(e.target.value)}>
       <option value="">Select a recording</option>{meetings.map(m => <option key={m.id} value={m.id}>{m.title} · {m.state}</option>)}
     </select></label>
     {meeting && <div className="space-y-3 border-t border-line pt-3">
       <p className="text-xs text-fg-3">{meeting.state} · {meeting.input === 'both' ? 'Microphone and computer audio' : meeting.input === 'computer' ? 'Computer audio' : 'Microphone'} · {(meeting.bytes / 1024 / 1024).toFixed(2)} MB saved{meeting.error ? ` · ${meeting.error}` : ''}</p>
       {(meeting.state === 'transcribing' || meeting.state === 'summarizing') && <Button onClick={() => void run(() => invoke('meetings:cancel', { id: meeting.id }))}>Cancel processing</Button>}
       <label className="block">Transcription provider<select className="mt-1 w-full rounded bg-pane p-2" value={providerId} onChange={e => setProvider(e.target.value)}>
-        <option value="">Choose a provider</option>{providers.map(p => <option key={p.id} value={p.id}>{p.label}</option>)}
+        <option value="">Choose a provider</option>{providers.filter(p => p.enabled && ['openai', 'openai-compatible'].includes(p.kind)).map(p => <option key={p.id} value={p.id}>{p.label}</option>)}
       </select></label>
       <input aria-label="Transcription model" className="w-full rounded border border-line bg-pane p-2" placeholder="Transcription model name" value={model} onChange={e => setModel(e.target.value)} />
       <p className="text-xs text-fg-3">Use a provider with an audio transcription endpoint, including a local server. Audio is sent only when you confirm below.</p>
@@ -127,8 +136,15 @@ export function MeetingsTab({ bot }: { bot: Bot }) {
       })}>Transcribe</Button>
       <label className="block">Transcript {revision ? `(revision ${revision.revision})` : ''}<textarea className="mt-1 min-h-32 w-full rounded border border-line bg-pane p-2" disabled={!!active || pending} value={transcript} maxLength={200000} onChange={e => setTranscript(e.target.value)} /></label>
       <Button disabled={!!active || pending || !transcript.trim() || transcript === revision?.text} onClick={() => void run(() => invoke('meetings:transcript', { id: meeting.id, text: transcript }))}>Save transcript revision</Button>
-      <Button disabled={!!active || pending || !revision || transcript !== revision.text} onClick={() => void run(async () => {
-        if (await confirmDialog({ title: 'Draft a summary?', body: `Send the saved transcript to ${bot.name}'s selected model provider?`, confirmLabel: 'Draft summary' })) await invoke('meetings:summarize', { id: meeting.id })
+      <label className="block">Summary provider<select className="mt-1 w-full rounded bg-pane p-2" aria-label="Summary provider" disabled={!!active || pending} value={summaryProviderId} onChange={e => { setSummaryProvider(e.target.value); setSummaryModel('') }}>
+        <option value="">Use {bot.name}'s chat model</option>{summaryProviderId && !providers.some(p => p.id === summaryProviderId) && <option value={summaryProviderId}>Provider removed — choose another</option>}
+        {providers.filter(isDirectModelProvider).map(p => <option key={p.id} value={p.id} disabled={!p.enabled}>{p.label}{p.enabled ? '' : ' (turned off)'}</option>)}
+      </select></label>
+      {summaryProviderId && <label className="block">Summary model<input className="mt-1 w-full rounded border border-line bg-pane p-2" aria-label="Summary model" disabled={!!active || pending} value={summaryModel} maxLength={200} placeholder={summaryProvider?.defaultModelId ? `Provider default (${summaryProvider.defaultModelId})` : 'Model name'} onChange={e => setSummaryModel(e.target.value)} /></label>}
+      <p className="text-xs text-fg-3">This selection is only for this summary. {bot.name}'s chat model stays unchanged. You can also write and review a summary below.</p>
+      {summaryIssue ? <div role="status" className="space-y-2 rounded border border-line-soft p-2 text-xs"><p>{summaryIssue} Choose a direct provider above, or write the summary below.</p><Button size="sm" onClick={() => useUi.setState({ settingsSection: 'providers' })}>Models & providers</Button></div> : <p className="text-xs text-fg-3">Summary uses {summaryProvider?.label} · {summaryModelId}.</p>}
+      <Button disabled={!!active || pending || !revision || transcript !== revision.text || !!summaryIssue} onClick={() => void run(async () => {
+        if (await confirmDialog({ title: 'Draft a summary?', body: `Send only this saved transcript to ${summaryProvider!.label} using ${summaryModelId}? This does not change ${bot.name}'s chat model. Provider charges may apply.`, confirmLabel: 'Draft summary' })) await invoke('meetings:summarize', { id: meeting.id, model: { ...summaryRoute, modelId: summaryModelId } })
       })}>Draft summary</Button>
       <label className="block">Summary to review<textarea className="mt-1 min-h-28 w-full rounded border border-line bg-pane p-2" disabled={!!active || pending} value={summary} maxLength={30000} onChange={e => setSummary(e.target.value)} /></label>
       <Button disabled={!!active || pending || !revision || transcript !== revision.text || !summary.trim()} onClick={() => void run(() => invoke('meetings:review', { id: meeting.id, summary, revision: revision!.revision }))}>Accept reviewed summary</Button>

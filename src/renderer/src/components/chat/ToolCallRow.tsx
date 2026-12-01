@@ -10,6 +10,7 @@ import { findBotByRef } from '../../lib/bots'
 import { toolIcon, visibleToolLabel } from '../../lib/tools'
 import { BotAvatar } from '../avatar/BotAvatar'
 import { Spinner } from '../ui/Badge'
+import { HtmlArtifactCard } from './HtmlArtifactCard'
 import { ToolCallCard, type ToolCallStatus } from '../ui/tool-call-card-clean'
 
 function cardOf(call: ToolCallInfo): { status: ToolCallStatus; summary: string; error?: string } {
@@ -24,6 +25,7 @@ function cardOf(call: ToolCallInfo): { status: ToolCallStatus; summary: string; 
 export function ToolCallRow({ entry }: { entry: Entry }) {
   const call = entry.toolCall
   if (!call) return null
+  if (call.htmlPreview && call.status === 'done') return <HtmlArtifactCard artifact={call.htmlPreview} />
   if (call.toolName === 'send_to_agent') return <ExchangeCard entry={entry} call={call} />
 
   const Icon = toolIcon(call.toolName)

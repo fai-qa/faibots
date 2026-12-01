@@ -155,11 +155,12 @@ export function createProviderService(deps: ProviderServiceDeps): RuntimeProvide
       const { apiKey: _plaintext, ...rest } = req
       const base = { ...rest, defaultModelId }
 
-      let saved = deps.store.providers.save({ ...base, hasApiKey: newKey === undefined ? (existing?.hasApiKey ?? false) : false })
-      if (newKey !== undefined) {
-        deps.secrets.setProviderKey(saved.id, newKey || null)
-        if (newKey) saved = deps.store.providers.save({ ...base, id: saved.id, hasApiKey: true })
-      }
+      // Keep metadata and the key availability flag unchanged when encryption or the
+      // atomic vault write fails. A failed new-provider save leaves no incomplete row.
+      const saved = deps.store.providers.save(
+        { ...base, hasApiKey: newKey === undefined ? (existing?.hasApiKey ?? false) : !!newKey },
+        newKey === undefined ? undefined : provider => deps.secrets.setProviderKey(provider.id, newKey || null)
+      )
       cache.delete(saved.id)
       changed()
       return saved

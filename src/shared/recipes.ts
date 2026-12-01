@@ -5,6 +5,8 @@ export const MAX_RECIPE_BYTES = 5 * 1024 * 1024
 export interface RecipeTransferOptions {
   includeProfileMemory?: boolean
   includeLogMemory?: boolean
+  /** Explicit opt-in; imported routine definitions are always disabled. */
+  includeRoutines?: boolean
   connectorNames?: string[]
   /** Import can ask or deny, never silently grant permission. */
   permissionOverrides?: Record<string, 'ask' | 'never'>

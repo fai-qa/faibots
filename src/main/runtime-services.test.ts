@@ -32,7 +32,7 @@ describe('createRuntimeServices', () => {
   it('registers the collab tools next to the platform tools', async () => {
     const tools = await services.tools.info()
     expect(tools.map((t) => t.name)).toEqual([
-      'shell', 'read_file', 'list_dir', 'write_file', 'edit_file', 'web_fetch',
+      'shell', 'read_file', 'list_dir', 'write_file', 'edit_file', 'preview_html', 'web_fetch',
       'update_memory', 'recall_memory', 'skill', 'update_skill',
       'send_to_agent', 'list_bots', 'create_bot', 'pass_turn',
       'assign_to_agent', 'assignment_status', 'wait_for_assignment', 'cancel_assignment', 'group_work_snapshot',

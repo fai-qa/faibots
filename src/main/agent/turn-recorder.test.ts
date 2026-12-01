@@ -1,13 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import type { Bot, Conversation, Entry } from '@shared/domain'
 import { LiveStates } from './live-state'
-import { TurnRecorder } from './turn-recorder'
+import { TurnRecorder, type RecorderOptions } from './turn-recorder'
 
-function setup(budget: { left: number } | undefined) {
+function setup(budget: { left: number } | undefined, options: Partial<RecorderOptions> = {}, redact = (s: string) => s) {
+  let conversationAlive = true
   const entries: Entry[] = []
   const bus = { emit: () => undefined } as never
   const store = {
     entries: {
+      get: (id: string) => entries.find(e => e.id === id),
       append: (e: Omit<Entry, 'id' | 'seq' | 'createdAt' | 'updatedAt'>) => {
         const stored = { ...e, id: `e${entries.length + 1}`, seq: entries.length + 1, createdAt: 0, updatedAt: 0 } as unknown as Entry
         entries.push(stored)
@@ -19,27 +21,61 @@ function setup(budget: { left: number } | undefined) {
         return entries[i]
       }
     },
-    conversations: { get: () => undefined }
+    conversations: { get: () => conversationAlive ? { id: 'c1' } : undefined }
   } as never
   const bot = { id: 'b1', name: 'Ann' } as Bot
   const conversation = { id: 'c1' } as Conversation
   let refusedCalls = 0
   const rec = new TurnRecorder(
-    { store, bus, live: new LiveStates(bus), redact: (s) => s },
+    { store, bus, live: new LiveStates(bus), redact },
     {
       bot,
       conversation,
       members: [bot],
+      ...options,
       ...(budget && {
         reservePost: () => budget.left-- > 0,
         onRefused: () => void refusedCalls++
       })
     }
   )
-  return { rec, entries, refused: () => refusedCalls }
+  return { rec, entries, refused: () => refusedCalls, removeConversation: () => { conversationAlive = false } }
 }
 
 const messages = (entries: Entry[]) => entries.filter((e) => e.kind === 'message')
+
+describe('HTML snapshot publication', () => {
+  const source = { name: 'index.html', sourcePath: 'index.html', html: '<p>fake-secret</p>', sourceSha256: 'source-hash' }
+  it('redacts persisted content and refuses held, aborted or deleted conversations', () => {
+    const { rec, entries, removeConversation } = setup(undefined, {}, text => text.replaceAll('fake-secret', '[redacted]'))
+    expect(rec.htmlPreview(source)).toBe(true)
+    expect(entries[0]!.toolCall!.htmlPreview).toMatchObject({ html: '<p>[redacted]</p>', redacted: true })
+    removeConversation()
+    expect(rec.htmlPreview(source)).toBe(false)
+    expect(entries).toHaveLength(1)
+    const stop = new AbortController(); stop.abort()
+    const cancelled = setup(undefined, { signal: stop.signal })
+    expect(cancelled.rec.htmlPreview(source)).toBe(false)
+    expect(cancelled.entries).toHaveLength(0)
+    const held = setup(undefined, { selectedResultAvailable: () => true })
+    expect(held.rec.htmlPreview(source)).toBe(false)
+    expect(held.entries).toHaveLength(0)
+  })
+  it('stores host-scoped provenance independently of external engine tool IDs and deduplicates bytes', () => {
+    const { rec, entries } = setup(undefined)
+    const source = { name: 'index.html', sourcePath: 'index.html', html: '<p>one</p>', sourceSha256: 'source-hash' }
+    expect(rec.htmlPreview(source)).toBe(true)
+    expect(rec.htmlPreview(source)).toBe(true)
+    expect(entries).toHaveLength(1)
+    expect(entries[0]).toMatchObject({ conversationId: 'c1', author: { kind: 'bot', botId: 'b1' },
+      toolCall: { toolName: 'html_preview', status: 'done', htmlPreview: { ...source, redacted: false } } })
+    const stored = JSON.parse(JSON.stringify(entries[0]))
+    rec.htmlPreview({ ...source, html: '<p>two</p>' })
+    expect(entries).toHaveLength(2)
+    expect(stored.toolCall.htmlPreview.html).toBe('<p>one</p>')
+    expect(entries[1]!.toolCall!.htmlPreview!.sha256).not.toBe(stored.toolCall.htmlPreview.sha256)
+  })
+})
 
 describe('TurnRecorder post budget', () => {
   it('reserves one post per message entry: text, tool, text, tool, text with budget 2', () => {
