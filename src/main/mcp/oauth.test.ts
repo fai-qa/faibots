@@ -23,6 +23,7 @@ async function fixture() {
   let origin = '', challenge = '', issued = 0, refreshes = 0
   let metadataReads = 0, tokenPath = '/token', unexpectedTokenCalls = 0
   let tokenDelay = 0
+  let failBrowser = false
   const server = createServer(async (req, res) => {
     const path = new URL(req.url ?? '/', origin).pathname
     const body = await new Promise<string>((resolve) => {
@@ -82,7 +83,7 @@ async function fixture() {
   const secrets = { getConnectorAuth: (id: string) => values.get(id), setConnectorAuth: (id: string, value: string | null) => { if (value === null) values.delete(id); else values.set(id, value) } }
   const make = (extra = {}) => {
     const manager = createConnectorOAuth({ secrets, authorized, changed, allowLoopbackForTests: true,
-      openExternal: async (value) => { const url = new URL(value); challenge = url.searchParams.get('code_challenge') ?? ''; opened.push(url) }, ...extra })
+      openExternal: async (value) => { const url = new URL(value); challenge = url.searchParams.get('code_challenge') ?? ''; opened.push(url); if (failBrowser) throw new Error('Fictional browser launch failure') }, ...extra })
     managers.push(manager)
     return manager
   }
@@ -92,7 +93,7 @@ async function fixture() {
     return target
   }
   return { config, values, opened, authorized, changed, make, callback, expire: () => { issued++ }, refreshes: () => refreshes, delayToken: (ms: number) => { tokenDelay = ms },
-    metadataReads: () => metadataReads, unexpectedTokenCalls: () => unexpectedTokenCalls, changeMetadata: () => { tokenPath = '/changed-token' } }
+    metadataReads: () => metadataReads, unexpectedTokenCalls: () => unexpectedTokenCalls, changeMetadata: () => { tokenPath = '/changed-token' }, failBrowser: () => { failBrowser = true } }
 }
 
 describe('MCP browser authorization', () => {
@@ -149,6 +150,41 @@ describe('MCP browser authorization', () => {
     reloaded.forget(f.config.id)
     expect(f.values.size).toBe(0)
     expect(reloaded.status(f.config).state).toBe('not-connected')
+  })
+
+  it('keeps existing tools and token refresh working after cancelled or failed reauthorization', async () => {
+    const f = await fixture(), manager = f.make()
+    await manager.authorize(f.config)
+    await fetch(f.callback(f.opened[0]!))
+    await until(() => manager.status(f.config).state === 'signed-in')
+    const connection = await defaultConnector(f.config, () => new Client({ name: 'test', version: '1' }), { provider: manager.provider(f.config), fetch: manager.fetch })
+    await manager.authorize(f.config)
+    manager.cancel(f.config.id)
+    expect((await connection.client.listTools()).tools[0]?.name).toBe('read_example')
+    f.failBrowser()
+    expect((await manager.authorize(f.config)).state).toBe('error')
+    f.expire()
+    expect((await connection.client.listTools()).tools[0]?.name).toBe('read_example')
+    expect(f.refreshes()).toBe(1)
+    await connection.client.close()
+  })
+
+  it('prevents old providers from overwriting a successful new sign-in or restoring a disconnected account', async () => {
+    const f = await fixture(), manager = f.make()
+    await manager.authorize(f.config)
+    await fetch(f.callback(f.opened[0]!))
+    await until(() => manager.status(f.config).state === 'signed-in')
+    const oldProvider = manager.provider(f.config)
+    await manager.authorize(f.config)
+    await fetch(f.callback(f.opened[1]!))
+    await until(() => manager.status(f.config).state === 'signed-in')
+    const saved = f.values.get(f.config.id)
+    expect(() => oldProvider.saveTokens({ access_token: 'fictional-stale-refresh', token_type: 'Bearer' })).toThrow(/cancelled/)
+    expect(f.values.get(f.config.id)).toBe(saved)
+    const currentProvider = manager.provider(f.config)
+    manager.forget(f.config.id)
+    expect(() => currentProvider.saveTokens({ access_token: 'fictional-disconnected', token_type: 'Bearer' })).toThrow(/cancelled/)
+    expect(f.values.size).toBe(0)
   })
 
   it('does not save credentials after cancellation during token exchange', async () => {

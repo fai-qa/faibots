@@ -58,7 +58,9 @@ export function createConnectorOAuth(options: ConnectorOAuthOptions) {
   const pending = new Map<string, Pending>()
   const errors = new Map<string, string>()
   const generations = new Map<string, number>()
+  const credentialGenerations = new Map<string, number>()
   const generation = (id: string) => generations.get(id) ?? 0
+  const credentialGeneration = (id: string) => credentialGenerations.get(id) ?? 0
   const available = (server: McpServerConfig) => server.transport === 'http' && server.authMode === 'oauth'
   const endpoint = (server: McpServerConfig) => validateOAuthUrl(server.url ?? '', options.allowLoopbackForTests).href
   const load = (server: McpServerConfig): AuthorizationRecord | undefined => {
@@ -67,8 +69,9 @@ export function createConnectorOAuth(options: ConnectorOAuthOptions) {
     const data = JSON.parse(value) as AuthorizationRecord
     return data.url === endpoint(server) ? data : undefined
   }
-  const persist = (server: McpServerConfig, record: AuthorizationRecord, expected: number) => {
-    if (closed || generation(server.id) !== expected) throw new Error('Sign-in was cancelled.')
+  const persist = (server: McpServerConfig, record: AuthorizationRecord) => {
+    // The provider checks its attempt or credential generation immediately before this synchronous save.
+    if (closed) throw new Error('Sign-in was cancelled.')
     if (!options.secrets.setConnectorAuth) throw new Error('Secure app sign-in is unavailable.')
     options.secrets.setConnectorAuth(server.id, JSON.stringify(record))
   }
@@ -97,6 +100,7 @@ export function createConnectorOAuth(options: ConnectorOAuthOptions) {
     options.changed()
   }
   const forget = (id: string) => {
+    credentialGenerations.set(id, credentialGeneration(id) + 1)
     cancel(id)
     options.secrets.setConnectorAuth?.(id, null)
     options.changed()
@@ -111,12 +115,13 @@ export function createConnectorOAuth(options: ConnectorOAuthOptions) {
   const provider = (server: McpServerConfig, interactive?: {
     record: AuthorizationRecord; state: string; expected: number; controller: AbortController
   }): OAuthClientProvider => {
-    const expected = interactive?.expected ?? generation(server.id)
+    const expected = interactive?.expected ?? credentialGeneration(server.id)
     let record = interactive?.record ?? load(server)
     if (!record) throw new Error(SIGN_IN)
     let verifier = ''
     const assertCurrent = () => {
-      if (closed || generation(server.id) !== expected || interactive?.controller.signal.aborted) throw new Error('Sign-in was cancelled.')
+      const current = interactive ? generation(server.id) : credentialGeneration(server.id)
+      if (closed || current !== expected || interactive?.controller.signal.aborted) throw new Error('Sign-in was cancelled.')
     }
     return {
       redirectUrl: record.redirectUri,
@@ -138,12 +143,16 @@ export function createConnectorOAuth(options: ConnectorOAuthOptions) {
       },
       state: () => interactive?.state ?? '',
       clientInformation: () => { assertCurrent(); return record?.client },
-      saveClientInformation: (client) => { assertCurrent(); record!.client = client; if (!interactive) persist(server, record!, expected) },
+      saveClientInformation: (client) => { assertCurrent(); record!.client = client; if (!interactive) persist(server, record!) },
       tokens: () => { assertCurrent(); return record?.tokens },
       saveTokens: (tokens) => {
         assertCurrent()
-        record!.tokens = tokens
-        persist(server, record!, expected)
+        const next = { ...record!, tokens }
+        persist(server, next)
+        record = next
+        // A cancelled/failed reauthorization keeps the existing connection usable. Only a
+        // successful account replacement invalidates old transports and in-flight refresh saves.
+        if (interactive) credentialGenerations.set(server.id, credentialGeneration(server.id) + 1)
         errors.delete(server.id)
         options.changed()
       },
@@ -161,7 +170,7 @@ export function createConnectorOAuth(options: ConnectorOAuthOptions) {
         if (scope === 'all' || scope === 'client') record!.client = undefined
         if (scope === 'all' || scope === 'verifier') verifier = ''
         if (scope === 'all' || scope === 'discovery') record!.discovery = undefined
-        if (!interactive) persist(server, record!, expected)
+        if (!interactive) persist(server, record!)
       }
     }
   }

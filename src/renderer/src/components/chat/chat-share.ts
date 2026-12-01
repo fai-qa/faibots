@@ -4,11 +4,16 @@ import type { EntriesPage, SendMessageRequest } from '@shared/ipc'
 export interface ShareMessage { id: string; seq: number; speaker: string; text: string }
 type PageReader = (request: { conversationId: string; beforeSeq?: number; limit: number }) => Promise<EntriesPage>
 const MAX_TEXT = 2_000_000
+const PAGE_SIZE = 500
+const MAX_PAGES = 50
+const MAX_ENTRIES = PAGE_SIZE * MAX_PAGES
+
+const isShareableMessage = (entry: Entry) => entry.kind === 'message' && !entry.isStreaming &&
+  (entry.author.kind === 'user' || entry.author.kind === 'bot') && Boolean(entry.text.trim())
 
 /** Text-only, explicit allowlist: no tool inputs/results, attachments, metadata or system events. */
 export function shareMessages(entries: Entry[], bots: Map<string, Bot>): ShareMessage[] {
-  return entries.filter((entry) => entry.kind === 'message' && !entry.isStreaming &&
-    (entry.author.kind === 'user' || entry.author.kind === 'bot') && entry.text.trim()).map((entry) => ({
+  return entries.filter(isShareableMessage).map((entry) => ({
     id: entry.id, seq: entry.seq,
     speaker: entry.author.kind === 'bot' ? bots.get(entry.author.botId)?.name ?? 'Bot' : 'You',
     text: entry.text
@@ -20,14 +25,15 @@ export async function readShareSnapshot(conversationId: string, read: PageReader
   const entries = new Map<string, Entry>()
   let beforeSeq: number | undefined
   let textLength = 0
-  for (let pageNumber = 0; pageNumber < 50; pageNumber++) {
+  for (let pageNumber = 0; pageNumber < MAX_PAGES; pageNumber++) {
     if (cancelled()) throw new Error('Loading cancelled')
-    const page = await read({ conversationId, beforeSeq, limit: 500 })
+    const page = await read({ conversationId, beforeSeq, limit: PAGE_SIZE })
     if (cancelled()) throw new Error('Loading cancelled')
     const relevant = page.entries.filter((entry) => entry.conversationId === conversationId && (beforeSeq === undefined || entry.seq < beforeSeq))
     for (const entry of relevant) {
       if (entries.has(entry.id)) continue
-      textLength += entry.text.length
+      if (entries.size >= MAX_ENTRIES) throw new Error('This chat has too much history for one share draft. Copy the messages you need from the conversation instead.')
+      if (isShareableMessage(entry)) textLength += entry.text.length
       if (textLength > MAX_TEXT) throw new Error('This chat is too large for one share draft. Copy the messages you need from the conversation instead.')
       entries.set(entry.id, entry)
     }
