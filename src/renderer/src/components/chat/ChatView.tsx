@@ -66,7 +66,7 @@ export function ChatView({ conv }: { conv: Conversation }) {
           {conv.group?.turnPolicy === 'mentions'
             ? 'Only @mentioned bots reply. Without a mention, the main bot or first member answers.'
             : conv.group?.turnPolicy === 'router'
-              ? 'The default model chooses who answers. @mention a bot to choose directly.'
+              ? 'The default direct model picks who answers. If routing is unavailable, @mention a bot to choose directly.'
               : 'Every bot reads each message and may reply or pass. @mention a bot to make sure it answers.'}
         </p>
       </div>

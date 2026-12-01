@@ -36,10 +36,10 @@ describe('empty group guidance', () => {
     expect(html).toContain('Only @mentioned bots reply')
     expect(html).not.toContain('Everyone here reads each message')
   })
-  it('describes automatic selection and a direct mention route', () => {
+  it('describes direct-model selection and mention fallback when routing is unavailable', () => {
     const html = emptyGroup('router')
-    expect(html).toContain('The default model chooses who answers')
-    expect(html).toContain('@mention a bot to choose directly')
+    expect(html).toContain('The default direct model picks who answers')
+    expect(html).toContain('If routing is unavailable, @mention a bot to choose directly')
     expect(html).not.toContain('Everyone here reads each message')
   })
 })

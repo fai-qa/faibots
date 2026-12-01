@@ -46,7 +46,7 @@ describe('dialog keyboard containment', () => {
     expect(h.doc.activeElement).toBe(h.controls[0])
   })
 
-  it('keeps keyboard navigation contained if a focused control was removed', () => {
+  it('keeps keyboard navigation contained when the dialog root has focus', () => {
     const h = harness()
     h.doc.activeElement = h.root
     expect(h.key('Tab', true).preventDefault).toHaveBeenCalledOnce()
