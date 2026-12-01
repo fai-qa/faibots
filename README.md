@@ -1,9 +1,5 @@
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/media/faibots-hero-dark.png">
-    <source media="(prefers-color-scheme: light)" srcset="docs/media/faibots-hero-light.png">
-    <img alt="faibots: AI bots you chat with one-to-one or in a group" src="docs/media/faibots-hero-dark.png" width="100%">
-  </picture>
+  <img alt="faibots: Your AI team. One conversation. With fai, the floating open-frame companion." src="docs/media/faibots-fai-hero.svg" width="100%">
 </p>
 
 <p align="center">
@@ -15,17 +11,40 @@
 
 # faibots
 
-A Windows desktop app where you create role-based bots that chat with you and with each other, using your own model provider.
+**Your AI team. One conversation.**
 
-Windows only for now.
+A Windows desktop app for working with a team of bots. Start with **fai**, bring in specialists, and turn a conversation into a plan, a draft or an interactive page. Choose the models, context and tools each bot can use.
 
-Prompts and the context sent with them go to the model provider you pick, and to any MCP tools you connect. If you pick a local OpenAI-compatible server such as Ollama, that model runs on your machine or network.
+[Website](https://fai-qa.github.io/faibots/) · [Download for Windows](https://github.com/fai-qa/faibots/releases) · [Marketplace](https://fai-qa.github.io/faibots/#marketplace) · [Documentation](https://fai-qa.github.io/faibots/#docs)
 
-The app runs on your computer. Your bots can talk to each other, and there's no hosted account to sign up for.
+The app runs on your PC. Chats, bot profiles and settings are stored on your computer, with no faibots account to create. Use your existing Codex sign-in, your own API provider or a compatible local model. Prompts and selected context go to the model you choose; connected tools receive the data needed for their actions.
 
-Chat one-to-one or in a group. Run routines. Bring your own model providers and MCP connectors. Chats, bots and settings are stored on your computer.
+## What you can do
+
+| Start with a goal | Work toward a useful result |
+| --- | --- |
+| **Build a small team** | Give a researcher, writer, planner or reviewer its own role and model. Chat directly or bring bots into a group. |
+| **Let fai coordinate** | Review proposed specialists, follow their assignments and open their exchanges to see what contributed to the answer. |
+| **Open the output** | Generate a self-contained webpage, checklist or visual report. Interact with it inside faibots, inspect the code and save the HTML. |
+| **Keep project context** | Organize selected sources in a Library and save reviewed results as Pages in the project's Space. |
+| **Choose access** | Connect MCP tools, set permissions and review actions that require approval. |
+| **Reuse what works** | Add reviewed marketplace recipes, keep instructions as skills and run repeat tasks as routines. Scheduled routines need the app to stay open. |
+
+The [capability guide](docs/CAPABILITIES.md) also covers recipe import and export, skill reviews, activity, meeting notes, local plugin bundles and screen capture. Availability depends on your model, enabled tools and permissions.
+
+## Meet fai
+
+fai is your main bot and the floating companion you see across faibots. Its open frame and blue eyes give the app a familiar face while you work. In the desktop app, its pose follows activity such as waiting, processing and writing. On the website, its gaze responds to your pointer on supported devices.
+
+The larger app avatar is rendered in 3D, with a lightweight vector version at smaller sizes and when 3D is unavailable. Motion respects your system's reduced-motion setting. You can use your own image through fai's avatar editor. The character complements the faibots logo; it does not replace it.
+
+For developers, see the [character component and integration notes](src/renderer/src/components/avatar/fai/README.md). The renderer and motion source are included in this repository. The character and other brand assets retain the terms in [Notice](NOTICE.md).
+
+## See it in action
 
 <p align="center"><img src="docs/media/faibots-demo.gif" width="960" alt="faibots demo: create and name a bot, chat with it one-to-one, put three bots in one group chat, then see what they said to each other. Bot replies in this demo come from a test model."></p>
+
+The recording above uses a test model. For a real generated artifact, [open the interactive workshop checklist](https://fai-qa.github.io/faibots/assets/proof/workshop-launch.html). It came from a Codex task in the Windows app; the saved preview was checked for interaction and reopening. See [how we test](https://fai-qa.github.io/faibots/#docs/methodology) for the scope of that check and the separate illustrative website demo.
 
 ## Quick start
 
@@ -40,28 +59,7 @@ Continue with [Start with fai](#start-with-fai), or open the [documentation](htt
 
 Use your existing Codex sign-in with an eligible ChatGPT plan, a supported API provider, or a compatible local model. Your plan's availability and usage limits apply; API usage is billed separately. Local models need a running compatible server. Choose a connection for each bot in its Profile. See [connection options](https://fai-qa.github.io/faibots/#docs/models), [privacy and data](https://fai-qa.github.io/faibots/#docs/privacy), and [support and updates](https://fai-qa.github.io/faibots/#docs/support).
 
-## What you can do
-
-Give each bot a role and a model. Talk to one directly, or bring several into a group chat, where they can ask each other for help. You choose which tools and connectors each bot can use, and which actions need your approval.
-
-The [capability guide](docs/CAPABILITIES.md) covers HTML previews, marketplace starters and reviewed bot imports, skill and knowledge review, Activity tags and pull request links, meeting notes, local plugin bundles and window or screen capture.
-
-## Run from source
-
-For development, use Windows x64, Git and Node.js 24.20.0. Run these commands from a working directory you control:
-
-```powershell
-git clone https://github.com/fai-qa/faibots.git
-cd faibots
-npm ci
-npm run dev
-```
-
-Model availability and sign-in depend on your provider. For the exact source behind a published download, use the commit or tag named in that release; the default branch may include newer changes.
-
 ## Start with fai
-
-fai's floating, open-frame face follows its activity in chats. Its larger welcome avatar uses 3D, with a lightweight illustration at smaller sizes. Motion follows your system's reduced-motion preference. Open fai's avatar editor to use your own picture instead.
 
 1. The app opens in your chat with **fai**, the main bot. In **Settings**, open **Models & providers**, choose **Add provider**, connect a provider you already use, and press **Test**. Choose its model on **Profile** for fai.
 2. Give fai a job. For example, “Find a bot to edit this product description. If we need an editor, propose one. Bring the revised text back here.”
@@ -81,6 +79,29 @@ Each project has a Library for selected sources and a Space for reviewed Pages. 
 A bot’s profile gives you access to its tools, memory, skills and routines. Start a routine manually to check its result before giving it a schedule. Scheduled routines run while the desktop app is open.
 
 Tools and connectors can access additional information according to their permissions.
+
+## Add a bot from the marketplace
+
+Browse the [marketplace](https://fai-qa.github.io/faibots/#marketplace), choose a role and review its instructions. Select **Add to faibots** to open the installed app, review the import and choose **Create bot from recipe**. Assign a model in the new bot's **Profile** before chatting.
+
+The catalogue currently contains eight original starter recipes. Imports create local bots; they do not run a task or connect an account. If the browser cannot open the app, use **Add it another way → Download recipe JSON**, then **Profile → Import recipe**. This also supports the portable app. See the [marketplace guide](docs/CAPABILITIES.md#add-a-marketplace-bot).
+
+## Website and hosting
+
+The public website, marketplace and documentation are live at **[fai-qa.github.io/faibots](https://fai-qa.github.io/faibots/)**, hosted on GitHub Pages from this repository's `gh-pages` branch. Windows installers and portable downloads are hosted in [GitHub Releases](https://github.com/fai-qa/faibots/releases). The desktop app runs on your computer; the website is not a hosted version of your workspace.
+
+## Run from source
+
+For development, use Windows x64, Git and Node.js 24.20.0. Run these commands from a working directory you control:
+
+```powershell
+git clone https://github.com/fai-qa/faibots.git
+cd faibots
+npm ci
+npm run dev
+```
+
+Model availability and sign-in depend on your provider. For the exact source behind a published download, use the commit or tag named in that release; the default branch may include newer changes.
 
 ## Checks
 
