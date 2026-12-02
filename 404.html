@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Page not found · faibots</title>
+<link rel="icon" href="/faibots/favicon.ico" sizes="32x32">
+<link rel="icon" href="/faibots/assets/fai-symbol-wine.svg" type="image/svg+xml">
+<style>
+  :root {
+    --text: #fff;
+    --muted: #b4b4b4;
+    --blue: #2868f0;
+    --line: rgba(255,255,255,.1);
+    --glass-bg: linear-gradient(160deg, rgba(255,255,255,.08), rgba(255,255,255,.015) 40%, rgba(40,104,240,.03));
+    --glass-tint: rgba(12,12,14,.46);
+    --font: "Inter Variable", ui-sans-serif, system-ui, "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { min-height: 100%; background: #000; color: var(--text); }
+  body {
+    font: 400 16px/1.6 var(--font);
+    -webkit-font-smoothing: antialiased;
+    display: grid;
+    place-items: center;
+    padding: 32px 20px;
+  }
+  .card {
+    width: min(460px, 100%);
+    padding: 36px 32px 32px;
+    border-radius: 20px;
+    border: 1px solid var(--line);
+    border-top-color: rgba(255,255,255,.2);
+    background: var(--glass-bg), var(--glass-tint);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.22), 0 32px 64px -24px rgba(0,0,0,.8);
+    text-align: center;
+  }
+  img { width: 56px; height: 56px; display: block; margin: 0 auto 20px; }
+  h1 { font-size: 32px; line-height: 1.15; letter-spacing: -.03em; font-weight: 700; }
+  p { color: var(--muted); margin-top: 12px; }
+  a {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    margin-top: 24px;
+    min-height: 52px;
+    padding: 0 24px;
+    border-radius: 999px;
+    background: var(--blue);
+    color: #fff;
+    text-decoration: none;
+    font-weight: 600;
+    box-shadow: inset 0 1px rgba(255,255,255,.28), 0 12px 32px -12px rgba(40,104,240,.7);
+  }
+  a:hover { background: #3a78ff; }
+  a:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
+</style>
+</head>
+<body>
+<main class="card">
+  <img src="/faibots/assets/fai-symbol-wine.svg" width="56" height="56" alt="">
+  <h1>Page not found</h1>
+  <p>That address is not on the faibots site.</p>
+  <a href="/faibots/">Back to faibots</a>
+</main>
+</body>
+</html>
