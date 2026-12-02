@@ -14,7 +14,7 @@ NOTICES = json.loads((SOURCE / "scripts/windows-notices.json").read_text(encodin
 GUIDE = """faibots desktop preview for Windows x64
 Build {commit}
 
-Extract the whole ZIP. Double-click Open faibots preview.cmd.
+Extract the whole ZIP. Double-click Open faibots.cmd.
 Keep the app folder next to the launcher. This local preview is unsigned.
 See Capability guide.md for meetings, reviewed changes, recipes and local plugins.
 
@@ -63,7 +63,7 @@ def assemble(app, target):
             archive.writestr(f"{TOP}/Read me.txt", guide.encode("utf-8"))
             archive.write(SOURCE / "docs/CAPABILITIES.md", f"{TOP}/Capability guide.md")
             archive.writestr(f"{TOP}/THIRD_PARTY_LICENSES/affectui-Pro.txt", (pro + "\n").encode("utf-8"))
-            launcher_name = "Open faibots preview.cmd"
+            launcher_name = "Open faibots.cmd"
             launcher = (SOURCE / "scripts" / launcher_name).read_text(encoding="utf-8").replace("\n", "\r\n")
             archive.writestr(f"{TOP}/{launcher_name}", launcher.encode("utf-8"))
             for name, source in NOTICES["files"].items():

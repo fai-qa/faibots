@@ -53,7 +53,7 @@ The recording above uses a test model. For a real generated artifact, [open the 
 Get the Windows x64 app from [Releases](https://github.com/fai-qa/faibots/releases).
 
 - **Installer:** run the release's `faibots-Setup-<version>.exe`, then open faibots.
-- **Portable ZIP:** extract the entire archive and run `Open faibots preview.cmd`. Keep the `app` folder beside the launcher. The launcher uses a separate preview profile; use the installer for website-to-app links.
+- **Portable ZIP:** extract the entire archive and run `Open faibots.cmd`. Keep the `app` folder beside the launcher. The launcher uses a separate preview profile; use the installer for website-to-app links.
 
 The current release is unsigned, so Windows may show a publisher warning. Bring your own model connection; provider charges and plan limits apply. You do not need Git or Node.js to use the packaged app.
 
