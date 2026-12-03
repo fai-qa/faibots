@@ -1,9 +1,13 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { CodexOptions, Input, ThreadEvent, ThreadOptions } from '@openai/codex-sdk'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import type { Bot, Entry } from '@shared/domain'
+import type { ToolBridge } from '../contracts'
+import { createToolBridge } from '../mcp/bridge'
 import { createCodexEngine, type CodexLike } from './codex-engine'
 import { createHarness, type Harness } from './testing/fakes'
 import { fileTools } from '../tools/builtin/files'
@@ -61,13 +65,16 @@ describe('Codex engine', () => {
   let bot: Bot
   let savedKey: string | undefined
   let diskProfile: string | undefined
+  let httpBridge: ToolBridge | undefined
 
-  const setup = (turns: Turn[], botExtra: Partial<Bot> = {}, apiKey?: string) => {
+  const setup = (turns: Turn[], botExtra: Partial<Bot> = {}, apiKey?: string, realBridge = false) => {
     fake = fakeCodex(turns)
     h = createHarness({
       diskProfile,
       engines: (services, providers) => ({
-        codex: createCodexEngine({ store: services.store, bridge: services.bridge, providers, codex: fake.make })
+        codex: createCodexEngine({ store: services.store,
+          bridge: realBridge ? (httpBridge = createToolBridge({ registry: services.tools })) : services.bridge,
+          providers, codex: fake.make })
       })
     })
     const provider = h.providers.save({ kind: 'codex', label: 'Codex', defaultModelId: '', enabled: true, ...(apiKey && { apiKey }) })
@@ -83,6 +90,8 @@ describe('Codex engine', () => {
     if (savedKey === undefined) delete process.env['OPENAI_API_KEY']
     else process.env['OPENAI_API_KEY'] = savedKey
     await h.runtime.shutdown()
+    await httpBridge?.shutdown()
+    httpBridge = undefined
     h.cleanup()
     if (diskProfile) rmSync(diskProfile, { recursive: true, force: true })
     diskProfile = undefined
@@ -117,7 +126,7 @@ describe('Codex engine', () => {
     // Our prompt goes before the first message of the thread.
     expect(typeof run.input === 'string' && run.input).toMatch(/You ship small, tested changes\.[\s\S]*---\n\n\[Alex\] what is in my folder\?$/)
     expect(run.options.configOverrides).toEqual([
-      'mcp_servers={ faibots = { url = "http://127.0.0.1:1/mcp", bearer_token_env_var = "FAIBOTS_BRIDGE_TOKEN", tool_timeout_sec = 1800, tools = { read_file = { approval_mode = "approve" }, write_file = { approval_mode = "approve" }, preview_html = { approval_mode = "approve" }, shell = { approval_mode = "approve" }, send_to_agent = { approval_mode = "approve" }, list_bots = { approval_mode = "approve" }, create_bot = { approval_mode = "approve" }, pass_turn = { approval_mode = "approve" }, assign_to_agent = { approval_mode = "approve" }, assignment_status = { approval_mode = "approve" }, wait_for_assignment = { approval_mode = "approve" }, cancel_assignment = { approval_mode = "approve" }, group_work_snapshot = { approval_mode = "approve" }, plan_work = { approval_mode = "approve" }, review_work = { approval_mode = "approve" }, list_routines = { approval_mode = "approve" }, read_handoff = { approval_mode = "approve" }, read_project_result = { approval_mode = "approve" } } } }',
+      'mcp_servers={ faibots = { url = "http://127.0.0.1:1/mcp", bearer_token_env_var = "FAIBOTS_BRIDGE_TOKEN", tool_timeout_sec = 1800, tools = { read_file = { approval_mode = "approve" }, list_dir = { approval_mode = "approve" }, write_file = { approval_mode = "approve" }, edit_file = { approval_mode = "approve" }, preview_html = { approval_mode = "approve" }, shell = { approval_mode = "approve" }, send_to_agent = { approval_mode = "approve" }, list_bots = { approval_mode = "approve" }, create_bot = { approval_mode = "approve" }, pass_turn = { approval_mode = "approve" }, assign_to_agent = { approval_mode = "approve" }, assignment_status = { approval_mode = "approve" }, wait_for_assignment = { approval_mode = "approve" }, cancel_assignment = { approval_mode = "approve" }, group_work_snapshot = { approval_mode = "approve" }, plan_work = { approval_mode = "approve" }, review_work = { approval_mode = "approve" }, list_routines = { approval_mode = "approve" }, read_handoff = { approval_mode = "approve" }, read_project_result = { approval_mode = "approve" } } } }',
       'features.apps=false',
       'features.plugins=false',
       'project_doc_max_bytes=0',
@@ -401,6 +410,61 @@ describe('Codex engine', () => {
     expect(h.services.store.bots.get(bot.id)?.toolPermissions).toEqual({
       shell: 'never', write_file: permission, preview_html: permission
     })
+  })
+
+  it.each(['allow_once', 'deny'] as const)('routes file tools through real app approvals: %s', async (decision) => {
+    diskProfile = mkdtempSync(join(tmpdir(), 'faibots-codex-bridge-'))
+    const shared = join(diskProfile, 'shared')
+    const target = join(shared, 'cart.js')
+    mkdirSync(shared)
+    writeFileSync(target, 'original cart', 'utf8')
+    const results: { name: string; isError: boolean; text: string }[] = []
+    let completed = false
+    const permissions = { shell: 'ask', list_dir: 'ask', edit_file: 'ask' } as const
+    const dm = setup([async function* () {
+      const run = fake.runs[0]!
+      const config = run.options.configOverrides!.find(value => value.startsWith('mcp_servers='))!
+      expect(config).toContain('list_dir = { approval_mode = "approve" }')
+      expect(config).toContain('edit_file = { approval_mode = "approve" }')
+      expect(run.threadOptions).toMatchObject({ sandboxMode: 'read-only', approvalPolicy: 'never' })
+      expect(run.options.configOverrides).toContain('features.shell_tool=false')
+      const url = /url = "([^"]+)"/.exec(config)![1]!
+      const client = new Client({ name: 'codex-file-test', version: '1' })
+      await client.connect(new StreamableHTTPClientTransport(new URL(url), {
+        requestInit: { headers: { Authorization: `Bearer ${run.options.env!.FAIBOTS_BRIDGE_TOKEN}` } }
+      }))
+      try {
+        expect((await client.listTools()).tools.map(tool => tool.name)).toEqual(expect.arrayContaining(['list_dir', 'edit_file']))
+        for (const call of [
+          { name: 'list_dir', arguments: { path: shared } },
+          { name: 'edit_file', arguments: { path: target, old_text: 'original cart', new_text: 'repaired cart' } }
+        ]) {
+          const pending = client.callTool(call)
+          await vi.waitFor(() => expect(entries(dm.id).some(entry =>
+            entry.approval?.toolName === call.name && entry.approval.status === 'pending')).toBe(true))
+          expect(readFileSync(target, 'utf8')).toBe('original cart')
+          const approval = entries(dm.id).find(entry => entry.approval?.toolName === call.name && entry.approval.status === 'pending')!.approval!
+          h.services.approvals.resolve(approval.approvalId, decision)
+          const result = await pending
+          results.push({ name: call.name, isError: result.isError === true, text: JSON.stringify(result.content) })
+        }
+        completed = true
+      } finally {
+        await client.close()
+      }
+      yield agentMessage('m', 'File requests finished.')
+    }], { toolPermissions: permissions }, undefined, true)
+    for (const tool of fileTools({ homeDir: diskProfile, skillDirsForBot: () => [] })) h.services.tools.register(tool)
+    await h.send(dm.id, 'Inspect and repair the selected shared cart, asking before each action.')
+
+    expect(completed).toBe(true)
+    expect(results.map(result => result.isError)).toEqual([decision === 'deny', decision === 'deny'])
+    expect(readFileSync(target, 'utf8')).toBe(decision === 'allow_once' ? 'repaired cart' : 'original cart')
+    if (decision === 'allow_once') expect(results[0]!.text).toContain('cart.js')
+    else for (const result of results) expect(result.text).toContain('declined')
+    expect(entries(dm.id).filter(entry => entry.kind === 'approval').map(entry => entry.approval))
+      .toEqual(['list_dir', 'edit_file'].map(toolName => expect.objectContaining({ toolName, status: 'resolved', decision })))
+    expect(h.services.store.bots.get(bot.id)?.toolPermissions).toEqual(permissions)
   })
 
   it('lets Codex write in its workspace only when shell is set to Always', async () => {
