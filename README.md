@@ -11,17 +11,17 @@
 
 # faibots
 
-**Your AI team. One conversation.**
+**Keep the AI you already use. Give the work to a team.**
 
-A Windows desktop app for working with a team of bots. Start with **fai**, bring in specialists, and turn a conversation into a plan, a draft or an interactive page. Choose the models, context and tools each bot can use.
+A Windows desktop app for working with specialist bots from one conversation. Start with **fai**, bring in a planner, writer or reviewer, and keep a useful result: a plan, a draft or an interactive page. Use your eligible Codex/ChatGPT sign-in, a supported API connection or a compatible local model. Choose the context and tools each bot can use.
 
-[Website](https://fai-qa.github.io/faibots/) · [Download for Windows](https://github.com/fai-qa/faibots/releases) · [Marketplace](https://fai-qa.github.io/faibots/#marketplace) · [Documentation](https://fai-qa.github.io/faibots/#docs)
+[Website and demo](https://fai-qa.github.io/faibots/) · [Download for Windows](https://github.com/fai-qa/faibots/releases/latest) · [Marketplace](https://fai-qa.github.io/faibots/#marketplace) · [Documentation](https://fai-qa.github.io/faibots/#docs)
 
 ## Download
 
-The app is Windows x64 only. Open [Releases](https://github.com/fai-qa/faibots/releases), pick the top release, and open **Assets**.
+The app is Windows x64 only. Open the [latest release](https://github.com/fai-qa/faibots/releases/latest) and open **Assets**.
 
-1. Download `faibots-Setup-1.0.0.exe`. A portable ZIP is also in Assets if you do not want an installer. Use `faibots-windows-x64-1.0.0.zip`, not GitHub's Source code (zip).
+1. Download `faibots-Setup-<version>.exe`. A portable ZIP is also in Assets if you do not want an installer. Use `faibots-windows-x64-<version>.zip`, not GitHub's Source code (zip).
 2. Run the installer. The file is unsigned, so Windows SmartScreen can warn you. Choose **More info**, then **Run anyway**.
 3. Open the app. For the ZIP, extract the entire archive and run `Open faibots.cmd`. Keep the `app` folder beside the launcher.
 
@@ -54,9 +54,13 @@ For developers, see the [character component and integration notes](src/renderer
 
 ## See it in action
 
-<p align="center"><img src="docs/media/faibots-demo.gif" width="960" alt="faibots demo: create and name a bot, chat with it one-to-one, put three bots in one group chat, then see what they said to each other. Bot replies in this demo come from a test model."></p>
+[Watch the real-run walkthrough](https://fai-qa.github.io/faibots/assets/proof/faibots-real-walkthrough.mp4) · [Open the matching interactive checklist](https://fai-qa.github.io/faibots/assets/proof/open-studio-checklist.html)
 
-The recording above uses a test model. For a real generated artifact, [open the interactive workshop checklist](https://fai-qa.github.io/faibots/assets/proof/workshop-launch.html). It came from a Codex task in the Windows app; the saved preview was checked for interaction and reopening. See [how we test](https://fai-qa.github.io/faibots/#docs/methodology) for the scope of that check and the separate illustrative website demo.
+A fictional workshop brief became six tasks with owners, a 90-minute agenda, a budget and an interactive HTML checklist. In the actual Codex run, fai called Iris for planning/review and Juno for the deliverable. The page opened inside faibots; its checkboxes, reset and byte-identical HTML export were checked.
+
+The 25-second video walks through the saved real conversation and result; it does not show generation in real time. This example used an existing Codex subscription sign-in and the source build with the light-theme correction. [Demo scope and setup](https://fai-qa.github.io/faibots/#docs/methodology).
+
+Try one small planning or writing task of your own. We are looking for our first five outside testers: [tell us the first confusing step](https://github.com/fai-qa/faibots/issues/new) and whether you kept a useful result. Please leave private notes and credentials out of public feedback.
 
 ## Quick start
 

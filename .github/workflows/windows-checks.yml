@@ -80,3 +80,9 @@ jobs:
         run: |
           node tests/windows-business-ui.cjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Check light, dark and system theme contrast
+        timeout-minutes: 3
+        shell: pwsh
+        run: |
+          node tests/windows-theme-smoke.cjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
