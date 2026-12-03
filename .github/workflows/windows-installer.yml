@@ -101,6 +101,7 @@ jobs:
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       GH_REPO: fai-qa/faibots
+      PYTHONUTF8: '1'
     steps:
       - name: Check out only the qualified application source
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -155,7 +156,7 @@ jobs:
           sums = stage / "SHA256SUMS.txt"
 
           def api(endpoint):
-              return json.loads(subprocess.check_output(["gh", "api", endpoint], text=True))
+              return json.loads(subprocess.check_output(["gh", "api", endpoint], text=True, encoding="utf-8"))
 
           def digest(stream):
               return hashlib.file_digest(stream, "sha256").hexdigest()
@@ -192,7 +193,7 @@ jobs:
               assert asset["size"] == wanted["bytes"]
               assert asset_sha(asset) == wanted["sha256"]
 
-          assert subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip() == SOURCE
+          assert subprocess.check_output(["git", "rev-parse", "HEAD"], text=True, encoding="utf-8").strip() == SOURCE
           assert api(f"repos/{REPO}/git/commits/{SOURCE}")["tree"]["sha"] == api(f"repos/{REPO}/git/commits/{TARGET}")["tree"]["sha"]
           checks = api(f"repos/{REPO}/actions/runs/47170240095")
           assert checks["head_sha"] == SOURCE and checks["status"] == "completed" and checks["conclusion"] == "success"
@@ -226,7 +227,7 @@ jobs:
           archive = stage / "app-64.7z"
           with archive.open("xb") as stream:
               subprocess.run([sevenzip, "e", "-so", str(installer), "$PLUGINSDIR/app-64.7z"], stdout=stream, check=True)
-          listing = subprocess.check_output([sevenzip, "l", "-slt", str(archive)], text=True)
+          listing = subprocess.check_output([sevenzip, "l", "-slt", str(archive)], text=True, encoding="utf-8")
           for line in listing.split("----------", 1)[1].splitlines():
               if line.startswith("Path = "):
                   name = line.removeprefix("Path = ").replace(chr(92), "/")
