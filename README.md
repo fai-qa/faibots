@@ -17,6 +17,16 @@ A Windows desktop app for working with a team of bots. Start with **fai**, bring
 
 [Website](https://fai-qa.github.io/faibots/) · [Download for Windows](https://github.com/fai-qa/faibots/releases) · [Marketplace](https://fai-qa.github.io/faibots/#marketplace) · [Documentation](https://fai-qa.github.io/faibots/#docs)
 
+## Download
+
+The app is Windows x64 only. Open [Releases](https://github.com/fai-qa/faibots/releases), pick the top release, and open **Assets**.
+
+1. Download `faibots-Setup-1.0.0.exe`. A portable ZIP is also in Assets if you do not want an installer. Use `faibots-windows-x64-1.0.0.zip`, not GitHub's Source code (zip).
+2. Run the installer. The file is unsigned, so Windows SmartScreen can warn you. Choose **More info**, then **Run anyway**.
+3. Open the app. For the ZIP, extract the entire archive and run `Open faibots.cmd`. Keep the `app` folder beside the launcher.
+
+Check the download with `Get-FileHash -Algorithm SHA256` and the matching line in `SHA256SUMS.txt` from the same release.
+
 The app runs on your PC. Chats, bot profiles and settings are stored on your computer, with no faibots account to create. Use your existing Codex sign-in, your own API provider or a compatible local model. Prompts and selected context go to the model you choose; connected tools receive the data needed for their actions.
 
 ## What you can do
@@ -70,7 +80,7 @@ Use your existing Codex sign-in with an eligible ChatGPT plan, a supported API p
 
 You can speak to fai in English, Arabic or a mix. A request with a clear answer can finish in one sentence. For a longer job, open the work brief to see the deliverable, checks and assignment limit. If fai needs a decision, choose a suggested answer or type your own, then press **Send answer**. You can update the job while specialists work. A brief can wait for a particular reply, a time or an enabled webhook. Reopening the app restores the brief and checks what happened while it was closed.
 
-When bots work together, select the message count in your chat to read their exchange. Open an assignment to see what fai knew about that specialist’s past work on similar jobs when it chose them. Choose **Close chat** or press **Esc** to return to the same place.
+When bots work together, select the message count in your chat to read their exchange. Press **Esc** to close it. In a group, choose **Who said what**. Use **Summary & share** to copy or save the messages you pick.
 
 When a work brief has a result you want to keep, choose **Accept result**, then **Save to project**. Open the saved Page in the project's Space. A result based on selected project evidence goes back to that project.
 
