@@ -13,21 +13,23 @@
 
 **Keep the AI you already use. Give the work to a team.**
 
-A Windows desktop app for putting specialist bots to work in one conversation. Start with **fai** or create a group to research a question, build an app, review code and run tests. Follow the bots' exchanges and open the result inside faibots. Use your eligible Codex/ChatGPT sign-in, a supported API connection or a compatible local model. Choose the role, context and tools each bot can use.
+Build a small app, research a question or improve a draft. Bring specialist bots together in one Windows conversation, with the AI connection you choose. Choose their roles and tools, then keep useful code, research and interactive pages.
 
-[Website and demo](https://fai-qa.github.io/faibots/) · [Download for Windows](https://github.com/fai-qa/faibots/releases/latest) · [Marketplace](https://fai-qa.github.io/faibots/#marketplace) · [Documentation](https://fai-qa.github.io/faibots/#docs)
+Connect Codex with an eligible ChatGPT account, use a supported API provider, or connect a compatible local model.
+
+[Download for Windows](https://github.com/fai-qa/faibots/releases/latest) · [Website](https://fai-qa.github.io/faibots/) · [GitHub](https://github.com/fai-qa/faibots)
 
 ## Download
 
-The app is Windows x64 only. Open the [latest release](https://github.com/fai-qa/faibots/releases/latest) and open **Assets**.
+The app runs on Windows x64. Open the [latest release](https://github.com/fai-qa/faibots/releases/latest) and choose the installer or portable ZIP from Assets.
 
-1. Download `faibots-Setup-<version>.exe`. A portable ZIP is also in Assets if you do not want an installer. Use `faibots-windows-x64-<version>.zip`, not GitHub's Source code (zip).
-2. Run the installer. The file is unsigned, so Windows SmartScreen can warn you. Choose **More info**, then **Run anyway**.
-3. Open the app. For the ZIP, extract the entire archive and run `Open faibots.cmd`. Keep the `app` folder beside the launcher.
+1. Run the installer, then open faibots.
+2. For the portable version, extract the entire ZIP and run `Open faibots.cmd`. Keep the `app` folder beside it.
+3. Connect your model and give your first task to fai.
 
-Check the download with `Get-FileHash -Algorithm SHA256` and the matching line in `SHA256SUMS.txt` from the same release.
+[Installation help](https://fai-qa.github.io/faibots/#docs/getting-started) · [Website](https://fai-qa.github.io/faibots/)
 
-The app runs on your PC. Chats, bot profiles and settings are stored on your computer, with no faibots account to create. Use your existing Codex sign-in, your own API provider or a compatible local model. Prompts and selected context go to the model you choose; connected tools receive the data needed for their actions.
+Connect Codex with an eligible ChatGPT account, use a supported API provider, or connect a compatible local model. Provider costs and limits apply.
 
 ## What you can do
 
@@ -52,30 +54,19 @@ The larger app avatar is rendered in 3D, with a lightweight vector version at sm
 
 For developers, see the [character component and integration notes](src/renderer/src/components/avatar/fai/README.md). The renderer and motion source are included in this repository. The character and other brand assets retain the terms in [Notice](NOTICE.md).
 
-## See it in action
+## Give your next task a team
 
-[Watch the 84-second team demo](https://fai-qa.github.io/faibots/assets/proof/faibots-field-supply-demo.mp4) · [Try the repaired Field Supply shop](https://fai-qa.github.io/faibots/assets/proof/field-supply-repaired.html)
+Bring a project you want to move forward. Ask your team to build a small app, research a question or improve a draft. Keep their work together, review the result and save what you need.
 
-**One broken shop. Three bots. A working result.** Nova repaired a fictional shop's cart while Rook reviewed the code and Pixel independently ran the eight unchanged tests. The baseline had three failures; the repaired core passed all eight. Rook also found two usability bugs: quantity changes lost keyboard focus, and cart updates erased an unfinished discount code. Nova fixed those and produced an interactive HTML preview.
-
-The recording shows the real group, edit approval, bot exchange, test result and corrected shop inside faibots. Apply SAVE10 to a $48 cart and the total becomes $43.20; changing quantity recalculates the discount.
-
-The 84-second video is an edited, time-compressed source-build run using an existing Codex sign-in. It includes operator follow-ups, an app-adapter correction included in 1.0.2 and a fix after testing the preview. It is not a speed benchmark. [Demo scope and setup](https://fai-qa.github.io/faibots/#docs/methodology).
-
-Try a small build, research, review or testing task of your own. We are looking for our first five outside testers: [tell us the first confusing step](https://github.com/fai-qa/faibots/issues/new) and whether you kept a useful result. Please leave private notes and credentials out of public feedback.
+[Download for Windows](https://github.com/fai-qa/faibots/releases/latest) · [Website](https://fai-qa.github.io/faibots/) · [GitHub](https://github.com/fai-qa/faibots)
 
 ## Quick start
 
-Get the Windows x64 app from [Releases](https://github.com/fai-qa/faibots/releases).
+1. [Download faibots for Windows](https://github.com/fai-qa/faibots/releases/latest).
+2. Connect a model in **Settings → Models & providers** and choose it in your bot’s **Profile**.
+3. Give fai a task, then bring in specialists for the parts you want researched, created or reviewed.
 
-- **Installer:** run the release's `faibots-Setup-<version>.exe`, then open faibots.
-- **Portable ZIP:** extract the entire archive and run `Open faibots.cmd`. Keep the `app` folder beside the launcher. The launcher uses a separate preview profile; use the installer for website-to-app links.
-
-The current release is unsigned, so Windows may show a publisher warning. Bring your own model connection; provider charges and plan limits apply. You do not need Git or Node.js to use the packaged app.
-
-Continue with [Start with fai](#start-with-fai), or open the [documentation](https://fai-qa.github.io/faibots/#docs) for provider setup, marketplace imports and output guides.
-
-Use your existing Codex sign-in with an eligible ChatGPT plan, a supported API provider, or a compatible local model. Your plan's availability and usage limits apply; API usage is billed separately. Local models need a running compatible server. Choose a connection for each bot in its Profile. See [connection options](https://fai-qa.github.io/faibots/#docs/models), [privacy and data](https://fai-qa.github.io/faibots/#docs/privacy), and [support and updates](https://fai-qa.github.io/faibots/#docs/support).
+You do not need Git or Node.js to use the packaged app. [Setup guide](https://fai-qa.github.io/faibots/#docs) · [Website](https://fai-qa.github.io/faibots/)
 
 ## Start with fai
 
