@@ -129,7 +129,7 @@ jobs:
           import hashlib
           import json
           import os
-          from pathlib import Path, PurePosixPath
+          from pathlib import Path, PurePosixPath, PureWindowsPath
           import subprocess
           import sys
           import zipfile
@@ -241,7 +241,8 @@ jobs:
               if path.is_file():
                   files[path.relative_to(payload).as_posix()] = path
           assert len(files) == 153
-          manifest = [{"path": name, "bytes": path.stat().st_size, "sha256": file_sha(path)} for name, path in sorted(files.items())]
+          # Match the qualified local manifest's component-wise Windows path order.
+          manifest = [{"path": name, "bytes": path.stat().st_size, "sha256": file_sha(path)} for name, path in sorted(files.items(), key=lambda item: PureWindowsPath(item[0]))]
           assert hashlib.sha256(json.dumps(manifest, separators=(",", ":")).encode()).hexdigest() == PAYLOAD_SHA
           # This committed assembler runs the complete credential gate before writing.
           subprocess.run(["node", str(root / "scripts/windows-notices.cjs"), str(installer), sevenzip], check=True)
