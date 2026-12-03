@@ -664,8 +664,8 @@ html.dark .ui-atrc__agent .ui-atrc__logo,
   max-width: min(100%, 620px);
   overflow: hidden;
   border-radius: 16px;
-  background: #111111;
-  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.1);
+  background: var(--c-elevated);
+  box-shadow: 0 0 0 1px var(--c-line);
 }
 .trail-unit .ui-atrc {
   max-width: none;
@@ -684,7 +684,7 @@ html.dark .ui-atrc__agent .ui-atrc__logo,
   border-radius: 0;
 }
 .trail-unit__approval {
-  border-top: 1px solid rgb(255 255 255 / 0.1);
+  border-top: 1px solid var(--c-line);
 }
 /* The question text starts after the 16px card padding, the 32px icon and the 12px gap. */
 .trail-unit .ui-apc[data-actions="card"] .ui-apc__label {

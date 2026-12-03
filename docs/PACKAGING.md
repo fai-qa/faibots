@@ -30,6 +30,7 @@ node tests/windows-html-preview-smoke.cjs
 node scripts/windows-marketplace-smoke.cjs
 node tests/windows-fai-character-smoke.cjs
 node tests/windows-business-ui.cjs
+node tests/windows-theme-smoke.cjs
 ```
 
 Check each command's exit code before continuing. `.github/workflows/windows-checks.yml` also runs dependency audits and release-content checks. It copies the locked Electron runtime into the runner's temporary directory and uses it for the native checks.
