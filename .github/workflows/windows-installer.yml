@@ -3,12 +3,18 @@ name: Windows installer
 on:
   pull_request:
   workflow_dispatch:
+    inputs:
+      deliver_qualified_101:
+        description: Upload the already qualified 1.0.1 artifacts to its existing draft
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   installer:
+    if: ${{ github.event_name != 'workflow_dispatch' || !inputs.deliver_qualified_101 }}
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -81,3 +87,170 @@ jobs:
           path: dist/*.exe
           if-no-files-found: error
           archive: false
+
+  deliver:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.deliver_qualified_101 && github.repository == 'fai-qa/faibots' }}
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      actions: read
+    concurrency:
+      group: faibots-deliver-qualified-101
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: fai-qa/faibots
+    steps:
+      - name: Check out only the qualified application source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: 11cbbee951a553fce350811ad375ac7a9b9a8b6a
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.20.0'
+          cache: npm
+      # The existing credential scanner needs @electron/asar. Ignore install scripts:
+      # this job never builds, launches, installs, or downloads a new Electron app.
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Deliver pinned payloads to the existing draft only
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $sevenZip = Get-Command 7z.exe -ErrorAction SilentlyContinue
+          $env:QUALIFIED_SEVEN_ZIP = if ($sevenZip) { $sevenZip.Source } else { 'C:/Program Files/7-Zip/7z.exe' }
+          if (-not (Test-Path -LiteralPath $env:QUALIFIED_SEVEN_ZIP -PathType Leaf)) {
+            throw 'The runner must provide 7-Zip.'
+          }
+          $script = Join-Path $env:RUNNER_TEMP 'deliver-qualified-101.py'
+          @'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path, PurePosixPath
+          import subprocess
+          import sys
+          import zipfile
+
+          SOURCE = "11cbbee951a553fce350811ad375ac7a9b9a8b6a"
+          REPO = "fai-qa/faibots"
+          RUN = 47156436945
+          ARTIFACT = 15751878332
+          RELEASE = 468072616
+          TAG = "v1.0.1"
+          INSTALLER_SHA = "b399889551570056d768f44ed74687f958b1c2a3add2f1916022ab42a18e052d"
+          ASAR_SHA = "81adbbd61a74a480a72daaf2ddaa81772fbe71306288f91c1da0641d0817e058"
+          PAYLOAD_SHA = "e3d7d3ba05de933f3f2c82c4d9ca25c98de9ada109d35a4c2db3ffae47cf8615"
+          root = Path.cwd()
+          stage = Path(os.environ["RUNNER_TEMP"]) / "qualified-101-delivery"
+          stage.mkdir(exist_ok=False)
+          sevenzip = os.environ["QUALIFIED_SEVEN_ZIP"]
+          installer = stage / "faibots-Setup-1.0.1.exe"
+          portable = stage / "faibots-windows-x64-1.0.1.zip"
+          sums = stage / "SHA256SUMS.txt"
+
+          def api(endpoint):
+              return json.loads(subprocess.check_output(["gh", "api", endpoint], text=True))
+
+          def digest(stream):
+              return hashlib.file_digest(stream, "sha256").hexdigest()
+
+          def file_sha(path):
+              with path.open("rb") as stream:
+                  return digest(stream)
+
+          def binary_api(endpoint, path):
+              with path.open("xb") as stream:
+                  subprocess.run(["gh", "api", endpoint, "-H", "Accept: application/octet-stream"], stdout=stream, check=True)
+
+          def guard_draft():
+              release = api(f"repos/{REPO}/releases/{RELEASE}")
+              assert release["id"] == RELEASE and release["tag_name"] == TAG
+              assert release["draft"] is True and release["target_commitish"] == SOURCE
+              assert release["html_url"].startswith(f"https://github.com/{REPO}/releases/")
+              return release
+
+          assert subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip() == SOURCE
+          guard_draft()
+          run = api(f"repos/{REPO}/actions/runs/{RUN}")
+          assert run["id"] == RUN and run["head_sha"] == SOURCE
+          assert run["status"] == "completed" and run["conclusion"] == "success"
+          artifact = api(f"repos/{REPO}/actions/artifacts/{ARTIFACT}")
+          assert artifact["id"] == ARTIFACT and not artifact["expired"]
+          assert artifact["workflow_run"]["id"] == RUN and artifact["workflow_run"]["head_sha"] == SOURCE
+          download = stage / "qualified-artifact.bin"
+          binary_api(f"repos/{REPO}/actions/artifacts/{ARTIFACT}/zip", download)
+          if zipfile.is_zipfile(download):
+              with zipfile.ZipFile(download) as bundle:
+                  entries = [entry for entry in bundle.infolist() if not entry.is_dir()]
+                  assert len(entries) == 1 and entries[0].filename == installer.name
+                  with bundle.open(entries[0]) as source, installer.open("xb") as output:
+                      while block := source.read(1024 * 1024):
+                          output.write(block)
+          else:
+              download.rename(installer)
+          assert installer.stat().st_size == 350813102 and file_sha(installer) == INSTALLER_SHA
+          archive = stage / "app-64.7z"
+          with archive.open("xb") as stream:
+              subprocess.run([sevenzip, "e", "-so", str(installer), "$PLUGINSDIR/app-64.7z"], stdout=stream, check=True)
+          listing = subprocess.check_output([sevenzip, "l", "-slt", str(archive)], text=True)
+          for line in listing.split("----------", 1)[1].splitlines():
+              if line.startswith("Path = "):
+                  name = line.removeprefix("Path = ").replace(chr(92), "/")
+                  assert not name.startswith("/") and ":" not in name and ".." not in PurePosixPath(name).parts
+          payload = stage / "payload"
+          subprocess.run([sevenzip, "x", "-y", "-bd", f"-o{payload}", str(archive)], check=True)
+          assert file_sha(payload / "resources/app.asar") == ASAR_SHA
+          files = {}
+          for path in payload.rglob("*"):
+              assert not path.is_symlink() and not path.is_junction()
+              if path.is_file():
+                  files[path.relative_to(payload).as_posix()] = path
+          assert len(files) == 153
+          manifest = [{"path": name, "bytes": path.stat().st_size, "sha256": file_sha(path)} for name, path in sorted(files.items())]
+          assert hashlib.sha256(json.dumps(manifest, separators=(",", ":")).encode()).hexdigest() == PAYLOAD_SHA
+          # This committed assembler runs the complete credential gate before writing.
+          subprocess.run([sys.executable, "-B", str(root / "scripts/package-windows-preview.py"), str(payload), str(portable)], check=True)
+          with zipfile.ZipFile(portable) as bundle:
+              prefix = "faibots preview/app/"
+              names = bundle.namelist()
+              assert len(names) == len(set(names))
+              assert {name.removeprefix(prefix) for name in names if name.startswith(prefix)} == set(files)
+              for entry in manifest:
+                  with bundle.open(prefix + entry["path"]) as stream:
+                      assert digest(stream) == entry["sha256"], entry["path"]
+              assert SOURCE in bundle.read("faibots preview/Read me.txt").decode("utf-8")
+          zip_sha = file_sha(portable)
+          sums.write_text(f"{INSTALLER_SHA}  {installer.name}\n{zip_sha}  {portable.name}\n", encoding="utf-8")
+          assets = [installer, portable, sums]
+          expected = {path.name: {"bytes": path.stat().st_size, "sha256": file_sha(path)} for path in assets}
+          guard_draft()
+          subprocess.run(["gh", "release", "upload", TAG, *map(str, assets), "--repo", REPO, "--clobber"], check=True)
+          release = guard_draft()
+          uploaded = {asset["name"]: asset for asset in release["assets"]}
+          for name, wanted in expected.items():
+              asset = uploaded[name]
+              assert asset["state"] == "uploaded" and asset["size"] == wanted["bytes"]
+              if asset.get("digest"):
+                  assert asset["digest"] == "sha256:" + wanted["sha256"]
+              else:
+                  copied = stage / ("verify-" + name)
+                  binary_api(f"repos/{REPO}/releases/assets/{asset['id']}", copied)
+                  assert file_sha(copied) == wanted["sha256"]
+          receipt = {
+              "source": SOURCE, "qualifiedRun": RUN, "qualifiedArtifact": ARTIFACT,
+              "releaseId": RELEASE, "tag": TAG, "draft": True, "published": False,
+              "payloadFilesByteIdentical": len(files), "payloadManifestSha256": PAYLOAD_SHA,
+              "credentialGate": "passed through committed portable assembler",
+              "assets": expected,
+          }
+          text = json.dumps(receipt, indent=2)
+          print(text)
+          (stage / "delivery-receipt.json").write_text(text + "\n", encoding="utf-8")
+          with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as summary:
+              summary.write("Qualified 1.0.1 assets uploaded to the existing draft; release remains unpublished.\n\n")
+              summary.write(text + "\n")
+          '@ | Set-Content -LiteralPath $script -Encoding utf8
+          py -3.12 -B $script
+          if ($LASTEXITCODE -ne 0) { throw 'Qualified draft delivery failed.' }
