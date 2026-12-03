@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Field Supply — fictional shop demo</title>
+  <style>
+:root { color-scheme: light; --paper: #f6f5f0; --ink: #273b32; --muted: #667169; --line: #dbdfd6; --green: #315443; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--paper); color: var(--ink); font-family: "Segoe UI", Arial, sans-serif; font-size: 15px; }
+button, input { font: inherit; }
+button { cursor: pointer; }
+button:focus-visible, a:focus-visible, input:focus-visible { outline: 3px solid #a97325; outline-offset: 4px; }
+.site-header, .site-footer { max-width: 1380px; margin: auto; display: flex; justify-content: space-between; align-items: center; padding: 28px 44px; }
+.site-header { border-bottom: 1px solid var(--line); }
+.brand { display: flex; align-items: center; gap: 10px; color: var(--ink); text-decoration: none; font-size: 22px; font-weight: 650; letter-spacing: -.9px; }
+.brand-mark { display: grid; place-items: center; width: 34px; height: 34px; border: 1px solid var(--ink); border-radius: 50%; font-family: Georgia, serif; font-style: italic; font-size: 27px; padding-bottom: 4px; }
+.demo-label { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+.demo-label > span { width: 6px; height: 6px; border-radius: 50%; background: #63836b; }
+.shop-layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 48px; max-width: 1380px; padding: 48px 44px 40px; margin: auto; }
+.eyebrow { font-size: 11px; font-weight: 700; letter-spacing: 2px; margin-bottom: 18px; }
+h1 { font-family: Georgia, "Times New Roman", serif; font-size: clamp(40px, 4.2vw, 62px); line-height: 1.04; font-weight: 400; letter-spacing: -2.6px; margin: 0; }
+.intro { max-width: 460px; line-height: 1.7; color: var(--muted); margin: 18px 0 32px; }
+.product-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+.product-art { position: relative; height: 190px; border-radius: 10px; display: grid; place-items: center; overflow: hidden; }
+.art-notebook { background: #e4e5db; }
+.notebook { height: 126px; width: 90px; background: #59715b; border-left: 6px solid #3e5844; border-radius: 3px 7px 7px 3px; transform: rotate(-12deg); box-shadow: 9px 14px 15px #293e3124, 3px 2px 0 #f4f0df; padding: 22px 12px; }
+.notebook span { color: #e8e4d0; font-size: 11px; letter-spacing: 2px; line-height: 1.6; }
+.art-pen { background: #eae2d4; }
+.pen { width: 12px; height: 135px; background: #9d4b35; border-radius: 5px 5px 3px 3px; transform: rotate(32deg); box-shadow: 10px 5px 15px #49372326; }
+.pen::before { content: ""; position: absolute; top: 11px; right: -3px; height: 40px; width: 3px; background: #d7b778; border-radius: 2px; }
+.pen::after { content: ""; position: absolute; bottom: -10px; left: 2px; border-left: 4px solid transparent; border-right: 4px solid transparent; border-top: 12px solid #ad9270; }
+.art-tray { background: #e3e4e7; }
+.tray { width: 135px; height: 92px; background: #acb4c1; border: 10px solid #c1c8d0; border-radius: 25px; transform: rotate(-14deg); box-shadow: 6px 12px 15px #39435b20, inset 0 3px 5px #6f7c8f52; }
+.tray span { display: block; width: 36px; height: 23px; border: 3px solid #e6cf9b; border-radius: 12px; transform: rotate(40deg); margin: 23px 24px; }
+.product-heading { display: flex; flex-wrap: wrap; gap: 5px 10px; justify-content: space-between; align-items: baseline; margin-top: 17px; }
+.product-heading h2, .product-heading span { margin: 0; font-size: 14px; font-weight: 650; }
+.product-heading span { font-variant-numeric: tabular-nums; font-weight: 500; }
+.product p { min-height: 34px; font-size: 12px; line-height: 1.5; color: var(--muted); margin: 7px 0 16px; }
+.add-button { width: 100%; display: flex; justify-content: space-between; align-items: center; min-height: 42px; padding: 9px 13px; border: 1px solid #b6c2b7; border-radius: 5px; background: transparent; color: var(--ink); font-size: 12px; font-weight: 600; }
+.add-button:hover { background: #e8ede5; border-color: var(--green); }
+.add-button span { font-size: 20px; line-height: 18px; font-weight: 400; }
+.collection-note { display: flex; gap: 12px; align-items: center; margin-top: 32px; padding-top: 20px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; line-height: 1.5; }
+.collection-note > span { font-size: 23px; color: var(--green); }
+.cart-panel { background: #fffefa; border: 1px solid #e0e3d9; border-radius: 12px; padding: 25px; align-self: start; }
+.cart-heading { display: flex; align-items: center; justify-content: space-between; }
+.cart-heading h2 { font-family: Georgia, serif; margin: 0; font-size: 27px; font-weight: 400; letter-spacing: -.5px; }
+.count-badge { display: grid; place-items: center; min-width: 26px; height: 26px; background: #edf0e8; border-radius: 50%; font-size: 12px; font-weight: 600; }
+.cart-caption { color: var(--muted); font-size: 12px; margin: 8px 0 22px; }
+.cart-items { border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 7px 0; }
+.empty-cart { text-align: center; font-size: 13px; color: var(--muted); line-height: 1.7; padding: 26px 0; }
+.cart-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 14px 0; }
+.cart-item + .cart-item { border-top: 1px solid #eceee7; }
+.cart-item-name { font-size: 13px; font-weight: 600; }
+.unit-price { color: var(--muted); font-size: 11px; margin-top: 4px; }
+.quantity-control { display: flex; align-items: center; gap: 3px; border: 1px solid var(--line); border-radius: 5px; }
+.quantity-control button { width: 30px; height: 32px; border: 0; background: transparent; color: var(--ink); font-size: 18px; }
+.quantity-control button:hover { background: #edf0e8; }
+.quantity-control output { min-width: 22px; text-align: center; font-size: 12px; }
+.discount-form { margin-top: 22px; }
+.discount-form label { display: block; font-size: 12px; font-weight: 600; margin-bottom: 9px; }
+.discount-input { display: flex; gap: 8px; }
+.discount-input input { min-width: 0; width: 100%; border: 1px solid var(--line); border-radius: 5px; background: transparent; padding: 11px; font-size: 12px; color: var(--ink); }
+.discount-input button { border: 1px solid var(--line); border-radius: 5px; background: #f2f4ee; padding: 0 14px; font-size: 12px; font-weight: 600; color: var(--ink); }
+.hint { font-size: 11px; color: var(--muted); margin: 8px 0 0; line-height: 1.5; }
+.totals { margin: 23px 0; }
+.totals > div { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin: 13px 0; font-size: 12px; color: var(--muted); }
+.totals dd { margin: 0; font-variant-numeric: tabular-nums; color: var(--ink); }
+#applied-code { font-size: 10px; }
+.totals .total-row { border-top: 1px solid var(--line); padding-top: 18px; margin-top: 18px; font-size: 18px; font-weight: 650; color: var(--ink); }
+.checkout-button { width: 100%; min-height: 44px; background: var(--green); color: white; border: 0; border-radius: 5px; font-size: 12px; font-weight: 600; cursor: default; }
+.cart-footnote { text-align: center; font-size: 10px; line-height: 1.65; color: var(--muted); margin: 13px 0 0; }
+.save-status { color: var(--muted); text-align: center; font-size: 10px; line-height: 1.5; margin: 15px 0 0; min-height: 15px; }
+.site-footer { border-top: 1px solid var(--line); color: var(--muted); font-size: 10px; letter-spacing: .5px; gap: 12px; }
+@media (max-width: 1100px) { .shop-layout { grid-template-columns: minmax(0, 1fr) 310px; gap: 28px; padding: 36px 28px; } .site-header, .site-footer { padding-left: 28px; padding-right: 28px; } .product-grid { gap: 12px; } .product-art { height: 160px; } .cart-panel { padding: 21px; } }
+@media (max-width: 820px) { .shop-layout { grid-template-columns: 1fr; } .cart-panel { width: 100%; max-width: 500px; } .intro { max-width: 510px; } .product-art { height: 190px; } }
+@media (max-width: 500px) { .site-header, .site-footer { padding: 20px; flex-wrap: wrap; } .demo-label { margin-top: 10px; } .shop-layout { padding: 30px 20px; } h1 { font-size: 45px; } .product-grid { grid-template-columns: 1fr; gap: 28px; } .product-art { height: 200px; } .product p { min-height: 0; } .brand { font-size: 20px; } }
+
+</style>
+  
+  
+</head>
+<body>
+  <header class="site-header">
+    <a class="brand" href="#" aria-label="Field Supply home"><span class="brand-mark" aria-hidden="true">f.</span>field supply</a>
+    <span class="demo-label"><span aria-hidden="true"></span> Fictional repair demo · offline</span>
+  </header>
+
+  <main class="shop-layout">
+    <section class="catalog" aria-labelledby="shop-title">
+      <div class="eyebrow">THE DESK EDIT / 01</div>
+      <h1 id="shop-title">A little order<br>for your desk.</h1>
+      <p class="intro">Three everyday essentials. Pick your favorites, make a little space, get something good started.</p>
+
+      <div class="product-grid">
+        <article class="product">
+          <div class="product-art art-notebook" aria-hidden="true"><div class="notebook"><span>FIELD<br>NOTES</span></div></div>
+          <div class="product-heading"><h2>Grid notebook</h2><span>$18.00</span></div>
+          <p>Soft cover. Room for the next idea.</p>
+          <button class="add-button" data-add="notebook">Add to cart <span aria-hidden="true">+</span></button>
+        </article>
+        <article class="product">
+          <div class="product-art art-pen" aria-hidden="true"><div class="pen"></div><div class="pen-shadow"></div></div>
+          <div class="product-heading"><h2>Everyday pen</h2><span>$12.00</span></div>
+          <p>A smooth line, from first to final draft.</p>
+          <button class="add-button" data-add="pen">Add to cart <span aria-hidden="true">+</span></button>
+        </article>
+        <article class="product">
+          <div class="product-art art-tray" aria-hidden="true"><div class="tray"><span></span></div></div>
+          <div class="product-heading"><h2>Desk tray</h2><span>$24.00</span></div>
+          <p>A place for the things you reach for.</p>
+          <button class="add-button" data-add="tray">Add to cart <span aria-hidden="true">+</span></button>
+        </article>
+      </div>
+      <div class="collection-note"><span aria-hidden="true">↗</span> Thoughtful basics. A fictional collection for a real debugging task.</div>
+    </section>
+
+    <aside class="cart-panel" aria-labelledby="cart-title">
+      <div class="cart-heading"><h2 id="cart-title">Your cart</h2><span id="item-count" class="count-badge">0</span></div>
+      <p class="cart-caption">Good things, gathered.</p>
+      <div id="cart-items" class="cart-items"></div>
+      <form id="discount-form" class="discount-form">
+        <label for="discount-code">Have a little extra?</label>
+        <div class="discount-input"><input id="discount-code" name="discount" placeholder="Discount code" autocomplete="off" maxlength="20"><button type="submit">Apply</button></div>
+        <p id="discount-message" class="hint">Try SAVE10 for 10% off your items.</p>
+      </form>
+      <dl class="totals">
+        <div><dt>Subtotal</dt><dd id="subtotal">$0.00</dd></div>
+        <div><dt>Discount <span id="applied-code"></span></dt><dd id="discount">−$0.00</dd></div>
+        <div><dt>Delivery</dt><dd>Not applicable</dd></div>
+        <div class="total-row"><dt>Total</dt><dd id="total">$0.00</dd></div>
+      </dl>
+      <button class="checkout-button" type="button" disabled>Demo only — no checkout</button>
+      <p class="cart-footnote">USD · no taxes or delivery charges in this fixture.<br>No orders, payments, or personal information collected.</p>
+      <p id="cart-status" class="save-status" role="status" aria-live="polite">Your cart uses this browser's local storage.</p>
+    </aside>
+  </main>
+  <footer class="site-footer"><span>FIELD SUPPLY / FICTIONAL DEMO</span><span>Built to be tested, then repaired.</span></footer>
+<script>
+/* Fictional repair fixture. The baseline intentionally has three defects; see README.md. */
+(function (root, factory) {
+  const api = factory()
+  if (typeof module === 'object' && module.exports) module.exports = api
+  else root.FieldCart = api
+})(typeof globalThis !== 'undefined' ? globalThis : this, function () {
+  'use strict'
+
+  const PRODUCTS = Object.freeze([
+    { id: 'notebook', name: 'Grid notebook', priceCents: 1800 },
+    { id: 'pen', name: 'Everyday pen', priceCents: 1200 },
+    { id: 'tray', name: 'Desk tray', priceCents: 2400 }
+  ])
+
+  function createCart() {
+    return { items: [], discountCode: '' }
+  }
+
+  function setQuantity(cart, productId, requested) {
+    if (!PRODUCTS.some(product => product.id === productId)) return cart
+    const quantity = Math.max(0, Math.min(99, Math.trunc(Number(requested) || 0)))
+    const items = cart.items.filter(item => item.productId !== productId)
+    if (quantity > 0) items.push({ productId, quantity })
+    return { ...cart, items }
+  }
+
+  function addItem(cart, productId) {
+    const existing = cart.items.find(item => item.productId === productId)
+    return setQuantity(cart, productId, (existing?.quantity || 0) + 1)
+  }
+
+  function applyDiscount(cart, code) {
+    return { ...cart, discountCode: String(code).trim().toUpperCase() }
+  }
+
+  function calculateTotals(cart) {
+    const subtotalCents = cart.items.reduce((sum, item) => {
+      const product = PRODUCTS.find(candidate => candidate.id === item.productId)
+      return sum + (product ? product.priceCents * item.quantity : 0)
+    }, 0)
+    const discountCents = cart.discountCode === 'SAVE10' ? Math.round(subtotalCents * 0.1) : 0
+    return { subtotalCents, discountCents, totalCents: subtotalCents - discountCents }
+  }
+
+  function serializeCart(cart) {
+    return JSON.stringify({ version: 1, cart })
+  }
+
+  function restoreCart(serialized) {
+    if (!serialized) return createCart()
+    try {
+      const saved = JSON.parse(serialized)
+      if (saved?.version !== 1 || !saved.cart || !Array.isArray(saved.cart.items)) return createCart()
+      let restored = createCart()
+      for (const item of saved.cart.items) {
+        if (item && typeof item === 'object') restored = setQuantity(restored, item.productId, item.quantity)
+      }
+      return applyDiscount(restored, saved.cart.discountCode || '')
+    } catch {
+      return createCart()
+    }
+  }
+
+  return { PRODUCTS, createCart, addItem, setQuantity, applyDiscount, calculateTotals, serializeCart, restoreCart }
+})
+
+</script>
+<script>
+'use strict'
+
+const core = window.FieldCart
+const storageKey = 'field-supply-demo-cart-v1'
+const money = cents => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(cents / 100)
+const byId = id => document.getElementById(id)
+let cart = core.createCart()
+let storageAvailable = true
+
+try {
+  cart = core.restoreCart(localStorage.getItem(storageKey))
+} catch {
+  storageAvailable = false
+}
+
+function render() {
+  const host = byId('cart-items')
+  host.replaceChildren()
+  if (!cart.items.length) {
+    const empty = document.createElement('p')
+    empty.className = 'empty-cart'
+    empty.textContent = 'A fresh start. Add something for your desk.'
+    host.append(empty)
+  }
+  for (const item of cart.items) {
+    const product = core.PRODUCTS.find(candidate => candidate.id === item.productId)
+    if (!product) continue
+    const row = document.createElement('div')
+    row.className = 'cart-item'
+    const description = document.createElement('div')
+    const name = document.createElement('div')
+    name.className = 'cart-item-name'
+    name.textContent = product.name
+    const price = document.createElement('div')
+    price.className = 'unit-price'
+    price.textContent = money(product.priceCents) + ' each'
+    description.append(name, price)
+    const quantity = document.createElement('div')
+    quantity.className = 'quantity-control'
+    const value = document.createElement('output')
+    value.setAttribute('aria-label', product.name + ' quantity')
+    value.textContent = String(item.quantity)
+    const minus = document.createElement('button')
+    minus.type = 'button'
+    minus.dataset.quantityControl = item.productId + ':minus'
+    minus.textContent = '−'
+    minus.setAttribute('aria-label', 'Decrease ' + product.name + ' quantity')
+    minus.addEventListener('click', () => update(core.setQuantity(cart, item.productId, item.quantity - 1), item.productId, 'minus'))
+    const plus = document.createElement('button')
+    plus.type = 'button'
+    plus.dataset.quantityControl = item.productId + ':plus'
+    plus.textContent = '+'
+    plus.setAttribute('aria-label', 'Increase ' + product.name + ' quantity')
+    plus.addEventListener('click', () => update(core.setQuantity(cart, item.productId, item.quantity + 1), item.productId, 'plus'))
+    quantity.append(minus, value, plus)
+    row.append(description, quantity)
+    host.append(row)
+  }
+  const totals = core.calculateTotals(cart)
+  byId('item-count').textContent = String(cart.items.reduce((sum, item) => sum + item.quantity, 0))
+  byId('subtotal').textContent = money(totals.subtotalCents)
+  byId('discount').textContent = '−' + money(totals.discountCents)
+  byId('total').textContent = money(totals.totalCents)
+  byId('applied-code').textContent = cart.discountCode === 'SAVE10' ? 'SAVE10' : ''
+  byId('discount-message').textContent = cart.discountCode
+    ? (cart.discountCode === 'SAVE10' ? 'SAVE10 applied to your cart.' : 'That code is not available. Try SAVE10.')
+    : 'Try SAVE10 for 10% off your items.'
+  if (!storageAvailable) byId('cart-status').textContent = 'Local storage is unavailable in this browser.'
+}
+
+function update(nextCart, focusProduct, focusDirection) {
+  cart = nextCart
+  try {
+    localStorage.setItem(storageKey, core.serializeCart(cart))
+    storageAvailable = true
+    byId('cart-status').textContent = 'Cart written to this browser’s local storage.'
+  } catch {
+    storageAvailable = false
+  }
+  render()
+  if (focusProduct) {
+    const control = Array.from(document.querySelectorAll('[data-quantity-control]'))
+      .find(button => button.dataset.quantityControl === focusProduct + ':' + focusDirection)
+    const fallback = document.querySelector('[data-add="' + focusProduct + '"]')
+    ;(control || fallback)?.focus()
+  }
+}
+
+document.querySelectorAll('[data-add]').forEach(button => {
+  button.addEventListener('click', () => update(core.addItem(cart, button.dataset.add)))
+})
+const discountForm = byId('discount-form')
+const discountInput = byId('discount-code')
+const discountButton = discountForm.querySelector('button')
+discountButton.type = 'button'
+function applyCode() {
+  update(core.applyDiscount(cart, discountInput.value))
+  discountInput.value = cart.discountCode
+}
+discountButton.addEventListener('click', applyCode)
+discountInput.addEventListener('keydown', event => {
+  if (event.key === 'Enter' && !event.isComposing) {
+    event.preventDefault()
+    applyCode()
+  }
+})
+discountForm.addEventListener('submit', event => event.preventDefault())
+byId('discount-code').value = cart.discountCode
+render()
+
+</script>
+</body>
+</html>
