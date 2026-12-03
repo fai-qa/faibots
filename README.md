@@ -21,9 +21,9 @@ A Windows desktop app for working with a team of bots. Start with **fai**, bring
 
 The app is Windows x64 only. Open [Releases](https://github.com/fai-qa/faibots/releases), pick the top release, and open **Assets**.
 
-1. Download `faibots-Setup-<version>.exe`. A portable ZIP is also in Assets if you do not want an installer. Use `faibots-windows-x64-<version>.zip`, not GitHub's Source code (zip).
+1. Download `faibots-Setup-1.0.0.exe`. A portable ZIP is also in Assets if you do not want an installer. Use `faibots-windows-x64-1.0.0.zip`, not GitHub's Source code (zip).
 2. Run the installer. The file is unsigned, so Windows SmartScreen can warn you. Choose **More info**, then **Run anyway**.
-3. Open the app. For the ZIP, extract the entire archive and run `Open faibots preview.cmd`. Keep the `app` folder beside the launcher.
+3. Open the app. For the ZIP, extract the entire archive and run `Open faibots.cmd`. Keep the `app` folder beside the launcher.
 
 Check the download with `Get-FileHash -Algorithm SHA256` and the matching line in `SHA256SUMS.txt` from the same release.
 
