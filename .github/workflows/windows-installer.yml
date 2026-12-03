@@ -161,8 +161,11 @@ jobs:
                   return digest(stream)
 
           def binary_api(endpoint, path):
+              command = ["gh", "api", endpoint]
+              if "/releases/assets/" in endpoint:
+                  command.extend(["-H", "Accept: application/octet-stream"])
               with path.open("xb") as stream:
-                  subprocess.run(["gh", "api", endpoint, "-H", "Accept: application/octet-stream"], stdout=stream, check=True)
+                  subprocess.run(command, stdout=stream, check=True)
 
           def guard_draft():
               release = api(f"repos/{REPO}/releases/{RELEASE}")
