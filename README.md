@@ -19,6 +19,12 @@ Connect Codex with an eligible ChatGPT account, use a supported API provider, or
 
 [Download for Windows](https://github.com/fai-qa/faibots/releases/latest) · [Website](https://fai-qa.github.io/faibots/) · [GitHub](https://github.com/fai-qa/faibots)
 
+## See faibots in action
+
+https://github.com/user-attachments/assets/311b9125-af84-469c-9ad3-d97595af4855
+
+[Watch the 32-second product film](https://github.com/user-attachments/assets/311b9125-af84-469c-9ad3-d97595af4855) · [Download the video](docs/media/faibots-campaign-landscape.mp4?raw=true)
+
 ## Download
 
 The app runs on Windows x64. Open the [latest release](https://github.com/fai-qa/faibots/releases/latest) and choose the installer or portable ZIP from Assets.
