@@ -21,9 +21,9 @@ Connect Codex with an eligible ChatGPT account, use a supported API provider, or
 
 ## See faibots in action
 
-[![Watch the 32-second faibots product film](docs/media/faibots-campaign-cover-landscape.png)](docs/media/faibots-campaign-landscape.mp4)
+https://github.com/user-attachments/assets/311b9125-af84-469c-9ad3-d97595af4855
 
-[Watch the 32-second product film](docs/media/faibots-campaign-landscape.mp4) · [Download the video](docs/media/faibots-campaign-landscape.mp4?raw=true)
+[Watch the 32-second product film](https://github.com/user-attachments/assets/311b9125-af84-469c-9ad3-d97595af4855) · [Download the video](docs/media/faibots-campaign-landscape.mp4?raw=true)
 
 ## Download
 
