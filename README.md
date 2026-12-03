@@ -13,7 +13,7 @@
 
 **Keep the AI you already use. Give the work to a team.**
 
-A Windows desktop app for working with specialist bots from one conversation. Start with **fai**, bring in a planner, writer or reviewer, and keep a useful result: a plan, a draft or an interactive page. Use your eligible Codex/ChatGPT sign-in, a supported API connection or a compatible local model. Choose the context and tools each bot can use.
+A Windows desktop app for putting specialist bots to work in one conversation. Start with **fai** or create a group to research a question, build an app, review code and run tests. Follow the bots' exchanges and open the result inside faibots. Use your eligible Codex/ChatGPT sign-in, a supported API connection or a compatible local model. Choose the role, context and tools each bot can use.
 
 [Website and demo](https://fai-qa.github.io/faibots/) · [Download for Windows](https://github.com/fai-qa/faibots/releases/latest) · [Marketplace](https://fai-qa.github.io/faibots/#marketplace) · [Documentation](https://fai-qa.github.io/faibots/#docs)
 
@@ -33,9 +33,9 @@ The app runs on your PC. Chats, bot profiles and settings are stored on your com
 
 | Start with a goal | Work toward a useful result |
 | --- | --- |
-| **Build a small team** | Give a researcher, writer, planner or reviewer its own role and model. Chat directly or bring bots into a group. |
+| **Build a small team** | Give a developer, researcher, reviewer or QA engineer its own role and model. Chat directly or bring bots into a group. |
 | **Let fai coordinate** | Review proposed specialists, follow their assignments and open their exchanges to see what contributed to the answer. |
-| **Open the output** | Generate a self-contained webpage, checklist or visual report. Interact with it inside faibots, inspect the code and save the HTML. |
+| **Open the output** | Build a self-contained webpage, interactive app or visual report. Interact with it inside faibots, inspect the code and save the HTML. |
 | **Keep project context** | Organize selected sources in a Library and save reviewed results as Pages in the project's Space. |
 | **Choose access** | Connect MCP tools, set permissions and review actions that require approval. |
 | **Bring your work apps** | Browse apps by category, follow a setup guide and use your own Composio sign-in. Authorize each service you need separately. |
@@ -54,13 +54,15 @@ For developers, see the [character component and integration notes](src/renderer
 
 ## See it in action
 
-[Watch the real-run walkthrough](https://fai-qa.github.io/faibots/assets/proof/faibots-real-walkthrough.mp4) · [Open the matching interactive checklist](https://fai-qa.github.io/faibots/assets/proof/open-studio-checklist.html)
+[Watch the 84-second team demo](https://fai-qa.github.io/faibots/assets/proof/faibots-field-supply-demo.mp4) · [Try the repaired Field Supply shop](https://fai-qa.github.io/faibots/assets/proof/field-supply-repaired.html)
 
-A fictional workshop brief became six tasks with owners, a 90-minute agenda, a budget and an interactive HTML checklist. In the actual Codex run, fai called Iris for planning/review and Juno for the deliverable. The page opened inside faibots; its checkboxes, reset and byte-identical HTML export were checked.
+**One broken shop. Three bots. A working result.** Nova repaired a fictional shop's cart while Rook reviewed the code and Pixel independently ran the eight unchanged tests. The baseline had three failures; the repaired core passed all eight. Rook also found two usability bugs: quantity changes lost keyboard focus, and cart updates erased an unfinished discount code. Nova fixed those and produced an interactive HTML preview.
 
-The 25-second video walks through the saved real conversation and result; it does not show generation in real time. This example used an existing Codex subscription sign-in and the source build with the light-theme correction. [Demo scope and setup](https://fai-qa.github.io/faibots/#docs/methodology).
+The recording shows the real group, edit approval, bot exchange, test result and corrected shop inside faibots. Apply SAVE10 to a $48 cart and the total becomes $43.20; changing quantity recalculates the discount.
 
-Try one small planning or writing task of your own. We are looking for our first five outside testers: [tell us the first confusing step](https://github.com/fai-qa/faibots/issues/new) and whether you kept a useful result. Please leave private notes and credentials out of public feedback.
+The 84-second video is an edited, time-compressed source-build run using an existing Codex sign-in. It includes operator follow-ups, an app-adapter correction included in 1.0.2 and a fix after testing the preview. It is not a speed benchmark. [Demo scope and setup](https://fai-qa.github.io/faibots/#docs/methodology).
+
+Try a small build, research, review or testing task of your own. We are looking for our first five outside testers: [tell us the first confusing step](https://github.com/fai-qa/faibots/issues/new) and whether you kept a useful result. Please leave private notes and credentials out of public feedback.
 
 ## Quick start
 
@@ -78,7 +80,7 @@ Use your existing Codex sign-in with an eligible ChatGPT plan, a supported API p
 ## Start with fai
 
 1. The app opens in your chat with **fai**, the main bot. In **Settings**, open **Models & providers**, choose **Add provider**, connect a provider you already use, and press **Test**. Choose its model on **Profile** for fai.
-2. Give fai a job. For example, “Find a bot to edit this product description. If we need an editor, propose one. Bring the revised text back here.”
+2. Give fai a job. For example, “Help repair this local app. Ask a developer to fix the bug, a reviewer to check the change and a tester to run the existing tests. Show me what changed and the result.”
 3. When a new bot is needed, review its role and model in the approval card. A specialist can use the configured default model or the model already assigned to fai.
 4. You can also create bots yourself in **New Bot**, give one a name and a **Label**, and select its model on **Profile**. Open its chat to talk directly to a specialist, or use **New chat** and select both for a group. You can choose several bots in that chat. Reopening the app takes you back to fai.
 
