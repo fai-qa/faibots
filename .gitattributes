@@ -1,0 +1,2 @@
+# Preserve verified built pages and model-output bytes on Windows.
+*.html -text
