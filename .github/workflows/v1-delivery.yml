@@ -1,0 +1,65 @@
+name: faibots 1.0.0 delivery
+
+on:
+  push:
+    branches: [cursor/v1-0-0-delivery]
+
+permissions:
+  contents: read
+
+jobs:
+  delivery:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: d3bd584ace8e4de618e165783671fa22a9d8220e
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.20.0'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Package the reviewed source
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+        run: npm run dist -- --publish never
+      - name: Verify notices and assemble the portable zip
+        shell: pwsh
+        run: |
+          node scripts/windows-notices.cjs dist/faibots-Setup-1.0.0.exe
+          if ($LASTEXITCODE -ne 0) { throw 'Notice verification failed.' }
+          python -B scripts/package-windows-preview.py dist/win-unpacked dist/faibots-windows-x64-1.0.0.zip
+          if ($LASTEXITCODE -ne 0) { throw 'Portable packaging failed.' }
+          $items = @('faibots-Setup-1.0.0.exe', 'faibots-windows-x64-1.0.0.zip') | ForEach-Object {
+            $path = Join-Path dist $_
+            @{name=$_; bytes=(Get-Item -LiteralPath $path).Length; sha256=(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()}
+          }
+          ($items | ForEach-Object { "$($_.sha256)  $($_.name)" }) | Set-Content SHA256SUMS.txt -Encoding utf8NoBOM
+          Get-Content SHA256SUMS.txt
+      - name: Upload the three files to the draft release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $release = gh api repos/fai-qa/faibots/releases/467405302 | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0) { throw 'Draft release was not found.' }
+          if (-not $release.draft) { throw 'Release is not a draft.' }
+          if ($release.prerelease) { throw 'Release is marked as a prerelease.' }
+          if ($release.tag_name -ne 'v1.0.0') { throw 'Unexpected tag.' }
+          if ($release.target_commitish -ne 'd3bd584ace8e4de618e165783671fa22a9d8220e') { throw 'Unexpected target.' }
+          if ($release.name -ne 'faibots 1.0.0') { throw 'Unexpected title.' }
+          $files = @(
+            @{ name = 'faibots-Setup-1.0.0.exe'; path = 'dist/faibots-Setup-1.0.0.exe' },
+            @{ name = 'faibots-windows-x64-1.0.0.zip'; path = 'dist/faibots-windows-x64-1.0.0.zip' },
+            @{ name = 'SHA256SUMS.txt'; path = 'SHA256SUMS.txt' }
+          )
+          foreach ($file in $files) {
+            gh api --method POST -H "Accept: application/vnd.github+json" -H "Content-Type: application/octet-stream" "https://uploads.github.com/repos/fai-qa/faibots/releases/467405302/assets?name=$($file.name)" --input $file.path
+            if ($LASTEXITCODE -ne 0) { throw "Upload failed for $($file.name)" }
+          }
+          $after = gh api repos/fai-qa/faibots/releases/467405302 | ConvertFrom-Json
+          if (-not $after.draft -or $after.prerelease) { throw 'Release did not stay an unpublished draft.' }
