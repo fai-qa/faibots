@@ -62,7 +62,7 @@ python -B scripts/package-windows-preview.py dist/win-unpacked 'dist/faibots-win
 
 The destination directory must exist on the local NTFS volume. The script refuses to replace an existing ZIP, checks required files and notices, includes the capability guide and records the source commit in `Read me.txt`. It prints the completed ZIP's SHA-256 hash.
 
-Users extract the entire archive and run `Open faibots preview.cmd`. The launcher opens a separate preview profile under `%LOCALAPPDATA%\faibots Preview`, retaining the previous preview profile where supported. It does not move or combine the installed app's profile. Use the installed app for registered marketplace links; the portable app supports recipe-file import.
+Users extract the entire archive and run `Open faibots.cmd`. The launcher opens a separate preview profile under `%LOCALAPPDATA%\faibots Preview`, retaining the previous preview profile where supported. It does not move or combine the installed app's profile. Use the installed app for registered marketplace links; the portable app supports recipe-file import.
 
 ## Qualify the exact artifacts
 

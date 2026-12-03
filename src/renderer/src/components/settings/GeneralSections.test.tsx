@@ -24,7 +24,7 @@ describe('About section', () => {
     useData.setState({
       appInfo: {
         name: 'faibots',
-        version: '0.1.0-preview.8',
+        version: '1.0.0',
         platform: 'win32',
         dataDir: 'C:\\Users\\example\\AppData\\Roaming\\faibots'
       }
