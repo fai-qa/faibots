@@ -4,7 +4,7 @@ Your AI team. One conversation.
 
 faibots is an open-source (MIT) Windows x64 app: keep the AI you already use and give the work to a team of specialist bots in one conversation.
 
-[![Illustrative faibots demo: a backpack finder task goes from the prompt to an interactive page you can save.](docs/media/faibots-demo.gif)](https://github.com/user-attachments/assets/311b9125-af84-469c-9ad3-d97595af4855)
+[![Illustrative faibots demo: a backpack finder task goes from the prompt to an interactive page you can save.](docs/media/faibots-demo.gif)](https://fai-qa.github.io/faibots/assets/proof/faibots-campaign.mp4)
 
 Download the latest release (v1.0.2) from the [Releases page](https://github.com/fai-qa/faibots/releases/tag/v1.0.2).
 The installer is unsigned, so Windows SmartScreen may warn you: choose More info, then Run anyway.
