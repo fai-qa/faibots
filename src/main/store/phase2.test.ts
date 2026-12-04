@@ -1,5 +1,8 @@
 // Phase 2 storage: the v1 -> v2 migration, the turn log, routines and the new fields.
 
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createBotRepo } from './bots'
@@ -105,4 +108,24 @@ describe('phase 2 repos', () => {
     store.routines.delete(r.id)
     expect(store.routines.runs({ botId: bot.id })).toEqual([])
   })
+})
+
+it('keeps synchronous FULL when Vitest is unset even if the test sync env is set', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'faibots-sync-default-'))
+  const path = join(dir, 'app.db')
+  const vitest = process.env.VITEST
+  const sync = process.env.FAIBOTS_TEST_SQLITE_SYNCHRONOUS
+  delete process.env.VITEST
+  process.env.FAIBOTS_TEST_SQLITE_SYNCHRONOUS = 'OFF'
+  try {
+    const db = openDatabase(path)
+    expect(db.prepare('pragma synchronous').get()).toEqual({ synchronous: 2 })
+    db.close()
+  } finally {
+    if (vitest === undefined) delete process.env.VITEST
+    else process.env.VITEST = vitest
+    if (sync === undefined) delete process.env.FAIBOTS_TEST_SQLITE_SYNCHRONOUS
+    else process.env.FAIBOTS_TEST_SQLITE_SYNCHRONOUS = sync
+    rmSync(dir, { recursive: true, force: true })
+  }
 })

@@ -21,8 +21,15 @@ import { workBriefs } from '../store/work-briefs'
 import { projectSessionHandlers } from './project-sessions'
 
 let root: string, h: Harness
+// Reopen tests need the same file. Every other case keeps attachments on disk and the
+// database in memory so a Windows file lock cannot spend the test's whole time budget.
+let persistDb = false
 function boot() {
-  h = createHarness({ diskProfile: root, attachments: (dataDir) => createAttachmentStore({ dataDir }) })
+  h = createHarness({
+    diskProfile: root,
+    memoryDatabase: !persistDb,
+    attachments: (dataDir) => createAttachmentStore({ dataDir })
+  })
   mkdirSync(h.services.dataDir, { recursive: true })
   h.services.tools.register(projectResultTool(h.services.store, h.services))
   for (const tool of workBriefTools(h.services.store,h.services.bus,h.services)) h.services.tools.register(tool)
@@ -32,6 +39,7 @@ function boot() {
   )
 }
 beforeEach(() => {
+  persistDb = false
   root = mkdtempSync(join(tmpdir(), 'faibots-project-chat-'))
 })
 afterEach(async () => {
@@ -314,6 +322,7 @@ it('checks visible fork membership, original owner, live source bytes, and exact
 })
 
 it('recovers a committed unsent selection after reopening, and preserves an interrupted started turn without redispatch', async () => {
+  persistDb = true
   const { store, request, chief, dm } = await fixture()
   const queued = queueProjectResult(store, h.services, dm.id, request)
   const started = queueProjectResult(store, h.services, dm.id, { ...request, requestId: randomUUID() })
@@ -404,6 +413,7 @@ it('uses the owner’s explicit Reply action for a new instruction and live evid
 })
 
 it('keeps a selected project request out of later chat history, including after upgrading an old request', async () => {
+  persistDb = true
   const { ipc, store, request, chief, dm } = await fixture()
   const selected = await ipc['session:ask-fai'](request)
   await h.runtime.idle()
@@ -471,6 +481,7 @@ it('shows only the linked project inputs on the work card and withdraws their ti
 })
 
 it('withholds a revoked queued selection on restart before opening any provider turn', async () => {
+  persistDb = true
   const { store, dm, request, source } = await fixture()
   queueProjectResult(store, h.services, dm.id, request)
   store.projectContent.select(request.projectId, store.projectContent.pin(request.projectId, source.id).itemId, false)

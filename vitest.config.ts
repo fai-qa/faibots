@@ -13,6 +13,7 @@ export default defineConfig({
     // Process-recovery tests spawn child workers; bound aggregate startup load.
     maxWorkers: 4,
     include: ['src/**/*.test.ts', 'src/**/*.test.tsx', 'tests/**/*.test.ts'],
+    setupFiles: ['tests/sqlite-sync.setup.ts'],
     environment: 'node'
   }
 })
