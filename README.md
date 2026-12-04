@@ -1,3 +1,18 @@
+# faibots
+
+Your AI team. One conversation.
+
+faibots is an open-source (MIT) Windows x64 app: keep the AI you already use and give the work to a team of specialist bots in one conversation.
+
+[![Illustrative faibots demo: a backpack finder task goes from the prompt to an interactive page you can save.](docs/media/faibots-demo.gif)](https://github.com/user-attachments/assets/311b9125-af84-469c-9ad3-d97595af4855)
+
+Download the latest release (v1.0.2) from the [Releases page](https://github.com/fai-qa/faibots/releases/tag/v1.0.2).
+The installer is unsigned, so Windows SmartScreen may warn you: choose More info, then Run anyway.
+Check the SHA-256 against [SHA256SUMS.txt](https://github.com/fai-qa/faibots/releases/download/v1.0.2/SHA256SUMS.txt).
+
+Your messages and the context sent with them go to the model provider you choose. They also go to any MCP tools you connect.
+Hosted providers' costs and limits apply; local models have no provider bill.
+
 <p align="center">
   <img alt="faibots: Your AI team. One conversation. With fai, the floating open-frame companion." src="docs/media/faibots-fai-hero.svg" width="100%">
 </p>
@@ -17,8 +32,6 @@ Build a small app, research a question or improve a draft. Bring specialist bots
 
 Connect Codex with an eligible ChatGPT account, use a supported API provider, or connect a compatible local model.
 
-[Download for Windows](https://github.com/fai-qa/faibots/releases/latest) · [Website](https://fai-qa.github.io/faibots/) · [GitHub](https://github.com/fai-qa/faibots)
-
 ## See faibots in action
 
 https://github.com/user-attachments/assets/311b9125-af84-469c-9ad3-d97595af4855
@@ -35,7 +48,7 @@ The app runs on Windows x64. Open the [latest release](https://github.com/fai-qa
 
 [Installation help](https://fai-qa.github.io/faibots/#docs/getting-started) · [Website](https://fai-qa.github.io/faibots/)
 
-Connect Codex with an eligible ChatGPT account, use a supported API provider, or connect a compatible local model. Provider costs and limits apply.
+Connect Codex with an eligible ChatGPT account, use a supported API provider, or connect a compatible local model. Hosted providers' costs and limits apply; local models have no provider bill.
 
 ## What you can do
 
@@ -63,8 +76,6 @@ For developers, see the [character component and integration notes](src/renderer
 ## Give your next task a team
 
 Bring a project you want to move forward. Ask your team to build a small app, research a question or improve a draft. Keep their work together, review the result and save what you need.
-
-[Download for Windows](https://github.com/fai-qa/faibots/releases/latest) · [Website](https://fai-qa.github.io/faibots/) · [GitHub](https://github.com/fai-qa/faibots)
 
 ## Quick start
 
