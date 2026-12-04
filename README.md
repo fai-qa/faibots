@@ -4,7 +4,9 @@ Your AI team. One conversation.
 
 faibots is an open-source (MIT) Windows x64 app. Use a supported AI provider or a local model, and give the work to a team of specialist bots in one conversation.
 
-[![Captured from the real faibots app (Linux run) with a test model. Time-compressed.](docs/media/faibots-demo-film-poster.png)](https://fai-qa.github.io/faibots/assets/proof/faibots-demo-film.mp4)
+[![Captured from the real faibots app (Linux run) with a test model. Time-compressed.](docs/media/faibots-demo-film.gif)](https://fai-qa.github.io/faibots/assets/proof/faibots-demo-film.mp4)
+
+**From a task to work you can use.**
 
 Captured from the real faibots app (Linux run) with a test model. Time-compressed.
 
