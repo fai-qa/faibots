@@ -2,13 +2,13 @@
 
 Your AI team. One conversation.
 
-faibots is an open-source (MIT) Windows x64 app: keep the AI you already use and give the work to a team of specialist bots in one conversation.
+faibots is an open-source (MIT) Windows x64 app. Use a supported AI provider or a local model, and give the work to a team of specialist bots in one conversation.
 
-[![Illustrative faibots demo: a backpack finder task goes from the prompt to an interactive page you can save.](docs/media/faibots-demo.gif)](https://fai-qa.github.io/faibots/assets/proof/faibots-campaign.mp4)
+[![Illustrative faibots demo: a backpack finder task goes from the prompt to an interactive page you can save.](docs/media/faibots-demo.gif)](https://github.com/fai-qa/faibots/releases/latest)
 
-Download the latest release (v1.0.2) from the [Releases page](https://github.com/fai-qa/faibots/releases/tag/v1.0.2).
+Download the latest release from the [Releases page](https://github.com/fai-qa/faibots/releases/latest).
 The installer is unsigned, so Windows SmartScreen may warn you: choose More info, then Run anyway.
-Check the SHA-256 against [SHA256SUMS.txt](https://github.com/fai-qa/faibots/releases/download/v1.0.2/SHA256SUMS.txt).
+Check the SHA-256 against [SHA256SUMS.txt](https://github.com/fai-qa/faibots/releases/latest/download/SHA256SUMS.txt).
 
 Your messages and the context sent with them go to the model provider you choose. They also go to any MCP tools you connect.
 Hosted providers' costs and limits apply; local models have no provider bill.
