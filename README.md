@@ -1,3 +1,5 @@
+# faibots
+
 Your AI team. One conversation.
 
 faibots is an open-source (MIT) Windows x64 app. Use a supported AI provider or a local model, and give the work to a team of specialist bots in one conversation.
@@ -24,8 +26,6 @@ Hosted providers' costs and limits apply; local models have no provider bill.
   <a href="https://github.com/fai-qa/faibots/releases"><img alt="latest release" src="https://img.shields.io/github/v/release/fai-qa/faibots?include_prereleases&color=2868F0&labelColor=222222"></a>
   <img alt="platform: Windows" src="https://img.shields.io/badge/platform-Windows-2868F0?labelColor=222222">
 </p>
-
-# faibots
 
 **Keep the AI you already use. Give the work to a team.**
 
