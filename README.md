@@ -4,7 +4,9 @@ Your AI team. One conversation.
 
 faibots is an open-source (MIT) Windows x64 app. Use a supported AI provider or a local model, and give the work to a team of specialist bots in one conversation.
 
-[![Illustrative faibots demo: a backpack finder task goes from the prompt to an interactive page you can save.](docs/media/faibots-demo.gif)](https://github.com/fai-qa/faibots/releases/latest)
+[![Captured from the real faibots app (Linux run) with a test model. Time-compressed.](docs/media/faibots-demo-film-poster.png)](https://fai-qa.github.io/faibots/assets/proof/faibots-demo-film.mp4)
+
+Captured from the real faibots app (Linux run) with a test model. Time-compressed.
 
 Download the latest release from the [Releases page](https://github.com/fai-qa/faibots/releases/latest).
 
@@ -35,9 +37,7 @@ Connect Codex with an eligible ChatGPT account, use a supported API provider, or
 
 ## See faibots in action
 
-https://github.com/user-attachments/assets/311b9125-af84-469c-9ad3-d97595af4855
-
-[Watch the 32-second product film](https://fai-qa.github.io/faibots/assets/proof/faibots-campaign.mp4) · [Download the video](docs/media/faibots-campaign-landscape.mp4?raw=true)
+[Watch the 31-second demo film](https://fai-qa.github.io/faibots/assets/proof/faibots-demo-film.mp4)
 
 ## Download
 
