@@ -15,6 +15,12 @@ export function openDatabase(path: string, migrations: string[] = MIGRATIONS): D
     // Opening a second process can contend while enabling WAL, before migration.
     db.exec('pragma busy_timeout = 5000')
     if (path !== ':memory:') db.exec('pragma journal_mode = wal')
+    // Production keeps SQLite's default synchronous=FULL. Vitest sets this env so test
+    // commits are still written and reopened without a full disk flush on every transaction.
+    const testSynchronous = process.env.FAIBOTS_TEST_SQLITE_SYNCHRONOUS
+    if (path !== ':memory:' && (testSynchronous === 'OFF' || testSynchronous === 'NORMAL')) {
+      db.exec(`pragma synchronous = ${testSynchronous}`)
+    }
     db.exec('pragma foreign_keys = on')
     if (!preExisting || schemaVersion(db) >= migrations.length) {
       migrate(db, migrations)
