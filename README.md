@@ -4,9 +4,13 @@ Your AI team. One conversation.
 
 faibots is an open-source (MIT) Windows x64 app. Use a supported AI provider or a local model, and give the work to a team of specialist bots in one conversation.
 
-[![Illustrative faibots demo: a backpack finder task goes from the prompt to an interactive page you can save.](docs/media/faibots-demo.gif)](https://github.com/fai-qa/faibots/releases/latest)
+[![Recorded in a faibots development build with a test model.](docs/media/faibots-demo-film.gif)](https://github.com/fai-qa/faibots/releases/latest)
 
-Download the latest release from the [Releases page](https://github.com/fai-qa/faibots/releases/latest).
+**From a task to work you can use.**
+
+Recorded in a faibots development build with a test model.
+
+Download the latest release from the [Releases page](https://github.com/fai-qa/faibots/releases/latest). [Watch the 33-second film](https://fai-qa.github.io/faibots/assets/proof/faibots-demo-film.mp4)
 
 The installer is unsigned, so Windows SmartScreen may warn you: choose More info, then Run anyway.
 
@@ -32,12 +36,6 @@ Hosted providers' costs and limits apply; local models have no provider bill.
 Build a small app, research a question or improve a draft. Bring specialist bots together in one Windows conversation, with the AI connection you choose. Choose their roles and tools, then keep useful code, research and interactive pages.
 
 Connect Codex with an eligible ChatGPT account, use a supported API provider, or connect a compatible local model.
-
-## See faibots in action
-
-https://github.com/user-attachments/assets/311b9125-af84-469c-9ad3-d97595af4855
-
-[Watch the 32-second product film](https://fai-qa.github.io/faibots/assets/proof/faibots-campaign.mp4) · [Download the video](docs/media/faibots-campaign-landscape.mp4?raw=true)
 
 ## Download
 
