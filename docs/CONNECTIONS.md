@@ -4,7 +4,7 @@ Open **Settings → Apps & connections**. Discover apps is organized around the 
 
 ## Composio browser sign-in
 
-1. Choose an app such as Gmail, Slack or Google Drive and read its setup guide.
+1. Choose the app you want to use and read its setup guide. Google Sheets, Google Slides and Figma offer starter tasks that read the file or range you select.
 2. Select **Sign in to Composio**. Your browser opens the account authorization flow. Review its requested access before continuing.
 3. Return to faibots. The connection becomes ready after sign-in succeeds and its tools load. You can cancel a pending sign-in or retry after a failure.
 4. Copy the example request into a bot's chat. The bot must have access to this connector. Follow any separate authorization flow for the service you want to use.

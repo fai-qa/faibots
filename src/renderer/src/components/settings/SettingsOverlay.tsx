@@ -4,6 +4,7 @@ import { AlarmClock, ChartColumn, Cpu, Info, Palette, Plug, Settings, ShieldChec
 import { useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useUi, type SettingsSection } from '../../store/ui'
+import { APP_CATALOG } from '../../lib/app-catalog'
 import { IconButton } from '../ui/Button'
 import { useFocusTrap } from '../ui/Dialog'
 import { BackgroundSection, UsageSection } from './AutomationSections'
@@ -27,7 +28,7 @@ export const SETTINGS_SECTIONS: { id: SettingsSection; label: string; icon: Luci
 
 const SECTION_KEYWORDS: Partial<Record<SettingsSection, string>> = {
   general: 'name notifications sound default model', providers: 'codex chatgpt subscription api key local ollama claude',
-  connectors: 'apps integrations connectors mcp gmail slack drive notion github calendar composio oauth sign in',
+  connectors: `apps integrations connectors mcp composio oauth sign in ${APP_CATALOG.map(app => app.name).join(' ')}`,
   plugins: 'skills bundles import json', permissions: 'privacy safety approval ask access', background: 'schedule automation webhook',
   workspace: 'files folder memory context history', appearance: 'dark light system theme', about: 'version update data support'
 }
