@@ -5,6 +5,8 @@ describe('app discovery', () => {
   it('combines business categories with case-insensitive task search', () => {
     expect(filterApps(' EMAIL ', 'Communication').map((app) => app.id)).toEqual(['gmail'])
     expect(filterApps('Google', 'Planning').map((app) => app.id)).toEqual(['google-calendar'])
+    expect(filterApps('Google', 'Documents').map((app) => app.id)).toEqual(['google-drive', 'google-sheets', 'google-slides'])
+    expect(filterApps('Figma', 'Design').map((app) => app.route)).toEqual(['composio'])
     expect(filterApps('unknown service', 'All apps')).toEqual([])
   })
   it('matches the exact Composio endpoint rather than a lookalike or credential-bearing URL', () => {

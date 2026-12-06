@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ArrowLeft, ArrowUpRight, CalendarDays, Check, Code2, Copy, Folder, Globe, LayoutList, Mail, MessageSquare, NotebookPen, Search, ShieldCheck } from 'lucide-react'
+import { ArrowLeft, ArrowUpRight, CalendarDays, Check, Code2, Copy, Folder, Globe, LayoutList, Mail, MessageSquare, NotebookPen, PenTool, Presentation, Search, Sheet, ShieldCheck } from 'lucide-react'
 import type { McpServerConfig } from '@shared/domain'
 import { APP_CATEGORIES, filterApps, isComposioConnection, COMPOSIO_URL, type AppCategory, type AppListing } from '../../lib/app-catalog'
 import { CONNECTOR_PRESETS } from '../../lib/connector-presets'
@@ -11,7 +11,7 @@ import { Button } from '../ui/Button'
 import { TextInput } from '../ui/Field'
 import { Badge } from '../ui/Badge'
 
-const ICONS = { mail: Mail, message: MessageSquare, folder: Folder, notebook: NotebookPen, calendar: CalendarDays, code: Code2, board: LayoutList, globe: Globe }
+const ICONS = { mail: Mail, message: MessageSquare, folder: Folder, sheet: Sheet, presentation: Presentation, design: PenTool, notebook: NotebookPen, calendar: CalendarDays, code: Code2, board: LayoutList, globe: Globe }
 type AuthState = { state: 'not-connected' | 'signed-in' | 'connecting' | 'error'; canSignIn: boolean; message?: string }
 
 export function ComposioConnection({ server }: { server?: McpServerConfig }) {
