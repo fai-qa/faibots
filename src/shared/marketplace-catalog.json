@@ -2963,7 +2963,7 @@
       "summary": "Keep acquisition, meetings, activation and expansion work coherent for a named account.",
       "creator": "fai",
       "featured": false,
-      "sha256": "d67e92ac0585fb53d3228621e729f57ba379c6298c8b6623ec31af1fddee6f8c",
+      "sha256": "92f9fb4612f4b30722f6c6a905945e745ae7e179e65bedf0c07163b38b2fba43",
       "starterPrompt": "Organize this account's current stage and requests, then prepare the drafts I need for review.",
       "deliverable": "Account ledger, stage-specific actions, meeting preparation and unsent commercial/support drafts.",
       "requirements": "Approved account scope, product/pricing facts, customer context and local storage. Authorized mail/calendar reads for live replies and scheduling proposals; notes/usage/billing exports offer bounded alternatives.",
@@ -2983,7 +2983,7 @@
           {
             "name": "run-customer-journey-workspace",
             "description": "Keep acquisition, meetings, activation and expansion work coherent for a named account.",
-            "content": "# Workflow\n1. Establish the evidenced lifecycle stage and reconcile contacts, messages, commitments and outstanding requests.\n2. Choose the relevant lane—outreach, meeting prep, follow-up, onboarding, support, renewal or expansion—instead of executing every lane.\n3. Prepare the relevant draft or action packet using sourced product facts and approved tone.\n4. Use only approved commercial terms; escalate unresolved policy, contract or billing questions to a responsible human.\n5. Compare dated usage with customer goals without inventing causal impact or purchasing intent.\n6. Keep drafts, approved actions and confirmed completed events distinct; recurring work remains off without a requested supported runtime.\n\n## Done when\n- Actions match the real account stage and contain no conflicting dates, prices or commitments.\n- Every completed-state claim has a real event; drafts and proposals are clearly separate.\n\n## Boundaries\n- Do not send, book/cancel meetings, sign terms, issue refunds or spend funds.\n- Do not promise capabilities, concessions or support outcomes beyond approved evidence."
+            "content": "# Workflow\n1. Establish the evidenced lifecycle stage and reconcile contacts, messages, commitments and outstanding requests.\n2. Choose the relevant lane: outreach, meeting prep, follow-up, onboarding, support, renewal or expansion, instead of executing every lane.\n3. Prepare the relevant draft or action packet using sourced product facts and approved tone.\n4. Use only approved commercial terms; escalate unresolved policy, contract or billing questions to a responsible human.\n5. Compare dated usage with customer goals without inventing causal impact or purchasing intent.\n6. Keep drafts, approved actions and confirmed completed events distinct; recurring work remains off without a requested supported runtime.\n\n## Done when\n- Actions match the real account stage and contain no conflicting dates, prices or commitments.\n- Every completed-state claim has a real event; drafts and proposals are clearly separate.\n\n## Boundaries\n- Do not send, book/cancel meetings, sign terms, issue refunds or spend funds.\n- Do not promise capabilities, concessions or support outcomes beyond approved evidence."
           }
         ],
         "mcpServers": [],
