@@ -1,8 +1,9 @@
 // Real Electron window/IPC, synthetic protocol events, and a disposable profile.
-// Does not register a protocol, change sign-in settings, or use a model provider.
+// No protocol registration or real provider. A loopback fixture checks routine execution.
 const assert = require('node:assert/strict')
 const { spawn } = require('node:child_process')
 const { createHash } = require('node:crypto')
+const { createServer } = require('node:http')
 const { mkdirSync, mkdtempSync, readFileSync, writeFileSync } = require('node:fs')
 const { release, tmpdir } = require('node:os')
 const { join, resolve } = require('node:path')
@@ -14,10 +15,13 @@ const sourceRoot = resolve(__dirname, '..')
 const appRoot = process.env.FAIBOTS_MARKETPLACE_APP_ROOT || sourceRoot
 const catalog = JSON.parse(readFileSync(join(sourceRoot, 'src/shared/marketplace-catalog.json'), 'utf8'))
 const entry = catalog.entries.find(item => item.id === 'research-brief')
+const routineEntry = catalog.entries.find(item => item.id === 'inbox-signal')
 assert(entry, 'The original research recipe must be in the bundled catalog')
 assert.equal(createHash('sha256').update(JSON.stringify(entry.recipe)).digest('hex'), entry.sha256)
 const protocolUrl = `faibots://marketplace/import?id=${entry.id}&version=${entry.version}&sha256=${entry.sha256}`
 const checks = []
+const fixtureModel = 'marketplace-routine-fixture'
+const fixtureReply = 'Fixture: review 2 fictional messages, keep drafts local, and report remaining follow-ups.'
 function passed(name) { checks.push(name); console.log(`PASS ${name}`) }
 
 async function until(check, description) {
@@ -28,6 +32,83 @@ async function until(check, description) {
     await delay(50)
   }
   assert.fail(`Timed out waiting for ${description}`)
+}
+
+async function checkRoutine(window, app, profile, base) {
+  const invoke = (channel, args) => window.webContents.executeJavaScript(
+    `window.faibots.invoke(${JSON.stringify(channel)}, ${JSON.stringify(args)})`
+  )
+  assert.equal(app.getPath('userData'), profile)
+  const recipe = routineEntry?.recipe
+  assert(recipe?.routines?.length >= 2, 'The inbox recipe must contain distinct recurring jobs')
+  const preview = await invoke('bots:preview-recipe', { recipe })
+  assert.deepEqual(preview.recipe.routines, recipe.routines)
+  const plain = await invoke('bots:import-recipe', { recipe })
+  assert.deepEqual(await invoke('routines:list', { botId: plain.id }), [])
+  const bot = await invoke('bots:import-recipe', { recipe, options: { includeRoutines: true } })
+  assert.deepEqual(bot.mcpServerIds, [])
+  const routines = await invoke('routines:list', { botId: bot.id })
+  assert.equal(routines.length, recipe.routines.length)
+  for (const routine of routines) {
+    const original = recipe.routines.find(candidate => candidate.name === routine.name)
+    assert(original, `Unexpected routine: ${routine.name}`)
+    assert.equal(routine.prompt, original.prompt)
+    assert.deepEqual(routine.schedule, original.schedule)
+    assert.equal(routine.enabled, false)
+    assert.equal(routine.webhookEnabled, false)
+    assert.equal(routine.nextRunAt, undefined)
+  }
+  assert.deepEqual(await invoke('routines:runs', { botId: bot.id }), [])
+  passed('native JSON import requires opt-in and saves every routine disabled without a scheduled run')
+
+  const provider = await invoke('providers:save', {
+    kind: 'openai-compatible', label: 'Marketplace routine fixture', enabled: true,
+    baseUrl: base + '/v1', defaultModelId: fixtureModel
+  })
+  await invoke('bots:update', { id: bot.id, patch: { model: { providerId: provider.id, modelId: fixtureModel } } })
+  const routine = routines.find(candidate => candidate.schedule.kind !== 'manual')
+  assert(routine, 'Expected at least one schedule to test')
+  const started = await invoke('routines:run-now', { id: routine.id })
+  const result = await until(async () => {
+    const run = (await invoke('routines:runs', { routineId: routine.id })).find(item => item.id === started.id)
+    return run && run.status !== 'running' ? run : null
+  }, 'routine run completed')
+  assert.equal(result.status, 'done', result.error || result.summary)
+  assert.equal(result.trigger, 'manual')
+  assert.equal(result.taskPrompt, routine.prompt)
+  assert(result.conversationId && result.entryId)
+  const conversation = await invoke('conv:entries', { conversationId: result.conversationId })
+  assert(conversation.entries.some(item => item.kind === 'message' && item.author.kind === 'bot' && item.text === fixtureReply))
+  const after = await invoke('routines:list', { botId: bot.id })
+  assert(after.every(item => !item.enabled && item.nextRunAt === undefined))
+  passed('native Run now delivers the imported task and saves the loopback reply without enabling its schedule')
+}
+
+async function startFixture() {
+  const prompts = []
+  const server = createServer(async (req, res) => {
+    if (req.url === '/v1/models') {
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ object: 'list', data: [{ id: fixtureModel, object: 'model' }] }))
+      return
+    }
+    if (req.method !== 'POST' || req.url !== '/v1/chat/completions') { res.writeHead(404).end(); return }
+    try {
+      let body = ''
+      for await (const chunk of req) body += chunk
+      prompts.push(JSON.stringify(JSON.parse(body).messages))
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      const chunk = (delta, finish_reason) => JSON.stringify({
+        id: 'routine-fixture', object: 'chat.completion.chunk', created: 0,
+        model: fixtureModel, choices: [{ index: 0, delta, finish_reason }]
+      })
+      res.end(`data: ${chunk({ role: 'assistant', content: fixtureReply }, null)}\n\ndata: ${chunk({}, 'stop')}\n\ndata: [DONE]\n\n`)
+    } catch {
+      res.writeHead(400).end()
+    }
+  })
+  await new Promise((done, fail) => server.once('error', fail).listen(0, '127.0.0.1', done))
+  return { server, prompts, base: `http://127.0.0.1:${server.address().port}` }
 }
 
 async function checkDesktop(window, app, mode, profile, diagnostics) {
@@ -165,7 +246,7 @@ function runDesktop() {
   const mode = process.env.FAIBOTS_MARKETPLACE_SMOKE_MODE
   const profile = process.env.FAIBOTS_MARKETPLACE_SMOKE_PROFILE
   const output = process.env.FAIBOTS_MARKETPLACE_SMOKE_OUTPUT
-  assert(['cold', 'reopen'].includes(mode) && profile && output, 'Use this script through its Node runner')
+  assert(['cold', 'reopen', 'routines'].includes(mode) && profile && output, 'Use this script through its Node runner')
   assert(process.argv.includes(`--user-data-dir=${profile}`), 'An explicit disposable profile is required')
   app.setPath('userData', profile)
   delete process.env.ELECTRON_RENDERER_URL
@@ -192,15 +273,16 @@ function runDesktop() {
       if (started) return
       started = true
       try {
-        await checkDesktop(window, app, mode, profile, diagnostics)
+        if (mode === 'routines') await checkRoutine(window, app, profile, process.env.FAIBOTS_MARKETPLACE_FIXTURE)
+        else await checkDesktop(window, app, mode, profile, diagnostics)
         assert.equal(diagnostics.registryAttempts, 0)
-        passed('no protocol registration or provider activation')
+        passed('no protocol registration or real provider activation')
         writeFileSync(join(output, `${mode}.json`), JSON.stringify({ mode, windows: release(), electron: process.versions.electron,
           recipeSha256: entry.sha256,
           testedMainSha256: createHash('sha256').update(readFileSync(join(appRoot, 'out/main/index.js'))).digest('hex'),
           testedAppRoot: appRoot,
           profile, checks, diagnostics,
-          limitations: ['Protocol events are synthetic; browser-to-installed-app OS dispatch is not exercised.', 'No installer, registry association, provider, or existing user profile was used.'] }, null, 2))
+          limitations: ['Protocol events are synthetic; browser-to-installed-app OS dispatch is not exercised.', 'The routine uses a loopback model fixture and a new profile; real provider output quality is not evaluated.'] }, null, 2))
         app.quit()
       } catch (error) {
         console.error(error)
@@ -221,17 +303,28 @@ async function runSmoke() {
   const profile = join(output, 'profile')
   mkdirSync(profile)
   console.log(`Marketplace smoke evidence: ${output}`)
-  for (const mode of ['cold', 'reopen']) {
-    const args = [__filename, `--user-data-dir=${profile}`, ...(mode === 'cold' ? [protocolUrl] : [])]
-    const env = { ...process.env, FAIBOTS_MARKETPLACE_SMOKE_MODE: mode, FAIBOTS_MARKETPLACE_SMOKE_PROFILE: profile,
-      FAIBOTS_MARKETPLACE_SMOKE_OUTPUT: output, FAIBOTS_SMOKE_ELECTRON: electron }
-    delete env.ELECTRON_RUN_AS_NODE
-    const exitCode = await new Promise((done, fail) => {
-      const child = spawn(electron, args, { env, stdio: 'inherit', windowsHide: true, timeout: 60_000 })
-      child.once('error', fail)
-      child.once('close', done)
-    })
-    assert.equal(exitCode, 0, `Electron did not complete ${mode}; see ${output}`)
+  const fixture = await startFixture()
+  try {
+    for (const mode of ['cold', 'reopen', 'routines']) {
+      const runProfile = mode === 'routines' ? join(output, 'routine-profile') : profile
+      if (mode === 'routines') mkdirSync(runProfile)
+      const args = [__filename, `--user-data-dir=${runProfile}`, ...(mode === 'cold' ? [protocolUrl] : [])]
+      const env = { ...process.env, FAIBOTS_MARKETPLACE_SMOKE_MODE: mode, FAIBOTS_MARKETPLACE_SMOKE_PROFILE: runProfile,
+        FAIBOTS_MARKETPLACE_SMOKE_OUTPUT: output, FAIBOTS_SMOKE_ELECTRON: electron, FAIBOTS_MARKETPLACE_FIXTURE: fixture.base }
+      delete env.ELECTRON_RUN_AS_NODE
+      const exitCode = await new Promise((done, fail) => {
+        const child = spawn(electron, args, { env, stdio: 'inherit', windowsHide: true, timeout: 60_000 })
+        child.once('error', fail)
+        child.once('close', done)
+      })
+      assert.equal(exitCode, 0, `Electron did not complete ${mode}; see ${output}`)
+      assert.equal(fixture.prompts.length, mode === 'routines' ? 1 : 0)
+    }
+    const scheduled = routineEntry.recipe.routines.find(routine => routine.schedule.kind !== 'manual')
+    assert(fixture.prompts[0].includes(JSON.stringify(scheduled.prompt).slice(1, -1)),
+      'The exact imported prompt must reach the loopback fixture')
+  } finally {
+    fixture.server.close()
   }
   console.log(`Marketplace smoke passed; evidence: ${output}`)
 }
