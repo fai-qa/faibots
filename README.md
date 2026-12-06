@@ -109,7 +109,7 @@ Tools and connectors can access additional information according to their permis
 
 Browse the [marketplace](https://fai-qa.github.io/faibots/#marketplace), choose a role and review its instructions. Select **Add to faibots** to open the installed app, review the import and choose **Create bot from recipe**. Assign a model in the new bot's **Profile** before chatting.
 
-The catalogue currently contains eight original starter recipes. Imports create local bots; they do not run a task or connect an account. If the browser cannot open the app, use **Add it another way → Download recipe JSON**, then **Profile → Import recipe**. This also supports the portable app. See the [marketplace guide](docs/CAPABILITIES.md#add-a-marketplace-bot).
+The catalogue contains original fai recipes for different roles and working methods. Imports create local bots; they do not run a task or connect an account. If a recipe is newer than your installed app, or the browser cannot open the app, choose **Download recipe JSON** on its detail page, then **Profile → Import recipe** in faibots. Review it and choose **Create bot from recipe**. This also supports the portable app. See the [marketplace guide](docs/CAPABILITIES.md#add-a-marketplace-bot).
 
 ## Connect your work apps
 

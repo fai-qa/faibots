@@ -4,6 +4,8 @@ import type { BotRecipe } from '@shared/domain'
 import type { MarketplaceIdentity, MarketplaceEntrySummary } from '@shared/marketplace'
 
 export const MAX_MARKETPLACE_URL_LENGTH = 512
+// Retain the original recipes alongside the expanded role collection, with a bounded catalog.
+export const MAX_MARKETPLACE_ENTRIES = 128
 const slug = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 const digest = /^[a-f0-9]{64}$/
 const version = /^(?:0|[1-9]\d{0,5})\.(?:0|[1-9]\d{0,5})\.(?:0|[1-9]\d{0,5})$/
@@ -29,10 +31,10 @@ export interface CatalogEntry extends MarketplaceEntrySummary { recipe: BotRecip
 /** The only recipe source for protocol links is this app's bundled, verified catalog. */
 export function createMarketplaceCatalog(input: unknown = bundledCatalog): ReadonlyMap<string, CatalogEntry> {
   const data = input as typeof bundledCatalog
-  if (!data || data.format !== 'faibots.marketplace' || data.version !== 1 || !Array.isArray(data.entries) || data.entries.length > 100) throw new Error('The bundled marketplace catalog is invalid.')
+  if (!data || data.format !== 'faibots.marketplace' || data.version !== 1 || !Array.isArray(data.entries) || data.entries.length > MAX_MARKETPLACE_ENTRIES) throw new Error('The bundled marketplace catalog is invalid.')
   const entries = new Map<string, CatalogEntry>()
   for (const entry of data.entries) {
-    if (!entry || typeof entry.id !== 'string' || entry.id.length > 80 || !slug.test(entry.id) || !version.test(entry.version) || !digest.test(entry.sha256) || entries.has(entry.id) || typeof entry.name !== 'string' || !entry.name || entry.name.length > 120 || entry.creator !== 'fai' || !entry.recipe || entry.recipe.format !== 'faibots.bot-recipe' || entry.recipe.version !== 1 || createHash('sha256').update(JSON.stringify(entry.recipe)).digest('hex') !== entry.sha256) throw new Error('The bundled marketplace catalog is invalid.')
+    if (!entry || typeof entry.id !== 'string' || entry.id.length > 80 || !slug.test(entry.id) || typeof entry.version !== 'string' || !version.test(entry.version) || typeof entry.sha256 !== 'string' || !digest.test(entry.sha256) || entries.has(entry.id) || typeof entry.name !== 'string' || !entry.name || entry.name.length > 120 || entry.creator !== 'fai' || !entry.recipe || entry.recipe.format !== 'faibots.bot-recipe' || entry.recipe.version !== 1 || createHash('sha256').update(JSON.stringify(entry.recipe)).digest('hex') !== entry.sha256) throw new Error('The bundled marketplace catalog is invalid.')
     entries.set(entry.id, structuredClone(entry) as CatalogEntry)
   }
   return entries

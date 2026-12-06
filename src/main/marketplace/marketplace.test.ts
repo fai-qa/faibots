@@ -8,17 +8,29 @@ import { describe, expect, it, vi } from 'vitest'
 import bundledCatalog from '@shared/marketplace-catalog.json'
 import type { Bot } from '@shared/domain'
 import type { RecipeService } from '../contracts'
-import { createMarketplaceCatalog, parseMarketplaceUrl, resolveMarketplaceEntry } from './catalog'
+import { createMarketplaceCatalog, MAX_MARKETPLACE_ENTRIES, parseMarketplaceUrl, resolveMarketplaceEntry } from './catalog'
 import { createMarketplaceHandoff, MAX_MARKETPLACE_PENDING } from './service'
 import { installMarketplaceProtocol } from './protocol'
 import { createRecipeService } from '../recipes/recipes'
 import { createMemoryService } from '../memory/memory'
 import { createSkillService } from '../skills/skills'
+import { buildSystemPrompt } from '../agent/prompt'
 import { openStore } from '../store'
 import { fakeBus } from '../store/test-helpers'
 
 const catalog = createMarketplaceCatalog()
 const first = [...catalog.values()][0]!
+// Published entries must remain unchanged so older installed apps can still open their links.
+const publishedEntryDigests: Record<string, string> = {
+  'research-brief': '7394e2c2730b773410857697f857e41b0f074cbb1309dd4b49e6f5ebcddeed4f',
+  'release-reviewer': 'c6a5250c34ac660627ac8d962a16230cbf88484ec7418281c150d88bb2425b81',
+  'writing-editor': 'f744705215396511ab4c020e0e8f0bf076e8ce2bea913ecbef76c11550ab27c4',
+  'project-planner': 'f32c1bd1d49660bd84f4be93f9605bff68f67bca06698e74dfced3e1e0159fff',
+  'meeting-notes': '3a40384be7d0d2ee0bd37c4b2e276fe5712f65f65ddb7415a0574668f8289ca5',
+  'data-explainer': '022895be5efd871b5662862973e07c0b1c0a1fda9a78bc2443330a5239ce4625',
+  'design-critic': '4debce293b7755d6a52f0fe02c2a67d4a99a4cc7c98baabca9de43f4e1da145c',
+  'weekly-planner': 'b3bc8fe4069d3470a5c87216c2f55f9c4af4b7f464df87992bd08b15c6274a48'
+}
 const link = (entry = first) => `faibots://marketplace/import?id=${entry.id}&version=${entry.version}&sha256=${entry.sha256}`
 const bot = { id: 'synthetic-bot', name: 'Synthetic bot' } as Bot
 function fixture() {
@@ -32,6 +44,23 @@ function fixture() {
 }
 
 describe('marketplace URL and bundled catalog boundary', () => {
+  it.each(Object.entries(publishedEntryDigests))('preserves the published %s entry', (id, expected) => {
+    const entry = catalog.get(id)
+    expect(entry).toBeDefined()
+    expect(createHash('sha256').update(JSON.stringify(entry)).digest('hex')).toBe(expected)
+  })
+
+  it('accepts a full bounded collection and rejects one extra entry', () => {
+    const entries = Array.from({ length: MAX_MARKETPLACE_ENTRIES }, (_, index) => ({ ...first, id: `bounded-${index}` }))
+    expect(createMarketplaceCatalog({ ...bundledCatalog, entries }).size).toBe(MAX_MARKETPLACE_ENTRIES)
+    expect(() => createMarketplaceCatalog({ ...bundledCatalog, entries: [...entries, { ...first, id: 'over-limit' }] })).toThrow(/catalog is invalid/)
+  })
+
+  it.each(['version', 'sha256'] as const)('rejects non-string %s identities without coercing them', field => {
+    const entry = { ...first, [field]: { toString: () => first[field] } }
+    expect(() => createMarketplaceCatalog({ ...bundledCatalog, entries: [entry] })).toThrow(/catalog is invalid/)
+  })
+
   it('resolves exact known identities with either query order', () => {
     const identity = parseMarketplaceUrl(link())
     expect(resolveMarketplaceEntry(catalog, identity)).toEqual(first)
@@ -189,7 +218,7 @@ describe('marketplace review ownership', () => {
   })
 })
 
-it('imports every bundled recipe through the existing conservative service in disposable storage', () => {
+it.each([...catalog.values()])('imports $id through reviewed handoff and portable JSON with matching instructions', entry => {
   const dir = mkdtempSync(join(tmpdir(), 'faibots-marketplace-'))
   const store = openStore(':memory:', { homeDir: dir })
   try {
@@ -197,17 +226,54 @@ it('imports every bundled recipe through the existing conservative service in di
     const skills = createSkillService({ dataDir: join(dir, 'data'), homeDir: dir, store, bus: fakeBus() })
     const recipes = createRecipeService({ store, memory, skills, mcp: { list: () => [] } })
     const f = createMarketplaceHandoff({ recipes: () => recipes, notify: () => {}, focus: () => {}, imported: () => {} })
-    for (const entry of catalog.values()) {
-      f.acceptUrl(link(entry))
-      const preview = f.pending()!
-      expect(preview.kind).toBe('recipe')
-      const created = f.importRecipe(preview.token)
-      expect(created).toMatchObject({ name: entry.name, isPrimary: false, mcpServerIds: [], toolPermissions: {} })
+    f.acceptUrl(link(entry))
+    const preview = f.pending()!
+    expect(preview.kind).toBe('recipe')
+    const fromHandoff = f.importRecipe(preview.token)
+    // Downloaded recipes use the same v1 service without requiring a bundled identity.
+    const downloaded = JSON.parse(JSON.stringify(entry.recipe))
+    expect(recipes.previewRecipe(downloaded).recipe).toEqual(entry.recipe)
+    const fromFile = recipes.importRecipe(downloaded)
+    expect(fromFile.id).not.toBe(fromHandoff.id)
+    for (const created of [fromHandoff, fromFile]) {
+      expect(created).toMatchObject({
+        name: entry.recipe.profile.name, label: entry.recipe.profile.label,
+        description: entry.recipe.profile.description, soul: entry.recipe.soul,
+        avatar: { color: entry.recipe.profile.avatarColor, shape: entry.recipe.profile.avatarShape },
+        isPrimary: false, mcpServerIds: [], toolPermissions: {}
+      })
       expect(memory.getProfile(created.id).content).toBe('')
       expect(memory.list(created.id)).toEqual([])
-      expect(skills.list(created.id).length).toBeGreaterThan(0)
-      f.dismiss(preview.token)
+      expect(store.routines.list(created.id)).toEqual([])
+      const actualSkills = skills.list(created.id).map(skill => {
+        const full = skills.get(skill.id)
+        expect(full.ownerBotId).toBe(created.id)
+        return { name: full.name, description: full.description, content: full.body.trimEnd() }
+      }).sort((a, b) => a.name.localeCompare(b.name))
+      const expectedSkills = entry.recipe.skills.map(skill => ({ ...skill, content: skill.content.trimEnd() }))
+        .sort((a, b) => a.name.localeCompare(b.name))
+      expect(actualSkills).toEqual(expectedSkills)
+      const system = buildSystemPrompt({
+        bot: created,
+        conversation: {
+          id: 'recipe-test', kind: 'dm', title: created.name, botIds: [created.id],
+          notes: '', lastEntryAt: 0, unreadCount: 0, createdAt: 0, updatedAt: 0
+        },
+        others: [], userName: 'Test operator', memoryBlock: '',
+        skillsBlock: skills.promptBlock(created.id), mcpInstructions: '',
+        workspaceDir: dir, now: new Date(0), platform: 'win32', engine: 'native'
+      })
+      expect(system.stable).toContain(created.soul)
+      for (const skill of expectedSkills) expect(system.stable).toContain(skill.name)
     }
+    if (entry.recipe.routines?.length) {
+      const optedIn = recipes.importRecipe(downloaded, { includeRoutines: true })
+      expect(store.routines.list(optedIn.id)).toMatchObject(entry.recipe.routines.map(routine => ({
+        ...routine, enabled: false, webhookEnabled: false, hasWebhookToken: false
+      })))
+      expect(store.routines.runs({ botId: optedIn.id })).toEqual([])
+    }
+    f.dismiss(preview.token)
   } finally {
     store.close()
     rmSync(dir, { recursive: true, force: true })
