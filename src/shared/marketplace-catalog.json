@@ -861,7 +861,7 @@
       "summary": "Coordinate an engineering workstream through delivery, review and verification.",
       "creator": "fai",
       "featured": false,
-      "sha256": "7502939e947f4d9067f8a7b1545593fb2eb445d6746228a627a9bfa524ad03ab",
+      "sha256": "fdf5d07b4d7b4358ff5ba711e5826345256eb2e833b89c695592d253a3109178",
       "starterPrompt": "Review these sprint tickets and PR checks and find today's blockers.",
       "deliverable": "Delivery brief and owner actions",
       "requirements": "Issue and PR records or authorized project tools",
@@ -886,6 +886,23 @@
         ],
         "mcpServers": [],
         "connectorScope": "selected",
+        "routines": [
+          {
+            "name": "Engineering blocker review",
+            "prompt": "Read the scoped issue, CI and review state. Surface newly blocked work and verified review decisions. Leave merges and deployment decisions pending.",
+            "schedule": {
+              "kind": "daily",
+              "time": "09:00",
+              "days": [
+                1,
+                2,
+                3,
+                4,
+                5
+              ]
+            }
+          }
+        ],
         "toolPermissions": {}
       }
     },
@@ -1041,7 +1058,7 @@
       "summary": "Keep a private care history and plan the next observation.",
       "creator": "fai",
       "featured": false,
-      "sha256": "2db2f051e2e04f929fffb548ecf1fab02a730de540606744512b5346a089093d",
+      "sha256": "3fe78761d24ecf67cb6290111e36e99bbd7119f4c817766e05e40e80c034c859",
       "starterPrompt": "Log yesterday's watering and today's yellow leaf for this pothos.",
       "deliverable": "Dated journal and reminder suggestions",
       "requirements": "Plant names, observations and dates",
@@ -1066,6 +1083,19 @@
         ],
         "mcpServers": [],
         "connectorScope": "selected",
+        "routines": [
+          {
+            "name": "Weekly garden journal",
+            "prompt": "Build a weekly care summary from the existing journal. Point out overdue recorded tasks and optional observation topics without inferring a diagnosis.",
+            "schedule": {
+              "kind": "daily",
+              "time": "09:00",
+              "days": [
+                0
+              ]
+            }
+          }
+        ],
         "toolPermissions": {}
       }
     },
@@ -2468,7 +2498,7 @@
       "summary": "Turn calendar and selected updates into a short printable edition.",
       "creator": "fai",
       "featured": false,
-      "sha256": "bd47c5af76b1728c31c4b2601b5d2a7cc9552f82b7b34ad17e1d55b1cf3fcfa6",
+      "sha256": "4ce0e179a4080b8a16edd9c9f873ee21a86faa28073f0ee58097ca01a1400492",
       "starterPrompt": "Make a one-page edition from tomorrow's calendar and three news items.",
       "deliverable": "Print-ready HTML or Markdown",
       "requirements": "Approved calendar inputs and current news sources, optional printer",
@@ -2493,6 +2523,23 @@
         ],
         "mcpServers": [],
         "connectorScope": "selected",
+        "routines": [
+          {
+            "name": "Morning edition prep",
+            "prompt": "Prepare a private printable edition from the approved dated sources and calendar. Check key dates and export readiness. Leave printing and sharing pending.",
+            "schedule": {
+              "kind": "daily",
+              "time": "07:00",
+              "days": [
+                1,
+                2,
+                3,
+                4,
+                5
+              ]
+            }
+          }
+        ],
         "toolPermissions": {}
       }
     },

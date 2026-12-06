@@ -277,8 +277,9 @@ function runDesktop() {
         else await checkDesktop(window, app, mode, profile, diagnostics)
         assert.equal(diagnostics.registryAttempts, 0)
         passed('no protocol registration or real provider activation')
+        const testedEntry = mode === 'routines' ? routineEntry : entry
         writeFileSync(join(output, `${mode}.json`), JSON.stringify({ mode, windows: release(), electron: process.versions.electron,
-          recipeSha256: entry.sha256,
+          recipeId: testedEntry.id, recipeSha256: testedEntry.sha256,
           testedMainSha256: createHash('sha256').update(readFileSync(join(appRoot, 'out/main/index.js'))).digest('hex'),
           testedAppRoot: appRoot,
           profile, checks, diagnostics,
