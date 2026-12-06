@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { Bot } from '@shared/domain'
+import { EVERY_MONTH } from '@shared/routines'
 import type { AutomatedRunResult, Runtime } from '../contracts'
 import { openStore, type PlatformStore } from '../store'
 import { fakeBus } from '../store/test-helpers'
@@ -89,6 +90,78 @@ describe('routine service', () => {
     expect(runtime.calls).toHaveLength(1)
     expect(service.runs({ routineId: r.id }).map((x) => x.status)).toEqual(['skipped', 'running'])
     expect(() => service.runNow(r.id)).toThrow('already running')
+  })
+
+  it('persists a monthly date, runs once when due, and replans after a short month', async () => {
+    clock = new Date(2027, 0, 31, 9).getTime()
+    const r = service.save({ botId: bot.id, name: 'Month review', prompt: 'Read the local monthly report', schedule: { kind: 'monthly', time: '10:00', dayOfMonth: 31, months: EVERY_MONTH } })
+    expect(store.routines.get(r.id)?.schedule).toEqual(r.schedule)
+    expect(r.nextRunAt).toBe(new Date(2027, 0, 31, 10).getTime())
+    service.start()
+    clock = r.nextRunAt! + MIN
+    service.tick()
+    service.tick()
+    expect(runtime.calls).toHaveLength(1)
+    expect(runtime.calls[0]).toMatchObject({ text: 'Read the local monthly report', via: 'schedule' })
+    expect(store.routines.get(r.id)?.nextRunAt).toBe(new Date(2027, 1, 28, 10).getTime())
+    runtime.calls[0]!.finish()
+    await service.idle()
+
+    clock = new Date(2027, 1, 28, 10).getTime()
+    service.tick()
+    expect(runtime.calls).toHaveLength(2)
+    expect(store.routines.get(r.id)?.nextRunAt).toBe(new Date(2027, 2, 31, 10).getTime())
+    runtime.calls[1]!.finish()
+    await service.idle()
+  })
+
+  it('keeps monthly drafts off and replans only when their schedule is enabled or changed', () => {
+    const r = service.save({ botId: bot.id, name: 'Quarter review', prompt: 'Review approved reports', schedule: { kind: 'monthly', time: '08:00', dayOfMonth: 1, months: [1, 4, 7, 10] }, enabled: false })
+    service.start()
+    expect(store.routines.get(r.id)?.nextRunAt).toBeUndefined()
+    service.tick()
+    expect(runtime.calls).toHaveLength(0)
+    const enabled = service.save({ ...r, enabled: true })
+    expect(enabled.nextRunAt).toBe(new Date(2027, 0, 1, 8).getTime())
+    const edited = service.save({ ...enabled, schedule: { kind: 'monthly', time: '09:00', dayOfMonth: 20, months: [10, 11, 12] } })
+    expect(edited.nextRunAt).toBe(new Date(2026, 9, 20, 9).getTime())
+    const disabled = service.save({ ...edited, enabled: false })
+    expect(disabled.nextRunAt).toBeUndefined()
+    expect(runtime.calls).toHaveLength(0)
+  })
+
+  it('retains the existing monthly catch-up window without replaying missed months', async () => {
+    clock = new Date(2026, 9, 1, 7).getTime()
+    const recent = service.save({ botId: bot.id, name: 'Recent month', prompt: 'Recent', schedule: { kind: 'monthly', time: '08:00', dayOfMonth: 1, months: EVERY_MONTH } })
+    const old = service.save({ botId: bot.id, name: 'Old month', prompt: 'Old', schedule: { kind: 'monthly', time: '08:00', dayOfMonth: 1, months: EVERY_MONTH } })
+    store.routines.update(old.id, { nextRunAt: new Date(2026, 5, 1, 8).getTime() })
+    clock = recent.nextRunAt! + 2 * 60 * MIN
+    service.start()
+    service.tick()
+    expect(runtime.calls.map(call => [call.text, call.via])).toEqual([['Recent', 'catch-up']])
+    expect(service.runs({ routineId: old.id })).toMatchObject([{ status: 'skipped', trigger: 'catch-up' }])
+    expect(store.routines.get(recent.id)?.nextRunAt).toBe(new Date(2026, 10, 1, 8).getTime())
+    expect(store.routines.get(old.id)?.nextRunAt).toBe(new Date(2026, 10, 1, 8).getTime())
+    runtime.calls[0]!.finish()
+    await service.idle()
+  })
+
+  it('lets monthly runs pass while paused and prevents overlapping monthly runs', () => {
+    const r = service.save({ botId: bot.id, name: 'Month review', prompt: 'Review', schedule: { kind: 'monthly', time: '08:00', dayOfMonth: 1, months: EVERY_MONTH } })
+    store.settings.update({ background: { ...store.settings.get().background, routinesPaused: true } })
+    service.start()
+    clock = r.nextRunAt!
+    service.tick()
+    expect(runtime.calls).toHaveLength(0)
+    expect(service.runs({ routineId: r.id })).toHaveLength(0)
+    expect(store.routines.get(r.id)?.nextRunAt).toBe(new Date(2026, 11, 1, 8).getTime())
+    store.settings.update({ background: { ...store.settings.get().background, routinesPaused: false } })
+    clock = store.routines.get(r.id)!.nextRunAt!
+    service.tick()
+    clock = store.routines.get(r.id)!.nextRunAt!
+    service.tick()
+    expect(runtime.calls).toHaveLength(1)
+    expect(service.runs({ routineId: r.id }).map(run => run.status)).toEqual(['skipped', 'running'])
   })
 
   it('catches up a recent missed run once at start, and skips an old one', () => {
@@ -218,6 +291,45 @@ describe('routine service', () => {
       expect(toSchedule({ every_minutes: 60 })).toEqual({ kind: 'interval', everyMinutes: 60 })
       expect(toSchedule({})).toEqual({ kind: 'manual' })
       expect(() => toSchedule({ every_minutes: 60, at: '08:00' })).toThrow('not both')
+      expect(toSchedule({ at: '8:00', day_of_month: 1 })).toEqual({ kind: 'monthly', time: '08:00', dayOfMonth: 1, months: EVERY_MONTH })
+      expect(toSchedule({ at: '09:00', day_of_month: 31, months: [11, 2, 5, 8, 2] })).toEqual({ kind: 'monthly', time: '09:00', dayOfMonth: 31, months: [2, 5, 8, 11] })
+      expect(() => toSchedule({ months: [1], at: '08:00' })).toThrow('need day_of_month and at')
+      expect(() => toSchedule({ day_of_month: 1 })).toThrow('need day_of_month and at')
+      expect(() => toSchedule({ day_of_month: 1, at: '08:00', every_minutes: 60 })).toThrow('cannot also use')
+      expect(() => toSchedule({ day_of_month: 1, at: '08:00', days: ['mon'] })).toThrow('cannot also use')
+      expect(() => toSchedule({ day_of_month: 1, at: '08:00', months: [] })).toThrow('at least one month')
+    })
+
+    it('creates an approved monthly tool routine while retaining ask permission and bot ownership', async () => {
+      const [create] = routineTools(service)
+      expect(create!.defaultPermission).toBe('ask')
+      const input = { name: 'Monthly review', task: 'Read approved local reports', schedule: { at: '10:00', day_of_month: 1, months: [1, 4, 7, 10] } }
+      expect(create!.summarize!(input, { bot } as never)).toContain('Jan, Apr, Jul, Oct on day 1 at 10:00')
+      const result = await create!.execute(input, { bot } as never)
+      expect(result.isError).toBeFalsy()
+      expect(service.list(bot.id)).toMatchObject([{ createdBy: 'bot', schedule: { kind: 'monthly', time: '10:00', dayOfMonth: 1, months: [1, 4, 7, 10] }, webhookEnabled: false }])
+      expect(runtime.calls).toHaveLength(0)
+    })
+
+    it.each([
+      { at: '08:00', day_of_month: 0 },
+      { at: '08:00', day_of_month: 32 },
+      { at: '08:00', day_of_month: 1.5 },
+      { at: '08:00', day_of_month: 1, months: [0] },
+      { at: '08:00', day_of_month: 1, months: [13] },
+      { at: '08:00', day_of_month: 1, months: ['1'] },
+      { at: '08:00', day_of_month: 1, months: [] },
+      { at: '08:00', months: [1] },
+      { day_of_month: 1 },
+      { at: '24:00', day_of_month: 1 },
+      { at: '08:00', day_of_month: 1, days: [] },
+      { at: '08:00', day_of_month: 1, every_minutes: 60 }
+    ])('rejects an invalid monthly tool call without creating a routine: %j', async schedule => {
+      const [create] = routineTools(service)
+      const result = await create!.execute({ name: 'Invalid monthly job', task: 'Review', schedule }, { bot } as never)
+      expect(result.isError).toBe(true)
+      expect(service.list(bot.id)).toEqual([])
+      expect(runtime.calls).toHaveLength(0)
     })
 
     it('lets a bot create, list and delete only its own routines', async () => {

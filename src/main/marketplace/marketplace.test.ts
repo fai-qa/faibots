@@ -230,7 +230,7 @@ it.each([...catalog.values()])('imports $id through reviewed handoff and portabl
     const preview = f.pending()!
     expect(preview.kind).toBe('recipe')
     const fromHandoff = f.importRecipe(preview.token)
-    // Downloaded recipes use the same v1 service without requiring a bundled identity.
+    // Downloaded recipes use the same import service without requiring a bundled identity.
     const downloaded = JSON.parse(JSON.stringify(entry.recipe))
     expect(recipes.previewRecipe(downloaded).recipe).toEqual(entry.recipe)
     const fromFile = recipes.importRecipe(downloaded)

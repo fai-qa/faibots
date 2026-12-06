@@ -479,6 +479,8 @@ export type RoutineSchedule =
   | { kind: 'interval'; everyMinutes: number }
   /** At a local time on some weekdays (0 = Sunday … 6 = Saturday). */
   | { kind: 'daily'; time: string; days: number[] }
+  /** At a local time on a date in selected months (1 = January … 12 = December). */
+  | { kind: 'monthly'; time: string; dayOfMonth: number; months: number[] }
   /** No schedule: runs only from Run now, a webhook or another bot. */
   | { kind: 'manual' }
 
@@ -761,7 +763,7 @@ export interface BotRecipe {
   connectorScope?: 'all' | 'selected'
   toolPermissions?: Record<string, PermissionMode>
   format: 'faibots.bot-recipe'
-  version: 1
+  version: 1 | 2
   profile: { name: string; label: string; description: string; avatarColor: BotColor; avatarShape: AvatarShape }
   soul: string
   memory: { tier: MemoryTier; content: string; createdAt?: string }[]

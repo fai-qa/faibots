@@ -9,19 +9,24 @@ import { MAX_SKILL_DESCRIPTION, slugifySkillName, uniqueName } from '../skills/n
 import type { PlatformSkillService } from '../skills/skills'
 
 const MAX_PROFILE_CHARS = 20_000
+const LOCAL_TIME = /^([01]?\d|2[0-3]):([0-5]\d)$/
 // This scheduler uses the receiving computer's local wall clock. Reject timezone fields
 // rather than silently importing a time in a different zone. Strip outer runtime metadata.
 const portableSchedule = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('manual') }).strict(),
   z.object({ kind: z.literal('interval'), everyMinutes: z.number().int().min(MIN_ROUTINE_INTERVAL_MINUTES).max(7 * 24 * 60) }).strict(),
-  z.object({ kind: z.literal('daily'), time: z.string().regex(/^([01]?\d|2[0-3]):([0-5]\d)$/), days: z.array(z.number().int().min(0).max(6)).min(1).max(7) }).strict()
+  z.object({ kind: z.literal('daily'), time: z.string().regex(LOCAL_TIME), days: z.array(z.number().int().min(0).max(6)).min(1).max(7) }).strict(),
+  z.object({
+    kind: z.literal('monthly'), time: z.string().regex(LOCAL_TIME), dayOfMonth: z.number().int().min(1).max(31),
+    months: z.array(z.number().int().min(1).max(12)).min(1).max(12)
+  }).strict()
 ]).transform(normalizeSchedule)
 const portableRoutine = z.object({
   name: z.string().trim().min(1).max(80), prompt: z.string().trim().min(1).max(MAX_ROUTINE_PROMPT_CHARS),
   schedule: portableSchedule, timezone: z.never().optional()
 })
 const recipeSchema = z.object({
-  format: z.literal('faibots.bot-recipe'), version: z.literal(1),
+  format: z.literal('faibots.bot-recipe'), version: z.union([z.literal(1), z.literal(2)]),
   profile: z.object({
     name: z.string().trim().min(1).max(80), label: z.string().max(200).default(''),
     description: z.string().max(4000).default(''),
@@ -42,6 +47,8 @@ const recipeSchema = z.object({
   toolPermissions: z.record(z.string().min(1).max(250), z.enum(['always', 'ask', 'never'])).refine(p => Object.keys(p).length <= 500, 'Too many permissions').optional()
 }).refine(r => r.memory.filter(m => m.tier === 'profile').reduce((n, m) => n + m.content.length + 2, 0) <= MAX_PROFILE_CHARS + 2,
   'The combined profile memory is too large')
+  .refine(r => r.version === 2 || !r.routines?.some(routine => routine.schedule.kind === 'monthly'),
+    { path: ['version'], message: 'Monthly schedules require recipe format version 2.' })
 
 const optionsSchema = z.object({
   includeProfileMemory: z.boolean().optional(), includeLogMemory: z.boolean().optional(), includeRoutines: z.boolean().optional(),
@@ -99,8 +106,11 @@ export function createRecipeService(deps: {
       const profile = options.includeProfileMemory ? memory.getProfile(botId).content.trim() : ''
       const facts = options.includeLogMemory ? memory.list(botId).sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id)) : []
       const selectedIds = bot.mcpServerIds
+      const routines = options.includeRoutines
+        ? store.routines.list(botId).map(({ name, prompt, schedule }) => ({ name, prompt, schedule }))
+        : undefined
       const recipe: BotRecipe = {
-        format: 'faibots.bot-recipe', version: 1,
+        format: 'faibots.bot-recipe', version: routines?.some(routine => routine.schedule.kind === 'monthly') ? 2 : 1,
         profile: { name: bot.name, label: bot.label, description: bot.description, avatarColor: bot.avatar.color, avatarShape: bot.avatar.shape },
         soul: bot.soul,
         memory: [...(profile ? [{ tier: 'profile' as const, content: profile }] : []),
@@ -109,7 +119,7 @@ export function createRecipeService(deps: {
         mcpServers: selectedIds === 'all' ? [] : mcp.list().map(s => s.server).filter(s => selectedIds.includes(s.id)).map(s => ({ name: s.name })),
         connectorScope: selectedIds === 'all' ? 'all' : 'selected',
         toolPermissions: { ...bot.toolPermissions },
-        ...(options.includeRoutines && { routines: store.routines.list(botId).map(({ name, prompt, schedule }) => ({ name, prompt, schedule })) })
+        ...(routines && { routines })
       }
       return parseRecipe(recipe)
     },

@@ -86,6 +86,7 @@ export function RecipeExportDialog({ bot, onClose }: { bot: Bot; onClose: () => 
       <RoutineChoices options={options} disabled={busy} onChange={next => { setOptions(next); setRecipe(undefined) }} />
       <p className="text-[12.5px] text-fg-3">Keys, provider accounts, connector configuration, webhook tokens and run/chat history are excluded. Review free text for personal information, absolute file paths and machine-specific commands before sharing.</p>
       {error && <p role="alert" className="text-[12px] text-danger-fg">{error}</p>}
+      {recipe?.version === 2 && <p className="text-[12.5px] text-fg-3">This recipe includes calendar schedules. For faibots 1.0.2, clear Include routine definitions before exporting.</p>}
       {recipe && <><p className="text-[12.5px]">{recipe.skills.length} skills · {recipe.memory.length} memory entries · {recipe.mcpServers.length} named connectors · {recipe.routines?.length ?? 0} routine definitions</p><RecipeContents recipe={recipe} /></>}
     </div>
   </Dialog>

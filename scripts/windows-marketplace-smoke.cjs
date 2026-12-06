@@ -16,6 +16,7 @@ const appRoot = process.env.FAIBOTS_MARKETPLACE_APP_ROOT || sourceRoot
 const catalog = JSON.parse(readFileSync(join(sourceRoot, 'src/shared/marketplace-catalog.json'), 'utf8'))
 const entry = catalog.entries.find(item => item.id === 'research-brief')
 const routineEntry = catalog.entries.find(item => item.id === 'inbox-signal')
+const calendarEntry = catalog.entries.find(item => item.id === 'competitor-change-watch')
 assert(entry, 'The original research recipe must be in the bundled catalog')
 assert.equal(createHash('sha256').update(JSON.stringify(entry.recipe)).digest('hex'), entry.sha256)
 const protocolUrl = `faibots://marketplace/import?id=${entry.id}&version=${entry.version}&sha256=${entry.sha256}`
@@ -34,11 +35,36 @@ async function until(check, description) {
   assert.fail(`Timed out waiting for ${description}`)
 }
 
+async function checkCalendarRecipe(invoke) {
+  assert.equal(calendarEntry?.recipe.version, 2)
+  const recipe = calendarEntry.recipe
+  const monthly = recipe.routines.find(item => item.name === 'Monthly market shifts')
+  const expected = { kind: 'monthly', time: '10:00', dayOfMonth: 1, months: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] }
+  assert.deepEqual(monthly?.schedule, expected)
+  const preview = await invoke('bots:preview-recipe', { recipe })
+  assert.deepEqual(preview.recipe.routines, recipe.routines)
+  const skipped = await invoke('bots:import-recipe', { recipe })
+  assert.deepEqual(await invoke('routines:list', { botId: skipped.id }), [])
+  const bot = await invoke('bots:import-recipe', { recipe, options: { includeRoutines: true } })
+  const saved = (await invoke('routines:list', { botId: bot.id })).find(item => item.name === monthly.name)
+  assert.deepEqual(saved?.schedule, expected)
+  assert.equal(saved.enabled, false)
+  assert.equal(saved.webhookEnabled, false)
+  assert.equal(saved.nextRunAt, undefined)
+  const plain = await invoke('bots:export-recipe', { id: bot.id })
+  assert.equal(plain.version, 1)
+  const exported = await invoke('bots:export-recipe', { id: bot.id, options: { includeRoutines: true } })
+  assert.equal(exported.version, 2)
+  assert.deepEqual(exported.routines.find(item => item.name === monthly.name), monthly)
+  passed('native monthly recipe preserves day 1 at 10:00, with opt-in import off and exact version 2 export')
+}
+
 async function checkRoutine(window, app, profile, base) {
   const invoke = (channel, args) => window.webContents.executeJavaScript(
     `window.faibots.invoke(${JSON.stringify(channel)}, ${JSON.stringify(args)})`
   )
   assert.equal(app.getPath('userData'), profile)
+  await checkCalendarRecipe(invoke)
   const recipe = routineEntry?.recipe
   assert(recipe?.routines?.length >= 2, 'The inbox recipe must contain distinct recurring jobs')
   const preview = await invoke('bots:preview-recipe', { recipe })
@@ -280,6 +306,7 @@ function runDesktop() {
         const testedEntry = mode === 'routines' ? routineEntry : entry
         writeFileSync(join(output, `${mode}.json`), JSON.stringify({ mode, windows: release(), electron: process.versions.electron,
           recipeId: testedEntry.id, recipeSha256: testedEntry.sha256,
+          ...(mode === 'routines' && { calendarRecipe: { id: calendarEntry.id, sha256: calendarEntry.sha256 } }),
           testedMainSha256: createHash('sha256').update(readFileSync(join(appRoot, 'out/main/index.js'))).digest('hex'),
           testedAppRoot: appRoot,
           profile, checks, diagnostics,

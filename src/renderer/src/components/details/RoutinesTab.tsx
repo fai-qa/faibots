@@ -11,7 +11,7 @@ import {
   type RoutineRun,
   type RoutineSchedule
 } from '@shared/domain'
-import { describeSchedule, EVERY_DAY, WEEKDAYS } from '@shared/routines'
+import { describeSchedule, EVERY_DAY, EVERY_MONTH, WEEKDAYS } from '@shared/routines'
 import { invoke } from '../../lib/bridge'
 import { duration, relative, upcoming } from '../../lib/format'
 import { useAsync } from '../../lib/hooks'
@@ -307,17 +307,21 @@ function RunHistory({ runs, loading, bot, ready, onChanged }: { runs: RoutineRun
 // Editor
 // ---------------------------------------------------------------------------------------------
 
-type Mode = 'daily' | 'interval' | 'manual'
+type Mode = 'daily' | 'monthly' | 'interval' | 'manual'
 const DAY_LETTERS = ['S', 'M', 'T', 'W', 'T', 'F', 'S']
 const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+const QUARTERLY_PATTERNS = [[1, 4, 7, 10], [2, 5, 8, 11], [3, 6, 9, 12]]
 
 function RoutineEditor({ bot, routine, ready, onClose, onSaved }: { bot: Bot; routine?: Routine; ready: boolean; onClose: () => void; onSaved: () => void }) {
   const initial = routine?.schedule ?? { kind: 'daily', time: '08:00', days: WEEKDAYS }
   const [name, setName] = useState(routine?.name ?? '')
   const [prompt, setPrompt] = useState(routine?.prompt ?? '')
   const [mode, setMode] = useState<Mode>(initial.kind)
-  const [time, setTime] = useState(initial.kind === 'daily' ? initial.time : '08:00')
+  const [time, setTime] = useState(initial.kind === 'daily' || initial.kind === 'monthly' ? initial.time : '08:00')
   const [days, setDays] = useState<number[]>(initial.kind === 'daily' ? initial.days : WEEKDAYS)
+  const [dayOfMonth, setDayOfMonth] = useState(initial.kind === 'monthly' ? initial.dayOfMonth : 1)
+  const [months, setMonths] = useState<number[]>(initial.kind === 'monthly' ? initial.months : EVERY_MONTH)
   const [every, setEvery] = useState(() => (initial.kind === 'interval' ? (initial.everyMinutes % 60 === 0 ? initial.everyMinutes / 60 : initial.everyMinutes) : 1))
   const [unit, setUnit] = useState<'minutes' | 'hours'>(initial.kind === 'interval' && initial.everyMinutes % 60 !== 0 ? 'minutes' : 'hours')
   const [webhook, setWebhook] = useState(routine?.webhookEnabled ?? false)
@@ -332,7 +336,12 @@ function RoutineEditor({ bot, routine, ready, onClose, onSaved }: { bot: Bot; ro
       ? { kind: 'manual' }
       : mode === 'interval'
         ? { kind: 'interval', everyMinutes: Math.round(every * (unit === 'hours' ? 60 : 1)) }
-        : { kind: 'daily', time, days }
+        : mode === 'monthly'
+          ? { kind: 'monthly', time, dayOfMonth, months }
+          : { kind: 'daily', time, days }
+
+  const quarterlyPattern = QUARTERLY_PATTERNS.findIndex((pattern) => months.length === pattern.length && pattern.every((month) => months.includes(month)))
+  const invalidMonthly = mode === 'monthly' && (!months.length || !Number.isInteger(dayOfMonth) || dayOfMonth < 1 || dayOfMonth > 31 || !time)
 
   let preview = ''
   try {
@@ -386,7 +395,7 @@ function RoutineEditor({ bot, routine, ready, onClose, onSaved }: { bot: Bot; ro
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" onClick={() => void save()} disabled={saving || !name.trim() || !prompt.trim()}>
+          <Button variant="primary" onClick={() => void save()} disabled={saving || !name.trim() || !prompt.trim() || invalidMonthly}>
             {saving ? 'Saving…' : routine ? 'Save' : 'Create routine'}
           </Button>
         </>
@@ -411,7 +420,7 @@ function RoutineEditor({ bot, routine, ready, onClose, onSaved }: { bot: Bot; ro
         </Field>
 
         <div>
-          <div className="mb-2 flex items-center justify-between">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <span className="text-ui font-medium text-fg">When</span>
             <Segmented
               size="sm"
@@ -420,6 +429,7 @@ function RoutineEditor({ bot, routine, ready, onClose, onSaved }: { bot: Bot; ro
               onChange={setMode}
               options={[
                 { value: 'daily', label: 'At a time' },
+                { value: 'monthly', label: 'By month' },
                 { value: 'interval', label: 'Repeat' },
                 { value: 'manual', label: 'Only when started' }
               ]}
@@ -459,6 +469,70 @@ function RoutineEditor({ bot, routine, ready, onClose, onSaved }: { bot: Bot; ro
                   Every day
                 </Button>
               </div>
+            </div>
+          )}
+          {mode === 'monthly' && (
+            <div className="space-y-3 rounded-xl border border-line-soft p-3">
+              <div className="flex flex-wrap items-center gap-3">
+                <Field label="Day of month">
+                  <TextInput
+                    type="number"
+                    min={1}
+                    max={31}
+                    step={1}
+                    value={dayOfMonth || ''}
+                    onChange={(e) => setDayOfMonth(Number(e.target.value))}
+                    aria-label="Day of month"
+                    className="!w-[100px]"
+                  />
+                </Field>
+                <Field label="Time">
+                  <TextInput type="time" value={time} onChange={(e) => setTime(e.target.value)} aria-label="Time" className="!w-[120px]" />
+                </Field>
+              </div>
+              <div role="group" aria-label="Months" className="grid grid-cols-6 gap-1.5">
+                {MONTH_NAMES.map((name, index) => {
+                  const month = index + 1
+                  const on = months.includes(month)
+                  return (
+                    <button
+                      key={month}
+                      type="button"
+                      aria-pressed={on}
+                      aria-label={name}
+                      onClick={() => setMonths(on ? months.filter((value) => value !== month) : [...months, month].sort((a, b) => a - b))}
+                      className={clsx(
+                        'h-7 rounded-control text-[11.5px] font-medium transition-colors',
+                        on ? 'bg-ink text-on-ink' : 'bg-hover text-fg-3 hover:text-fg'
+                      )}
+                    >
+                      {name.slice(0, 3)}
+                    </button>
+                  )
+                })}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button size="sm" variant="ghost" onClick={() => setMonths(EVERY_MONTH)}>
+                  Every month
+                </Button>
+                <Select
+                  value={quarterlyPattern < 0 ? '' : String(quarterlyPattern)}
+                  onChange={(e) => {
+                    const pattern = QUARTERLY_PATTERNS[Number(e.target.value)]
+                    if (e.target.value !== '' && pattern) setMonths([...pattern])
+                  }}
+                  aria-label="Quarterly pattern"
+                >
+                  <option value="">Quarterly…</option>
+                  {QUARTERLY_PATTERNS.map((pattern, index) => (
+                    <option key={index} value={index}>
+                      {pattern.map((month) => MONTH_NAMES[month - 1]!.slice(0, 3)).join(' · ')}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+              <p className="text-[11.5px] text-fg-3">Days 29–31 run on the last day when the month is shorter.</p>
+              {months.length === 0 && <p className="text-[11.5px] text-danger-fg">Choose at least one month.</p>}
             </div>
           )}
           {mode === 'interval' && (

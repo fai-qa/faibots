@@ -4929,22 +4929,19 @@
     },
     {
       "id": "competitor-change-watch",
-      "version": "1.1.0",
+      "version": "1.2.0",
       "name": "Competitor change watch",
       "category": "Marketing",
       "summary": "Track meaningful changes in competitor products, pricing and messaging, then decide what deserves a response.",
       "creator": "fai",
       "featured": false,
-      "sha256": "c96a2f8f4b08814c67d16b53f5cf55484c0fc8ed8bf5aa6f2e3314791770fa3e",
+      "sha256": "8c3c75dd5fef961b24aac4e7514cd01ad5a05b6e57bd75d2b9196465edbae972",
       "starterPrompt": "Compare these competitors' current positioning and pricing with our last notes. Show meaningful changes, their sources and what they could mean for our next campaign.",
       "deliverable": "A dated competitor change log and a short set of evidence-backed strategic options.",
       "requirements": "Competitor names or URLs, your product context and the market questions you care about. Enabled access to public websites or supplied captures; earlier observations are needed to verify changes over time.",
-      "routineNotes": {
-        "Monthly market shifts": "The first day of each month at 10:00 is requested. The scheduler does not support a monthly calendar rule."
-      },
       "recipe": {
         "format": "faibots.bot-recipe",
-        "version": 1,
+        "version": 2,
         "profile": {
           "name": "Competitor change watch",
           "label": "Marketing",
@@ -4979,7 +4976,23 @@
             "name": "Monthly market shifts",
             "prompt": "Combine the closed month's competitor changes with supplied search, traffic and auction data. Rank the most consequential shifts by evidence and customer exposure, separate trend from isolated events, and return two to four proposed adjustments with measures and dependencies. Flag missing market coverage.",
             "schedule": {
-              "kind": "manual"
+              "kind": "monthly",
+              "time": "10:00",
+              "dayOfMonth": 1,
+              "months": [
+                1,
+                2,
+                3,
+                4,
+                5,
+                6,
+                7,
+                8,
+                9,
+                10,
+                11,
+                12
+              ]
             }
           }
         ],
