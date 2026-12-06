@@ -594,14 +594,10 @@
       "summary": "Compare the verified landed cost of the same product across retailers.",
       "creator": "fai",
       "featured": false,
-      "sha256": "8fc95cd770c8811a44f7c4cb1d82fdebde6aac20f358ec453be3b68e9916d75b",
+      "sha256": "d78c25239cb49cf5bdbd3a0b6302eb78c8e7ff5466d4aad1d7edc28092970eb6",
       "starterPrompt": "Find the best shipped price for this monitor at these stores.",
       "deliverable": "Comparable quotes and watch list",
       "requirements": "Exact model, destination and current offers",
-      "routineNotes": {
-        "Comparable offer check": "The public job repeats its title and provides no cadence or timing.",
-        "Offer research review": "Weekly is present in the title, but the public description supplies no review day or time."
-      },
       "recipe": {
         "format": "faibots.bot-recipe",
         "version": 1,
@@ -628,14 +624,26 @@
             "name": "Comparable offer check",
             "prompt": "Read the exact product models, destination and price limits on the user-approved watch list. Inspect accessible public offers or supplied snapshots, compare condition and availability, and calculate landed totals only when shipping, taxes and fees are known. Cite each quote and observation time. Highlight supported changes from the prior quote; unknown costs are not zero. Do not place orders, reserve stock or contact sellers.",
             "schedule": {
-              "kind": "manual"
+              "kind": "daily",
+              "time": "09:30",
+              "days": [
+                1,
+                2,
+                3,
+                4,
+                5
+              ]
             }
           },
           {
             "name": "Offer research review",
             "prompt": "Review the user-selected offer comparison records from the latest week. Identify stale sources, mismatched product variants, missing cost components and checks that repeatedly failed. Cite the affected quotes and propose one concrete improvement to the comparison process. Keep any new retailer, alert or purchase action as a recommendation; do not change watch lists or execute transactions.",
             "schedule": {
-              "kind": "manual"
+              "kind": "daily",
+              "time": "16:30",
+              "days": [
+                5
+              ]
             }
           }
         ],
@@ -3812,7 +3820,7 @@
       "summary": "Keep acquisition, meetings, activation and expansion work coherent for a named account.",
       "creator": "fai",
       "featured": false,
-      "sha256": "34911e488103a7bad2fc78d4acdfec4cc4bd39f6755196720bacefa5e01d1749",
+      "sha256": "33e0a1180954a2c908c0994469991b7a6a870087061726a6c32d28a17a4fce40",
       "starterPrompt": "Organize this account's current stage and requests, then prepare the drafts I need for review.",
       "deliverable": "Account ledger, stage-specific actions, meeting preparation and unsent commercial/support drafts.",
       "requirements": "Approved account scope, product/pricing facts, customer context and local storage. Authorized mail/calendar reads for live replies and scheduling proposals; notes/usage/billing exports offer bounded alternatives.",
@@ -3836,7 +3844,7 @@
           {
             "name": "run-customer-journey-workspace",
             "description": "Keep acquisition, meetings, activation and expansion work coherent for a named account.",
-            "content": "# Workflow\n1. Establish the evidenced lifecycle stage and reconcile contacts, messages, commitments and outstanding requests.\n2. Choose the relevant lane—outreach, meeting prep, follow-up, onboarding, support, renewal or expansion—instead of executing every lane.\n3. Prepare the relevant draft or action packet using sourced product facts and approved tone.\n4. Use only approved commercial terms; escalate unresolved policy, contract or billing questions to a responsible human.\n5. Compare dated usage with customer goals without inventing causal impact or purchasing intent.\n6. Keep drafts, approved actions and confirmed completed events distinct; recurring work remains off without a requested supported runtime.\n\n## Done when\n- Actions match the real account stage and contain no conflicting dates, prices or commitments.\n- Every completed-state claim has a real event; drafts and proposals are clearly separate.\n\n## Boundaries\n- Do not send, book/cancel meetings, sign terms, issue refunds or spend funds.\n- Do not promise capabilities, concessions or support outcomes beyond approved evidence."
+            "content": "# Workflow\n1. Establish the evidenced lifecycle stage and reconcile contacts, messages, commitments and outstanding requests.\n2. Choose the relevant action for the current stage, such as an outreach draft, meeting prep, follow-up, onboarding, support, renewal or expansion.\n3. Prepare the relevant draft or action packet using sourced product facts and approved tone.\n4. Use only approved commercial terms; escalate unresolved policy, contract or billing questions to a responsible human.\n5. Compare dated usage with customer goals without inventing causal impact or purchasing intent.\n6. Keep drafts, approved actions and confirmed completed events distinct; recurring work remains off without a requested supported runtime.\n\n## Done when\n- Actions match the real account stage and contain no conflicting dates, prices or commitments.\n- Every completed-state claim has a real event; drafts and proposals are clearly separate.\n\n## Boundaries\n- Do not send, book/cancel meetings, sign terms, issue refunds or spend funds.\n- Do not promise capabilities, concessions or support outcomes beyond approved evidence."
           }
         ],
         "mcpServers": [],
