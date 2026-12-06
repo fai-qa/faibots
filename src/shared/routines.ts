@@ -6,7 +6,9 @@ import { MIN_ROUTINE_INTERVAL_MINUTES, type RoutineSchedule } from './domain'
 
 export const WEEKDAYS = [1, 2, 3, 4, 5]
 export const EVERY_DAY = [0, 1, 2, 3, 4, 5, 6]
+export const EVERY_MONTH = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
 const DAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const TIME = /^([01]?\d|2[0-3]):([0-5]\d)$/
 /** A week in minutes: the longest interval that still makes sense as "every N minutes". */
 const MAX_INTERVAL_MINUTES = 7 * 24 * 60
@@ -36,6 +38,19 @@ export function normalizeSchedule(schedule: RoutineSchedule): RoutineSchedule {
       if (days.length === 0) throw new Error('Pick at least one day.')
       return { kind: 'daily', time: `${String(t.hours).padStart(2, '0')}:${String(t.minutes).padStart(2, '0')}`, days }
     }
+    case 'monthly': {
+      const t = typeof schedule.time === 'string' ? parseTime(schedule.time) : undefined
+      if (!t) throw new Error('Use a time like 08:00 (24-hour clock).')
+      if (!Number.isInteger(schedule.dayOfMonth) || schedule.dayOfMonth < 1 || schedule.dayOfMonth > 31) {
+        throw new Error('Pick a day of the month from 1 to 31.')
+      }
+      if (!Array.isArray(schedule.months) || schedule.months.length === 0) throw new Error('Pick at least one month.')
+      if (schedule.months.some((month) => !Number.isInteger(month) || month < 1 || month > 12)) {
+        throw new Error('Pick months from 1 (January) to 12 (December).')
+      }
+      const months = [...new Set(schedule.months)].sort((a, b) => a - b)
+      return { kind: 'monthly', time: `${String(t.hours).padStart(2, '0')}:${String(t.minutes).padStart(2, '0')}`, dayOfMonth: schedule.dayOfMonth, months }
+    }
     default:
       throw new Error('Unknown schedule.')
   }
@@ -54,8 +69,22 @@ export function nextRunAfter(schedule: RoutineSchedule, after: number, anchor?: 
     return anchor + Math.floor((after - anchor) / step + 1) * step
   }
   const t = parseTime(schedule.time)
-  if (!t || schedule.days.length === 0) return undefined
+  if (!t) return undefined
   const start = new Date(after)
+  if (schedule.kind === 'monthly') {
+    // Calendar dates stay on their local clock rather than adding a fixed number of days.
+    // Date uses the earlier instant in a repeated DST hour and advances a missing time by
+    // the gap, as for daily schedules. Strict-after prevents a second run in a repeated hour.
+    for (let offset = 0; offset <= 12; offset++) {
+      const month = new Date(start.getFullYear(), start.getMonth() + offset, 1)
+      if (!schedule.months.includes(month.getMonth() + 1)) continue
+      const lastDay = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate()
+      const candidate = new Date(month.getFullYear(), month.getMonth(), Math.min(schedule.dayOfMonth, lastDay), t.hours, t.minutes, 0, 0)
+      if (candidate.getTime() > after) return candidate.getTime()
+    }
+    return undefined
+  }
+  if (schedule.days.length === 0) return undefined
   for (let offset = 0; offset <= 7; offset++) {
     const candidate = new Date(start.getFullYear(), start.getMonth(), start.getDate() + offset, t.hours, t.minutes, 0, 0)
     if (candidate.getTime() > after && schedule.days.includes(candidate.getDay())) return candidate.getTime()
@@ -74,6 +103,12 @@ export function describeSchedule(schedule: RoutineSchedule): string {
     if (m % 1440 === 0) return m === 1440 ? 'Every day' : `Every ${m / 1440} days`
     if (m % 60 === 0) return m === 60 ? 'Every hour' : `Every ${m / 60} hours`
     return `Every ${m} minutes`
+  }
+  if (schedule.kind === 'monthly') {
+    const months = [...new Set(schedule.months)].sort((a, b) => a - b)
+    const when = sameDays(months, EVERY_MONTH) ? 'Every month' : months.map((month) => MONTH_SHORT[month - 1]).join(', ')
+    const shorter = schedule.dayOfMonth > 28 ? ' (last day in shorter months)' : ''
+    return `${when} on day ${schedule.dayOfMonth}${shorter} at ${schedule.time}`
   }
   const days = [...schedule.days].sort()
   const when = sameDays(days, EVERY_DAY)

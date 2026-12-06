@@ -172,7 +172,7 @@ describe('RecipeService', () => {
     const recipe = { format: 'faibots.bot-recipe', version: 1, profile: { name: 'Invalid' } }
     const count = store.bots.list().length
     for (const bad of [
-      { ...recipe, version: 2 }, { ...recipe, soul: 'x'.repeat(100_001) },
+      { ...recipe, version: 3 }, { ...recipe, soul: 'x'.repeat(100_001) },
       { ...recipe, memory: [{ tier: 'log', content: 'x'.repeat(4001) }] },
       { ...recipe, skills: [{ name: 'empty', content: '  ' }] },
       { ...recipe, ignored: 'x'.repeat(5 * 1024 * 1024) },
@@ -189,6 +189,7 @@ describe('RecipeService', () => {
     store.routines.startRun({ routineId: routine.id, botId: source.id, trigger: 'webhook', status: 'done', startedAt: 1, summary: 'Private execution history' })
     expect(recipes.exportRecipe(source.id)).not.toHaveProperty('routines')
     const exported = recipes.exportRecipe(source.id, { includeRoutines: true })
+    expect(exported.version).toBe(1)
     expect(exported.routines).toEqual([{ name: 'Morning task', prompt: 'Read the reviewed local report', schedule: { kind: 'daily', time: '08:00', days: [1, 5] } }])
     expect(JSON.stringify(exported)).not.toMatch(/fixture-token-hash|private-local-report|Private execution history|nextRunAt|webhookEnabled/)
     expect(JSON.stringify(exported)).not.toContain(routine.id)
@@ -198,6 +199,42 @@ describe('RecipeService', () => {
     expect(store.routines.list(copy.id)).toMatchObject([{ name: 'Morning task', enabled: false, webhookEnabled: false, hasWebhookToken: false, createdBy: 'user', acceptance: null }])
     expect(store.routines.list(copy.id)[0]).not.toHaveProperty('nextRunAt')
     expect(store.routines.runs({ botId: copy.id })).toEqual([])
+  })
+
+  it('round-trips opted-in calendar routines through recipe version 2', () => {
+    const source = store.bots.create({ name: 'Calendar source', mcpServerIds: [] })
+    const schedule = { kind: 'monthly' as const, time: '07:30', dayOfMonth: 31, months: [1, 4, 7, 10] }
+    store.routines.insert({ botId: source.id, name: 'Quarterly review', prompt: 'Read the selected report',
+      schedule, enabled: true, webhookEnabled: true, nextRunAt: 123, createdBy: 'user' })
+
+    expect(recipes.exportRecipe(source.id).version).toBe(1)
+    const portable = recipes.exportRecipe(source.id, { includeRoutines: true })
+    expect(portable.version).toBe(2)
+    expect(portable.routines).toEqual([{ name: 'Quarterly review', prompt: 'Read the selected report', schedule }])
+    const count = store.bots.list().length
+    expect(() => recipes.importRecipe({ ...portable, version: 1 })).toThrow(/Monthly schedules require recipe format version 2/)
+    expect(store.bots.list()).toHaveLength(count)
+    expect(recipes.previewRecipe(portable).recipe.routines).toEqual(portable.routines)
+    expect(store.routines.list(recipes.importRecipe(portable).id)).toEqual([])
+
+    const copy = recipes.importRecipe(portable, { includeRoutines: true })
+    const [saved] = store.routines.list(copy.id)
+    expect(saved).toMatchObject({ schedule, enabled: false, webhookEnabled: false, hasWebhookToken: false })
+    expect(saved?.nextRunAt).toBeUndefined()
+    expect(store.routines.runs({ botId: copy.id })).toEqual([])
+    expect(recipes.exportRecipe(copy.id, { includeRoutines: true })).toEqual(portable)
+  })
+
+  it.each([
+    { dayOfMonth: 0 }, { dayOfMonth: 32 }, { dayOfMonth: 1.5 }, { months: [] }, { months: [0, 13] },
+    { months: ['1'] }, { time: '24:00' }, { timezone: 'UTC' }
+  ])('rejects an invalid month rule before creating the bot: %j', patch => {
+    const count = store.bots.list().length
+    const schedule = { kind: 'monthly', time: '10:00', dayOfMonth: 1, months: [1, 4, 7, 10], ...patch }
+    const recipe = { format: 'faibots.bot-recipe', version: 2, profile: { name: 'Invalid calendar' },
+      routines: [{ name: 'Month check', prompt: 'Read the selected notes', schedule }] }
+    expect(() => recipes.importRecipe(recipe, { includeRoutines: true })).toThrow(/not a faibots bot recipe/)
+    expect(store.bots.list()).toHaveLength(count)
   })
 
   it('strips imported routine IDs, secrets, history, paths and activation fields before preview', () => {

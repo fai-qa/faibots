@@ -923,9 +923,12 @@ export function createMockBridge(): FaiBotsBridge {
     },
     'bots:export-recipe': ({ id, options }) => {
       const bot = mustBot(id)
+      const routines = options?.includeRoutines
+        ? db.routines.filter(routine => routine.botId === id).map(({ name, prompt, schedule }) => ({ name, prompt, schedule }))
+        : undefined
       const recipe: BotRecipe = {
         format: 'faibots.bot-recipe',
-        version: 1,
+        version: routines?.some(routine => routine.schedule.kind === 'monthly') ? 2 : 1,
         profile: { name: bot.name, label: bot.label, description: bot.description, avatarColor: bot.avatar.color, avatarShape: bot.avatar.shape },
         soul: bot.soul,
         memory: [
@@ -934,7 +937,7 @@ export function createMockBridge(): FaiBotsBridge {
         ],
         skills: db.skills.filter((s) => s.ownerBotId === id).map((s) => ({ name: s.name, description: s.description, content: s.body })),
         mcpServers: [],
-        ...(options?.includeRoutines && { routines: db.routines.filter(routine => routine.botId === id).map(({ name, prompt, schedule }) => ({ name, prompt, schedule })) })
+        ...(routines && { routines })
       }
       return recipe
     },

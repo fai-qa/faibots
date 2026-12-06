@@ -25,6 +25,10 @@ Choose **Import recipe** to select a local recipe JSON file, up to 5 MB. The pre
 
 Routine definitions contain tasks and schedules, interpreted in the receiving computer's local time. Imported routines and their webhooks are turned off. Review task paths, commands, model and tool access before enabling them. Routine IDs, webhook tokens, execution history and acceptance receipts are not transferred.
 
+For a monthly or quarterly task, choose a local time, a day of the month and the months in which it runs. Dates beyond the end of a shorter month run on its last day. Choose every month for a monthly task or pick the four months that match your quarter.
+
+Exports that include calendar routines use recipe format version 2. To share a file with faibots 1.0.2, export without routine definitions. Profiles containing calendar routines require a version of faibots with calendar scheduling.
+
 Missing, disabled or ambiguous connectors are omitted. A local denial remains denied. Importing creates a new bot and does not run its instructions. Version 1 recipes remain supported.
 
 Recipes exclude provider accounts, keys, connector commands and chat history. Instructions, selected memory and optional routine tasks are free text: review them for personal information before sharing the file. Exporting or importing definitions does not execute or schedule them automatically.

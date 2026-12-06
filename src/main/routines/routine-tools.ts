@@ -4,7 +4,7 @@
 
 import { z } from 'zod'
 import { MIN_ROUTINE_INTERVAL_MINUTES, type Routine, type RoutineSchedule } from '@shared/domain'
-import { describeSchedule, EVERY_DAY } from '@shared/routines'
+import { describeSchedule, EVERY_DAY, EVERY_MONTH, normalizeSchedule } from '@shared/routines'
 import type { RoutineService } from '../contracts'
 import { defineTool, errorResult, textResult, type PlatformToolDefinition } from '../tools/define'
 
@@ -22,13 +22,22 @@ const scheduleSchema = z
     days: z
       .array(z.enum(DAY_NAMES))
       .optional()
-      .describe('With "at": the days to run on. Leave out for every day. Weekdays = mon..fri.')
+      .describe('With "at": the days to run on. Leave out for every day. Weekdays = mon..fri.'),
+    day_of_month: z.number().int().min(1).max(31).optional()
+      .describe('With "at": run on this calendar date. Dates 29–31 use the last day of shorter months. Do not combine with days or every_minutes.'),
+    months: z.array(z.number().int().min(1).max(12)).min(1).max(12).optional()
+      .describe('With day_of_month: selected months, 1 = January through 12 = December. Leave out for every month. For quarterly runs, use the four months the user chose.')
   })
-  .describe('Give either every_minutes, or at (with optional days). Leave both out for a routine that only runs when started.')
+  .describe('Give every_minutes, at with optional weekdays, or at with day_of_month and optional months. Leave schedule fields out for a routine that only runs when started.')
 
 type ScheduleInput = z.infer<typeof scheduleSchema>
 
 export function toSchedule(input: ScheduleInput): RoutineSchedule {
+  if (input.day_of_month !== undefined || input.months !== undefined) {
+    if (input.day_of_month === undefined || input.at === undefined) throw new Error('Monthly routines need day_of_month and at.')
+    if (input.every_minutes !== undefined || input.days !== undefined) throw new Error('Monthly routines cannot also use every_minutes or weekday days.')
+    return normalizeSchedule({ kind: 'monthly', time: input.at, dayOfMonth: input.day_of_month, months: input.months ?? EVERY_MONTH })
+  }
   if (input.every_minutes !== undefined && input.at !== undefined) throw new Error('Give either every_minutes or at, not both.')
   if (input.every_minutes !== undefined) return { kind: 'interval', everyMinutes: input.every_minutes }
   if (input.at !== undefined) {
@@ -48,7 +57,7 @@ export function routineTools(routines: Pick<RoutineService, 'list' | 'save' | 'd
   const createRoutine = defineTool({
     name: 'create_routine',
     description:
-      'Schedule a task you will do on your own later, repeatedly: a morning brief, an hourly check, a weekly report. ' +
+      'Schedule a task you will do on your own later, repeatedly: a morning brief, an hourly check, a weekly report or a monthly review. ' +
       'Each run posts the task in your chat with the user and you answer it with your tools. Write the task so it ' +
       'stands on its own: on a run you only see your chat history, memory and skills. The user approves new routines.',
     schema: z.object({
