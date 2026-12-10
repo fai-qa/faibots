@@ -11,7 +11,7 @@ permissions:
 jobs:
   validate:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -80,6 +80,12 @@ jobs:
         run: |
           node tests/windows-business-ui.cjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Exercise workspace pages, workflow approvals and dashboard cards
+        timeout-minutes: 4
+        run: node tests/windows-workspace-smoke.cjs
+      - name: Check the Windows activity companion and its completed reply
+        timeout-minutes: 3
+        run: node tests/windows-companion-smoke.cjs
       - name: Check light, dark and system theme contrast
         timeout-minutes: 3
         shell: pwsh

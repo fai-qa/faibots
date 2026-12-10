@@ -42,10 +42,29 @@ function setup(budget: { left: number } | undefined, options: Partial<RecorderOp
   return { rec, entries, refused: () => refusedCalls, removeConversation: () => { conversationAlive = false } }
 }
 
+it('retains the difference between an explicit zero and a missing provider report for analytics', () => {
+  const { rec } = setup(undefined)
+  expect(rec.usageTotals.usageCoverage).toBe('none')
+  rec.addUsage({ inputTokens: 0, outputTokens: 0 })
+  expect(rec.usageTotals.usageCoverage).toBe('complete')
+  rec.addUsage(undefined)
+  rec.addUsage({ inputTokens: 5, outputTokens: 1 })
+  expect(rec.usageTotals).toMatchObject({ usageCoverage: 'incomplete', inputTokens: 5, outputTokens: 1 })
+})
+
 const messages = (entries: Entry[]) => entries.filter((e) => e.kind === 'message')
 
 describe('HTML snapshot publication', () => {
   const source = { name: 'index.html', sourcePath: 'index.html', html: '<p>fake-secret</p>', sourceSha256: 'source-hash' }
+  it('redacts credentials in live labels and in the saved tool title', () => {
+    const { rec, entries } = setup(undefined, {}, text => text.replaceAll('fixture-credential', '[redacted]'))
+    rec.phase('tool', 'Looking up fixture-credential')
+    rec.toolStart('lookup', 'shell', 'Looking up fixture-credential', {})
+    expect(rec.currentPhase?.activity).toBe('Looking up [redacted]')
+    expect(entries[0]?.toolCall?.title).toBe('Looking up [redacted]')
+    expect(entries[0]?.text).toBe('Looking up [redacted]')
+  })
+
   it('redacts persisted content and refuses held, aborted or deleted conversations', () => {
     const { rec, entries, removeConversation } = setup(undefined, {}, text => text.replaceAll('fake-secret', '[redacted]'))
     expect(rec.htmlPreview(source)).toBe(true)

@@ -11,9 +11,16 @@ jobs:
   installer:
     runs-on: windows-latest
     timeout-minutes: 45
+    outputs:
+      installer-id: ${{ steps.upload-installer.outputs.artifact-id }}
+      portable-id: ${{ steps.upload-portable.outputs.artifact-id }}
+      installer-sha256: ${{ steps.release-hashes.outputs.installer }}
+      portable-sha256: ${{ steps.release-hashes.outputs.portable }}
+      asar-sha256: ${{ steps.release-hashes.outputs.asar }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
@@ -71,13 +78,107 @@ jobs:
           $arguments = @{
             PreviousInstaller = $previousInstaller
             PreviousSha256 = $previousSha256
+            PreviousVersion = '1.0.0'
             CurrentInstaller = $files[0].FullName
             CurrentSha256 = (Get-FileHash -LiteralPath $files[0].FullName -Algorithm SHA256).Hash
+            CurrentVersion = (Get-Content package.json -Raw | ConvertFrom-Json).version
+            CurrentAsarSha256 = (Get-FileHash -LiteralPath 'dist/win-unpacked/resources/app.asar').Hash
           }
           # The guarded disposable-VM harness writes its JSON qualification receipt to the run log.
           & .\tests\windows-installer-lifecycle.ps1 @arguments
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - name: Assemble portable Windows app from the qualified installer payload
+        shell: pwsh
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          python -B scripts/package-windows-preview.py dist/win-unpacked "dist/faibots-windows-x64-$version.zip"
+      - name: Record hashes before upload
+        id: release-hashes
+        shell: pwsh
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $files = [ordered]@{
+            installer = "dist/faibots-Setup-$version.exe"
+            portable = "dist/faibots-windows-x64-$version.zip"
+            asar = 'dist/win-unpacked/resources/app.asar'
+          }
+          "Source: $(git rev-parse HEAD)" >> $env:GITHUB_STEP_SUMMARY
+          foreach ($entry in $files.GetEnumerator()) {
+            $hash = (Get-FileHash -LiteralPath $entry.Value -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$($entry.Key)=$hash" >> $env:GITHUB_OUTPUT
+            "$hash  $($entry.Value)" >> $env:GITHUB_STEP_SUMMARY
+          }
+      - id: upload-portable
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: dist/faibots-windows-x64-*.zip
+          if-no-files-found: error
+          archive: false
+      - id: upload-installer
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           path: dist/*.exe
           if-no-files-found: error
           archive: false
+
+  upgrade-from-1-0-2:
+    needs: installer
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24.20.0'
+      - name: Retrieve the exact release files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.installer.outputs.installer-id }},${{ needs.installer.outputs.portable-id }}
+          path: ${{ runner.temp }}/release-upgrade
+          merge-multiple: true
+          skip-decompress: true
+          digest-mismatch: error
+      - name: Verify both downloads and upgrade the previous public app
+        shell: pwsh
+        env:
+          INSTALLER_SHA256: ${{ needs.installer.outputs.installer-sha256 }}
+          PORTABLE_SHA256: ${{ needs.installer.outputs.portable-sha256 }}
+          ASAR_SHA256: ${{ needs.installer.outputs.asar-sha256 }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $dir = Join-Path $env:RUNNER_TEMP 'release-upgrade'
+          $candidate = Join-Path $dir "faibots-Setup-$version.exe"
+          $zip = Join-Path $dir "faibots-windows-x64-$version.zip"
+          if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $env:PORTABLE_SHA256) {
+            throw 'The portable ZIP changed after upload.'
+          }
+          $archive = [IO.Compression.ZipFile]::OpenRead($zip)
+          try {
+            $app = $archive.GetEntry('faibots preview/app/resources/app.asar').Open()
+            try {
+              $hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($app))
+              if ($hash -ne $env:ASAR_SHA256) { throw 'The portable app archive differs from the installer payload.' }
+            } finally { $app.Dispose() }
+          } finally { $archive.Dispose() }
+          $old = Join-Path $dir 'faibots-Setup-1.0.2.exe'
+          $previousHash = '7984a78b4344e187f9a87cc493c2de9dce7262a8f27eb1b5be8282c0d15b719f'
+          Invoke-WebRequest -Uri 'https://github.com/fai-qa/faibots/releases/download/v1.0.2/faibots-Setup-1.0.2.exe' -OutFile $old -TimeoutSec 300
+          $arguments = @{
+            PreviousInstaller = $old
+            PreviousSha256 = $previousHash
+            PreviousVersion = '1.0.2'
+            CurrentInstaller = $candidate
+            CurrentSha256 = $env:INSTALLER_SHA256
+            CurrentVersion = $version
+            CurrentAsarSha256 = $env:ASAR_SHA256
+          }
+          & .\tests\windows-installer-lifecycle.ps1 @arguments

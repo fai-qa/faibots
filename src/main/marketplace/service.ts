@@ -45,6 +45,15 @@ export function createMarketplaceHandoff(deps: {
   }
   return {
     acceptUrl,
+    listRecipes() {
+      if (!catalog) throw new Error('The bundled catalog could not be verified. Update or reinstall faibots.')
+      return Array.from(catalog.values(), ({ id, name, recipe }) => ({ id, name, description: recipe.profile.description ?? '', label: recipe.profile.label ?? '' }))
+    },
+    reviewRecipe(id: string) {
+      const entry = catalog?.get(id)
+      if (!entry) throw new Error('This recipe is unavailable in this version of faibots.')
+      acceptUrl('faibots://marketplace/import?' + new URLSearchParams({ id: entry.id, version: entry.version, sha256: entry.sha256 }))
+    },
     acceptArgv(argv: readonly string[]): void {
       // Other application arguments are not link candidates and never become recipe paths.
       for (const arg of argv) if (/^faibots:/i.test(arg)) acceptUrl(arg)

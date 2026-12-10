@@ -32,14 +32,17 @@ describe('createRuntimeServices', () => {
   it('registers the collab tools next to the platform tools', async () => {
     const tools = await services.tools.info()
     expect(tools.map((t) => t.name)).toEqual([
+      'ask_user',
       'shell', 'read_file', 'list_dir', 'write_file', 'edit_file', 'preview_html', 'web_fetch',
       'update_memory', 'recall_memory', 'skill', 'update_skill',
       'send_to_agent', 'list_bots', 'create_bot', 'pass_turn',
       'assign_to_agent', 'assignment_status', 'wait_for_assignment', 'cancel_assignment', 'group_work_snapshot',
       'plan_work', 'review_work',
-      'read_handoff', 'read_project_result',
+      'save_dashboard_card', 'list_dashboard_cards', 'read_handoff', 'read_project_result',
       'create_routine', 'list_routines', 'delete_routine'
     ])
+    expect(tools.find((t) => t.name === 'save_dashboard_card')).toMatchObject({ source: 'faibots', defaultPermission: 'ask' })
+    expect(tools.find((t) => t.name === 'ask_user')).toMatchObject({ source: 'faibots', defaultPermission: 'always' })
     expect(tools.find((t) => t.name === 'create_bot')).toMatchObject({ source: 'faibots', defaultPermission: 'ask' })
     expect(tools.find((t) => t.name === 'create_routine')).toMatchObject({ source: 'faibots', defaultPermission: 'ask' })
     expect(tools.find((t) => t.name === 'list_routines')).toMatchObject({ defaultPermission: 'always' })

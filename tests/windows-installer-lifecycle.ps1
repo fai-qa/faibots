@@ -9,6 +9,9 @@ param(
     [Parameter(Mandatory)][ValidatePattern('^[0-9a-fA-F]{64}$')][string]$PreviousSha256,
     [Parameter(Mandatory)][string]$CurrentInstaller,
     [Parameter(Mandatory)][ValidatePattern('^[0-9a-fA-F]{64}$')][string]$CurrentSha256,
+    [string]$PreviousVersion,
+    [string]$CurrentVersion,
+    [ValidatePattern('^[0-9a-fA-F]{64}$')][string]$CurrentAsarSha256,
     [ValidatePattern('^[0-9a-fA-F]{40}$')][string]$SignerThumbprint
 )
 Set-StrictMode -Version Latest
@@ -185,7 +188,7 @@ const assert = require('node:assert/strict');
 const {win32: path} = require('node:path');
 const {fileURLToPath} = require('node:url');
 const {setTimeout: pause} = require('node:timers/promises');
-const [mode, port, program, data, name, botId, chatId] = process.argv.slice(2);
+const [mode, port, program, data, name, botId, chatId, fixturePath] = process.argv.slice(2);
 const same = (a, b) => path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
 
 async function appCheck(mode, name) {
@@ -203,19 +206,9 @@ async function appCheck(mode, name) {
   return {data:info.dataDir, version:info.version, bot:bots[0].id, chat:chat.id};
 }
 
-(async () => {
-  if (mode === 'retained') {
-    const db = new (require('node:sqlite').DatabaseSync)(path.join(data, 'faibots.db'), {readOnly:true});
-    assert.equal(db.prepare('pragma quick_check').get().quick_check, 'ok');
-    assert.equal(db.prepare('select name from bots where id=?').get(botId)?.name, name);
-    const dm = db.prepare('select kind,bot_ids from conversations where id=?').get(chatId);
-    assert.equal(dm?.kind, 'dm');
-    assert.deepEqual(JSON.parse(dm.bot_ids), [botId]);
-    db.close();
-    return;
-  }
+async function evaluate(filename, fn, args) {
   const origin = 'http://127.0.0.1:' + port;
-  const pagePath = path.join(program,'resources','app.asar','out','renderer','index.html');
+  const pagePath = path.join(program,'resources','app.asar','out','renderer',filename);
   let target;
   for (let i=0; i<80 && !target; i++) {
     const pages = await fetch(origin+'/json/list', {signal:AbortSignal.timeout(1000)}).then(r=>r.json()).catch(()=>[]);
@@ -234,16 +227,37 @@ async function appCheck(mode, name) {
       ws.onmessage=e=>{const reply=JSON.parse(e.data); if(reply.id===1) ok(reply);};
     });
     ws.send(JSON.stringify({id:1,method:'Runtime.evaluate',params:{
-      expression:'('+appCheck.toString()+')('+JSON.stringify(mode)+','+JSON.stringify(name)+')',
+      expression:'('+fn.toString()+')(...'+JSON.stringify(args)+')',
       awaitPromise:true,returnByValue:true
     }}));
     const reply = await response;
-    assert.ok(!reply.error && !reply.result.exceptionDetails,'Installed app command failed.');
-    const value = reply.result.result.value;
-    assert.ok(same(value.data,data)); assert.ok(value.bot && value.chat);
-    if (mode !== 'seed') { assert.equal(value.bot,botId); assert.equal(value.chat,chatId); }
-    console.log(JSON.stringify(value));
+    assert.ok(!reply.error && !reply.result.exceptionDetails,reply.result?.exceptionDetails?.exception?.description || 'Installed app command failed.');
+    return reply.result.result.value;
   } finally {clearTimeout(timer);ws.close();}
+}
+
+(async () => {
+  if (mode === 'retained' || mode === 'retained-workspace') {
+    const db = new (require('node:sqlite').DatabaseSync)(path.join(data, 'faibots.db'), {readOnly:true});
+    assert.equal(db.prepare('pragma quick_check').get().quick_check, 'ok');
+    assert.equal(db.prepare('select name from bots where id=?').get(botId)?.name, name);
+    const dm = db.prepare('select kind,bot_ids from conversations where id=?').get(chatId);
+    assert.equal(dm?.kind, 'dm');
+    assert.deepEqual(JSON.parse(dm.bot_ids), [botId]);
+    if (mode === 'retained-workspace') {
+      assert.equal(db.prepare('select count(*) as n from dashboard_cards where title=?').get(name).n, 1);
+      assert.equal(db.prepare('select count(*) as n from workflows w join workflow_runs r on r.workflow_id=w.id where w.name=? and r.status=?').get(name,'completed').n, 1);
+    }
+    db.close();
+    return;
+  }
+  const value = await evaluate('index.html', appCheck, [mode, name]);
+  assert.ok(same(value.data,data)); assert.ok(value.bot && value.chat);
+  if (mode !== 'seed') { assert.equal(value.bot,botId); assert.equal(value.chat,chatId); }
+  if (mode.startsWith('workspace-')) {
+    value.workspace = await require(fixturePath).qualify(mode, name, botId, chatId, evaluate);
+  }
+  console.log(JSON.stringify(value));
 })().catch(error=>{console.error(error);process.exitCode=1;});
 '@
 
@@ -259,7 +273,7 @@ function Invoke-InstalledApp([string]$Mode, [string]$BotId = '-', [string]$ChatI
             $binding = @(Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue)
             $binding.Count -eq 1 -and $binding[0].LocalAddress -eq '127.0.0.1' -and $binding[0].OwningProcess -eq $proc.Id
         } 'The installed app did not open its own isolated loopback test port.'
-        $result = $probe | & $node - $Mode $port $program $data $testName $BotId $ChatId
+        $result = $probe | & $node - $Mode $port $program $data $testName $BotId $ChatId (Join-Path $PSScriptRoot 'fixtures/installed-workspace.cjs')
         if ($LASTEXITCODE -ne 0) { throw "Installed app check failed during $Mode." }
         $result | ConvertFrom-Json
     } finally { Close-App }
@@ -288,6 +302,9 @@ Write-Host 'Installing and opening the previous build.'
 Invoke-Installer $previous.path
 $previousAsar = Assert-Installed
 $seed = Invoke-InstalledApp 'seed'
+if ($PreviousVersion -and $seed.version -ne $PreviousVersion) {
+    throw "Expected previous app version $PreviousVersion, opened $($seed.version)."
+}
 $marker = Join-Path $data ($testName + '.txt')
 [IO.File]::WriteAllText($marker, $testName)
 $markerHash = (Get-FileHash -LiteralPath $marker).Hash
@@ -296,8 +313,27 @@ Write-Host 'Upgrading in place and reopening twice.'
 Invoke-Installer $current.path
 $currentAsar = Assert-Installed
 if ($currentAsar -eq $previousAsar) { throw 'Upgrade did not replace the previous application archive.' }
-$updated = Invoke-InstalledApp 'verify' $seed.bot $seed.chat
-$null = Invoke-InstalledApp 'verify' $seed.bot $seed.chat
+if ($CurrentAsarSha256 -and $currentAsar -ne $CurrentAsarSha256) {
+    throw 'The installed application archive differs from the tested release payload.'
+}
+$workspaceTrial = $CurrentVersion -eq '1.1.0'
+$firstMode = if ($workspaceTrial) { 'workspace-seed' } else { 'verify' }
+$secondMode = if ($workspaceTrial) { 'workspace-reopen' } else { 'verify' }
+$updated = Invoke-InstalledApp $firstMode $seed.bot $seed.chat
+if ($CurrentVersion -and $updated.version -ne $CurrentVersion) {
+    throw "Expected upgraded app version $CurrentVersion, opened $($updated.version)."
+}
+$reopened = Invoke-InstalledApp $secondMode $seed.bot $seed.chat
+if ($workspaceTrial) {
+    foreach ($key in 'chartId','workflowId','runId','routineId','routineAt') {
+        if (-not $updated.workspace.$key -or $updated.workspace.$key -ne $reopened.workspace.$key) {
+            throw "Packaged workspace identity changed on reopen: $key"
+        }
+    }
+    if (-not $updated.workspace.companionOpened -or $updated.workspace.review -ne 'waiting' -or $reopened.workspace.review -ne 'completed') {
+        throw 'The installed companion or persisted workflow review did not complete.'
+    }
+}
 if ((Get-FileHash -LiteralPath $marker).Hash -ne $markerHash) { throw 'Upgrade changed synthetic user data.' }
 
 Write-Host 'Uninstalling and checking retained data.'
@@ -312,12 +348,14 @@ Wait-Condition {
         @(Get-Registration).Count -eq 0 -and -not (Test-LoginEntry $runKey) -and -not (Test-LoginEntry $approvedKey) -and @(Get-AppProcess).Count -eq 0
 } 'Uninstall left the program, a process, shortcut or registration.' 120
 if ((Get-FileHash -LiteralPath $marker).Hash -ne $markerHash) { throw 'Uninstall changed synthetic user data.' }
-$probe | & $node - 'retained' 0 $program $data $testName $seed.bot $seed.chat
+$retainedMode = if ($workspaceTrial) { 'retained-workspace' } else { 'retained' }
+$probe | & $node - $retainedMode 0 $program $data $testName $seed.bot $seed.chat
 if ($LASTEXITCODE -ne 0) { throw 'Uninstall failed to preserve the synthetic database identities.' }
 [ordered]@{
     result = 'passed'; windows = [Environment]::OSVersion.VersionString; runner = $account
     previous = $previous; current = $current; previousVersion = $seed.version; currentVersion = $updated.version
     previousAsarSha256 = $previousAsar; currentAsarSha256 = $currentAsar
     syntheticBotId = $seed.bot; syntheticDmId = $seed.chat; retainedMarkerSha256 = $markerHash
+    workspace = if ($workspaceTrial) { @{ created = $updated.workspace; reopened = $reopened.workspace } } else { $null }
     upgradedReopens = 2; uninstallRemovedProgramAndRegistration = $true; retainedData = $true
 } | ConvertTo-Json -Depth 4

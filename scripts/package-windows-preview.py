@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import zipfile
@@ -16,6 +17,7 @@ Build {commit}
 
 Extract the whole ZIP. Double-click Open faibots.cmd.
 Keep the app folder next to the launcher. This local preview is unsigned.
+Open WORKSPACE.md for dashboards, workflows, schedules and analytics.
 See Capability guide.md for meetings, reviewed changes, recipes and local plugins.
 
 Open Settings > Models & providers and test a provider you already use.
@@ -61,7 +63,14 @@ def assemble(app, target):
         with zipfile.ZipFile(temporary, "x", zipfile.ZIP_DEFLATED, compresslevel=3) as archive:
             guide = GUIDE.format(commit=commit).replace("\n", "\r\n")
             archive.writestr(f"{TOP}/Read me.txt", guide.encode("utf-8"))
-            archive.write(SOURCE / "docs/CAPABILITIES.md", f"{TOP}/Capability guide.md")
+            docs = SOURCE / "docs"
+            archive.write(docs / "CAPABILITIES.md", f"{TOP}/Capability guide.md")
+            archive.write(docs / "CONNECTIONS.md", f"{TOP}/CONNECTIONS.md")
+            archive.write(docs / "WORKSPACE.md", f"{TOP}/WORKSPACE.md")
+            workspace_guide = (docs / "WORKSPACE.md").read_text(encoding="utf-8")
+            images = re.findall(r"!\[[^\]\n]*\]\((media/[\w.-]+)\)", workspace_guide)
+            for image in sorted(set(images)):
+                archive.write(docs / image, f"{TOP}/{image}")
             archive.writestr(f"{TOP}/THIRD_PARTY_LICENSES/affectui-Pro.txt", (pro + "\n").encode("utf-8"))
             launcher_name = "Open faibots.cmd"
             launcher = (SOURCE / "scripts" / launcher_name).read_text(encoding="utf-8").replace("\n", "\r\n")

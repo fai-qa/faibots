@@ -13,6 +13,7 @@ const LOCAL_TIME = /^([01]?\d|2[0-3]):([0-5]\d)$/
 // This scheduler uses the receiving computer's local wall clock. Reject timezone fields
 // rather than silently importing a time in a different zone. Strip outer runtime metadata.
 const portableSchedule = z.discriminatedUnion('kind', [
+  z.object({ kind:z.literal('once'), at:z.number().int().safe() }).strict(),
   z.object({ kind: z.literal('manual') }).strict(),
   z.object({ kind: z.literal('interval'), everyMinutes: z.number().int().min(MIN_ROUTINE_INTERVAL_MINUTES).max(7 * 24 * 60) }).strict(),
   z.object({ kind: z.literal('daily'), time: z.string().regex(LOCAL_TIME), days: z.array(z.number().int().min(0).max(6)).min(1).max(7) }).strict(),
@@ -26,7 +27,7 @@ const portableRoutine = z.object({
   schedule: portableSchedule, timezone: z.never().optional()
 })
 const recipeSchema = z.object({
-  format: z.literal('faibots.bot-recipe'), version: z.union([z.literal(1), z.literal(2)]),
+  format: z.literal('faibots.bot-recipe'), version: z.union([z.literal(1), z.literal(2), z.literal(3)]),
   profile: z.object({
     name: z.string().trim().min(1).max(80), label: z.string().max(200).default(''),
     description: z.string().max(4000).default(''),
@@ -47,7 +48,9 @@ const recipeSchema = z.object({
   toolPermissions: z.record(z.string().min(1).max(250), z.enum(['always', 'ask', 'never'])).refine(p => Object.keys(p).length <= 500, 'Too many permissions').optional()
 }).refine(r => r.memory.filter(m => m.tier === 'profile').reduce((n, m) => n + m.content.length + 2, 0) <= MAX_PROFILE_CHARS + 2,
   'The combined profile memory is too large')
-  .refine(r => r.version === 2 || !r.routines?.some(routine => routine.schedule.kind === 'monthly'),
+  .refine(r => r.version === 3 || !r.routines?.some(routine => routine.schedule.kind === 'once'),
+    { path: ['version'], message: 'One-time schedules require recipe format version 3.' })
+  .refine(r => r.version >= 2 || !r.routines?.some(routine => routine.schedule.kind === 'monthly'),
     { path: ['version'], message: 'Monthly schedules require recipe format version 2.' })
 
 const optionsSchema = z.object({
@@ -110,7 +113,7 @@ export function createRecipeService(deps: {
         ? store.routines.list(botId).map(({ name, prompt, schedule }) => ({ name, prompt, schedule }))
         : undefined
       const recipe: BotRecipe = {
-        format: 'faibots.bot-recipe', version: routines?.some(routine => routine.schedule.kind === 'monthly') ? 2 : 1,
+        format: 'faibots.bot-recipe', version: routines?.some(r => r.schedule.kind === 'once') ? 3 : routines?.some(routine => routine.schedule.kind === 'monthly') ? 2 : 1,
         profile: { name: bot.name, label: bot.label, description: bot.description, avatarColor: bot.avatar.color, avatarShape: bot.avatar.shape },
         soul: bot.soul,
         memory: [...(profile ? [{ tier: 'profile' as const, content: profile }] : []),

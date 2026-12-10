@@ -1,9 +1,10 @@
 import clsx from 'clsx'
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import type { ProviderConfig, ProviderKind } from '@shared/domain'
 import { errorMessage, invoke } from '../../lib/bridge'
+import { useAsync } from '../../lib/hooks'
 import { refreshProviders } from '../../store/actions'
-import { useData } from '../../store/data'
+import { invalidateProviderCheck } from '../../lib/provider-checks'
 import { toast } from '../../store/ui'
 import { PROVIDER_KINDS, billingFor, kindInfo } from '../../lib/providers'
 import { BillingBadge } from '../ui/Badge'
@@ -12,17 +13,21 @@ import { Dialog } from '../ui/Dialog'
 import { Field, TextInput } from '../ui/Field'
 import { Toggle } from '../ui/Toggle'
 
-export function ProviderEditor({ provider, onClose }: { provider: ProviderConfig | null; onClose: () => void }) {
-  const [kind, setKind] = useState<ProviderKind | null>(provider?.kind ?? null)
+export function ProviderEditor({ provider, initialKind, onClose }: { provider: ProviderConfig | null; initialKind?: ProviderKind; onClose: () => void }) {
+  const preset = initialKind && kindInfo(initialKind)
+  const [kind, setKind] = useState<ProviderKind | null>(provider?.kind ?? initialKind ?? null)
   const info = kind ? kindInfo(kind) : undefined
-  const [label, setLabel] = useState(provider?.label ?? '')
-  const [baseUrl, setBaseUrl] = useState(provider?.baseUrl ?? '')
-  const [defaultModelId, setDefaultModelId] = useState(provider?.defaultModelId ?? '')
+  const [label, setLabel] = useState(provider?.label ?? preset?.defaultLabel ?? '')
+  const [baseUrl, setBaseUrl] = useState(provider?.baseUrl ?? preset?.baseUrlPlaceholder ?? '')
+  const [defaultModelId, setDefaultModelId] = useState(provider?.defaultModelId ?? preset?.defaultModel ?? '')
   const [enabled, setEnabled] = useState(provider?.enabled ?? true)
   const [apiKey, setApiKey] = useState('')
   const [removeKey, setRemoveKey] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+  const catalogId = useId()
+  const loadCatalog = provider?.kind === 'codex' && !provider.hasApiKey && !provider.baseUrl
+  const codexModels = useAsync(() => loadCatalog && provider ? invoke('providers:models', { id: provider.id }) : Promise.resolve([]), [provider?.id, loadCatalog])
 
   const pickKind = (k: ProviderKind) => {
     const i = kindInfo(k)
@@ -49,11 +54,7 @@ export function ProviderEditor({ provider, onClose }: { provider: ProviderConfig
         // Write-only: omit to keep the stored key, '' to remove it.
         ...(apiKey ? { apiKey } : removeKey ? { apiKey: '' } : {})
       })
-      useData.setState((current) => {
-        const providerTests = { ...current.providerTests }
-        delete providerTests[saved.id]
-        return { providerTests }
-      })
+      invalidateProviderCheck(saved.id)
       await refreshProviders()
       toast(provider ? `Saved ${saved.label}` : `Added ${saved.label}`, 'success')
       onClose()
@@ -127,7 +128,7 @@ export function ProviderEditor({ provider, onClose }: { provider: ProviderConfig
               provider?.hasApiKey && !removeKey
                 ? 'A key is saved. It is never shown again; paste a new one to replace it.'
                 : kind === 'codex'
-                  ? 'Leave empty to use your existing Codex sign-in. Test the provider to confirm its billing route.'
+                  ? 'Leave empty to use your Codex sign-in. After saving, choose Check account to view your ChatGPT plan or get sign-in instructions.'
                   : 'Stored encrypted on this computer. It never leaves the main process.'
             }
             aside={
@@ -152,7 +153,8 @@ export function ProviderEditor({ provider, onClose }: { provider: ProviderConfig
           </Field>
         )}
         <Field label="Default model" hint="Used by bots that pick this provider without choosing a model. Leave empty to let the provider decide.">
-          <TextInput value={defaultModelId} onChange={(e) => setDefaultModelId(e.target.value)} placeholder={info.defaultModel || 'Model id'} mono />
+          <TextInput value={defaultModelId} onChange={(e) => setDefaultModelId(e.target.value)} list={loadCatalog ? catalogId : undefined} placeholder={info.defaultModel || 'Model id'} mono />
+          {loadCatalog && <datalist id={catalogId}>{codexModels.data?.map((model) => <option key={model.id} value={model.id}>{model.label}</option>)}</datalist>}
         </Field>
         <label className="flex items-center justify-between gap-4 rounded-lg border border-line-soft px-3 py-2.5">
           <span className="text-ui font-medium text-fg">Turned on</span>

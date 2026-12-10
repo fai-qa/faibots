@@ -14,6 +14,8 @@ import { useFocusTrap } from '../ui/Dialog'
 import { SETTINGS_SECTIONS } from '../settings/SettingsOverlay'
 import { createPortal } from 'react-dom'
 
+import { workspaceLinks } from '../workspace/navigation'
+
 interface Item {
   id: string
   group: 'Bots' | 'Groups' | 'Actions' | 'Settings'
@@ -64,6 +66,9 @@ function Palette() {
         render: <GroupAvatar bots={membersOf(c, botMap)} size={20} />,
         run: () => navigate({ kind: 'conversation', id: c.id })
       })
+    }
+    for (const page of workspaceLinks) {
+      list.push({ id: page.kind, group: 'Actions', label: page.label, icon: page.icon, run: () => navigate({ kind: page.kind }) })
     }
     list.push(
       { id: 'a:new-chat', group: 'Actions', label: 'Start a chat', hint: `${modKey}⇧N`, icon: MessageSquarePlus, keywords: 'new group', run: () => navigate({ kind: 'new-chat' }) },

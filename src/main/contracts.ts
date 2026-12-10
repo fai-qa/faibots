@@ -158,6 +158,8 @@ export interface TurnRecord {
   inputTokens: number
   outputTokens: number
   codexUsageState?: 'measured' | 'unknown'
+  /** Whether every model invocation in this turn supplied both token counts. */
+  usageCoverage?: 'none' | 'complete' | 'incomplete'
   startedAt: number
   endedAt: number
   error?: string
@@ -182,6 +184,7 @@ export interface RoutineRepo {
   webhookTokenHash(id: Id): string | undefined
   setWebhookTokenHash(id: Id, hash: string | null): void
   startRun(input: Omit<RoutineRun, 'id' | 'summary'> & { summary?: string }): RoutineRun
+  claimOnce(at: number, input: Omit<RoutineRun, 'id' | 'summary'> & { summary?: string }): RoutineRun | undefined
   getRun(id: Id): RoutineRun | undefined
   retryFor(id: Id): RoutineRun | undefined
   retryBlockReason(run: RoutineRun): string | undefined
@@ -323,6 +326,10 @@ export interface ToolResult {
 }
 
 export interface ToolContext {
+  /** Unattended runs and their child exchanges cannot wait for a live user response. */
+  interactive?: boolean
+  /** Preserve transcript access boundaries for isolated project requests and their exchanges. */
+  projectScoped?: boolean
   /** User message actually included in this turn. Used to identify a durable work brief. */
   userEntryId?: Id
   /** The host's actual input entry and optional trusted scheduler wake. Never taken from tool arguments. */
@@ -379,14 +386,14 @@ export interface ToolDefinition {
   /** Plain-words summary for an approval card. */
   summarize?(input: unknown, ctx: ToolContext): string
   /** Only offered when this returns true (e.g. pass_turn only in group turns). */
-  isAvailable?(ctx: Pick<ToolContext, 'bot' | 'conversation' | 'inGroup' | 'projectResultTrigger'>): boolean
+  isAvailable?(ctx: Pick<ToolContext, 'bot' | 'conversation' | 'inGroup' | 'projectResultTrigger' | 'interactive'>): boolean
   execute(input: unknown, ctx: ToolContext): Promise<ToolResult>
 }
 
 export interface ToolRegistry {
   register(def: ToolDefinition): void
   /** Tools the bot can call in this context; 'never' tools are omitted. Includes MCP tools. */
-  forTurn(ctx: Pick<ToolContext, 'bot' | 'conversation' | 'inGroup' | 'projectResultTrigger'>, omitted?: (name: string, reason: 'scope' | 'permission') => void): Promise<ToolDefinition[]>
+  forTurn(ctx: Pick<ToolContext, 'bot' | 'conversation' | 'inGroup' | 'projectResultTrigger' | 'interactive'>, omitted?: (name: string, reason: 'scope' | 'permission') => void): Promise<ToolDefinition[]>
   /** UI listing with effective permissions. */
   info(botId?: Id): Promise<ToolInfo[]>
   setPermission(toolName: string, mode: PermissionMode | null, botId?: Id): void
@@ -597,6 +604,7 @@ export interface Services {
   skills: SkillService
   tools: ToolRegistry
   approvals: ApprovalService
+  questions: import('./tools/user-questions').UserQuestionService
   mcp: McpHost
   bridge: ToolBridge
   recipes: RecipeService

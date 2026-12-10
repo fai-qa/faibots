@@ -61,6 +61,51 @@ describe('routine service', () => {
     expect(bus.of('routines:changed').length).toBeGreaterThan(0)
   })
 
+  it('claims one timed run with its receipt and never replays it after restart or clock rollback', async () => {
+    const planned = clock + MIN
+    const r = service.save({botId:bot.id,name:'Dispatch review',prompt:'Check deliveries.',schedule:{kind:'once',at:planned}})
+    service.start()
+    clock = planned
+    service.tick(); service.tick()
+    expect(runtime.calls).toHaveLength(1)
+    expect(store.routines.get(r.id)?.nextRunAt).toBeUndefined()
+    const receipt = service.runs({routineId:r.id})[0]!
+    expect(receipt.status).toBe('running')
+    expect(store.routines.claimOnce(planned,{routineId:r.id,botId:bot.id,trigger:'schedule',startedAt:clock,status:'running'})).toBeUndefined()
+    runtime.calls[0]!.finish(); await service.idle()
+    await service.shutdown(); clock -= MIN*2; service = make(); service.start(); clock=planned; service.tick()
+    expect(service.runs({routineId:r.id})).toHaveLength(1)
+    expect(runtime.calls).toHaveLength(1)
+    expect(()=>service.save({...r,id:undefined})).toThrow('future')
+  })
+
+  it('records a skipped one-time receipt when paused or reopening too late', () => {
+    const r = service.save({botId:bot.id,name:'Dispatch review',prompt:'Check deliveries.',schedule:{kind:'once',at:clock+MIN}})
+    const old = service.save({botId:bot.id,name:'Late review',prompt:'Check deliveries.',schedule:{kind:'once',at:clock+2*MIN}})
+    store.settings.update({background:{...store.settings.get().background,routinesPaused:true}})
+    service.start(); clock=r.nextRunAt!; service.tick()
+    expect(service.runs({routineId:r.id})[0]).toMatchObject({status:'skipped',summary:expect.stringContaining('paused')})
+    store.settings.update({background:{...store.settings.get().background,routinesPaused:false}})
+    clock = old.nextRunAt!+CATCH_UP_WINDOW_MS+1
+    const reopened = make(); reopened.start()
+    expect(reopened.runs({routineId:old.id})[0]).toMatchObject({status:'skipped',summary:expect.stringContaining('Missed')})
+    expect(runtime.calls).toHaveLength(0)
+    void reopened.shutdown()
+  })
+
+  it('keeps a one-time occurrence armed when storing its receipt fails', () => {
+    const at=clock+MIN
+    const r=service.save({botId:bot.id,name:'One-time handoff',prompt:'Review',schedule:toSchedule({once_on:'2027-01-15',at:'09:00'})})
+    expect(r.schedule.kind).toBe('once')
+    const armed=service.save({...r,schedule:{kind:'once',at}})
+    store.db.exec("create trigger fail_one before insert on routine_runs begin select raise(abort,'receipt unavailable'); end")
+    expect(()=>store.routines.claimOnce(at,{routineId:r.id,botId:bot.id,trigger:'schedule',status:'running',startedAt:at})).toThrow('receipt unavailable')
+    expect(store.routines.get(armed.id)?.nextRunAt).toBe(at)
+    expect(store.routines.runs({routineId:r.id})).toEqual([])
+    expect(()=>toSchedule({once_on:'2027-02-30',at:'09:00'})).toThrow('does not exist')
+    expect(()=>toSchedule({once_on:'2027-02-20',at:'09:00',days:['fri']})).toThrow('only')
+  })
+
   it('runs a routine when it is due, records the run and plans the next one', async () => {
     const r = service.save({ botId: bot.id, name: 'Hourly', prompt: 'Check things', schedule: { kind: 'interval', everyMinutes: 60 } })
     service.start()

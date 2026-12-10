@@ -3,7 +3,8 @@ import { useEffect, useState } from 'react'
 import { invoke, on } from '../../lib/bridge'
 import { CircleAlert, Copy, CornerUpLeft, FileText, Image as ImageIcon, RotateCcw } from 'lucide-react'
 import type { Conversation, Entry } from '@shared/domain'
-import { useData } from '../../store/data'
+import { lastActivityLabel, liveKey, useData } from '../../store/data'
+import { activityLabel } from '../../lib/activity'
 import { setDraft, useUi } from '../../store/ui'
 import { resend } from '../../store/actions'
 import { formatBytes, formatFull, plainPreview } from '../../lib/format'
@@ -76,6 +77,12 @@ function ProjectInstruction({ entry }: { entry: Entry }) {
   </div>
 }
 
+function StreamingStatus({ entry }: { entry: Entry }) {
+  const author = entry.author
+  const state = useData(s => author.kind === 'bot' ? s.live[liveKey(entry.conversationId, author.botId)] : undefined)
+  return <span className="shimmer-text text-chat font-medium">{state ? state.stale ? lastActivityLabel(state) : activityLabel(state) : 'Receiving a reply'}</span>
+}
+
 export function MessageBubble({
   entry,
   conv,
@@ -115,7 +122,7 @@ export function MessageBubble({
         )}
       >
         {empty ? (
-          <span className="shimmer-text text-chat font-medium">Thinking</span>
+          <StreamingStatus entry={entry} />
         ) : entry.text ? (
           <Markdown text={entry.text} streaming={entry.isStreaming} onInk={isUser} />
         ) : null}

@@ -52,6 +52,32 @@ describe('automatic runs', () => {
     expect(text).toContain('Check the inbox')
   })
 
+  it('runs concurrent workflow steps on the same bot against their individually selected input', async () => {
+    const bot = h.bot('Stark')
+    h.engine.script('stark', api => {
+      expect(api.turn.toolContext.projectScoped).toBe(false)
+      api.say('Handled ' + api.turn.isolatedTrigger?.text)
+    })
+    const start = (id: string) => h.runtime.runAutomated({ botId:bot.id,text:id,
+      trigger:{kind:'workflow',workflowId:id,workflowName:id,runId:id,stepId:'check',stepName:'Check'} })
+    const results = await Promise.all([start('east'),start('west')])
+    expect(results.map(r=>[r.status,r.reply])).toEqual([['done','Handled east'],['done','Handled west']])
+    expect(results[0]!.turnId).not.toBe(results[1]!.turnId)
+    const ordinary = await h.runtime.runAutomated({botId:bot.id,text:'Ordinary routine',trigger:trigger()})
+    expect(ordinary.status).toBe('done')
+    expect(h.engine.turns).toHaveLength(3)
+  })
+
+  it('never borrows another queued workflow’s reply when a task returns no message', async () => {
+    const bot=h.bot('Stark')
+    h.engine.script('stark',api=>{ if(api.turn.isolatedTrigger?.text==='A') api.say('Private result A') })
+    const start=(id:string)=>h.runtime.runAutomated({botId:bot.id,text:id,
+      trigger:{kind:'workflow',workflowId:id,workflowName:id,runId:id,stepId:'check',stepName:'Check'}})
+    const [a,b]=await Promise.all([start('A'),start('B')])
+    expect(a.reply).toBe('Private result A')
+    expect(b).toMatchObject({status:'skipped',reply:''})
+  })
+
   it('logs user turns too, but only automatic ones count against the daily limit', async () => {
     const bot = h.bot('Stark', { dailyRunLimit: 1 })
     const dm = h.runtime.openDm(bot.id)

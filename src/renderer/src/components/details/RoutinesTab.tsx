@@ -11,7 +11,7 @@ import {
   type RoutineRun,
   type RoutineSchedule
 } from '@shared/domain'
-import { describeSchedule, EVERY_DAY, EVERY_MONTH, WEEKDAYS } from '@shared/routines'
+import { describeSchedule, EVERY_DAY, EVERY_MONTH, localDateKey, onceAt, WEEKDAYS } from '@shared/routines'
 import { invoke } from '../../lib/bridge'
 import { duration, relative, upcoming } from '../../lib/format'
 import { useAsync } from '../../lib/hooks'
@@ -307,18 +307,21 @@ function RunHistory({ runs, loading, bot, ready, onChanged }: { runs: RoutineRun
 // Editor
 // ---------------------------------------------------------------------------------------------
 
-type Mode = 'daily' | 'monthly' | 'interval' | 'manual'
+type Mode = RoutineSchedule['kind']
 const DAY_LETTERS = ['S', 'M', 'T', 'W', 'T', 'F', 'S']
 const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 const QUARTERLY_PATTERNS = [[1, 4, 7, 10], [2, 5, 8, 11], [3, 6, 9, 12]]
 
-function RoutineEditor({ bot, routine, ready, onClose, onSaved }: { bot: Bot; routine?: Routine; ready: boolean; onClose: () => void; onSaved: () => void }) {
-  const initial = routine?.schedule ?? { kind: 'daily', time: '08:00', days: WEEKDAYS }
+export function RoutineEditor({ bot, routine, initialDay, ready, onClose, onSaved }: { bot: Bot; routine?: Routine; initialDay?: Date; ready: boolean; onClose: () => void; onSaved: () => void }) {
+  const initial: RoutineSchedule = routine?.schedule ?? (initialDay ? { kind:'once', at:Math.max(new Date(initialDay).setHours(9), Math.min(Date.now()+60*60_000,new Date(initialDay).setHours(23,59))) } : { kind: 'daily', time: '08:00', days: WEEKDAYS })
+  const when = new Date(initial.kind === 'once' ? initial.at : Date.now())
+  const [date,setDate] = useState(localDateKey(when))
   const [name, setName] = useState(routine?.name ?? '')
   const [prompt, setPrompt] = useState(routine?.prompt ?? '')
   const [mode, setMode] = useState<Mode>(initial.kind)
-  const [time, setTime] = useState(initial.kind === 'daily' || initial.kind === 'monthly' ? initial.time : '08:00')
+  const [time, setTime] = useState(initial.kind === 'daily' || initial.kind === 'monthly' ? initial.time :
+    initial.kind === 'once' ? String(when.getHours()).padStart(2,'0')+':'+String(when.getMinutes()).padStart(2,'0') : '08:00')
   const [days, setDays] = useState<number[]>(initial.kind === 'daily' ? initial.days : WEEKDAYS)
   const [dayOfMonth, setDayOfMonth] = useState(initial.kind === 'monthly' ? initial.dayOfMonth : 1)
   const [months, setMonths] = useState<number[]>(initial.kind === 'monthly' ? initial.months : EVERY_MONTH)
@@ -332,7 +335,7 @@ function RoutineEditor({ bot, routine, ready, onClose, onSaved }: { bot: Bot; ro
   const issuedToken = useRef<{ token: string; url: string } | null>(null)
 
   const schedule = (): RoutineSchedule =>
-    mode === 'manual'
+    mode === 'once' ? {kind:'once',at:onceAt(date,time)} : mode === 'manual'
       ? { kind: 'manual' }
       : mode === 'interval'
         ? { kind: 'interval', everyMinutes: Math.round(every * (unit === 'hours' ? 60 : 1)) }
@@ -428,6 +431,7 @@ function RoutineEditor({ bot, routine, ready, onClose, onSaved }: { bot: Bot; ro
               value={mode}
               onChange={setMode}
               options={[
+                { value: 'once', label: 'Once' },
                 { value: 'daily', label: 'At a time' },
                 { value: 'monthly', label: 'By month' },
                 { value: 'interval', label: 'Repeat' },
@@ -435,6 +439,11 @@ function RoutineEditor({ bot, routine, ready, onClose, onSaved }: { bot: Bot; ro
               ]}
             />
           </div>
+          {mode === 'once' && <div className="flex flex-wrap items-center gap-3 rounded-xl border border-line-soft p-3">
+            <TextInput type="date" aria-label="Routine date" value={date} onChange={e => setDate(e.target.value)} className="!w-40" />
+            <TextInput type="time" aria-label="Routine time" value={time} onChange={e => setTime(e.target.value)} className="!w-32" />
+            <span className="text-xs text-fg-3">{Intl.DateTimeFormat().resolvedOptions().timeZone}</span>
+          </div>}
           {mode === 'daily' && (
             <div className="space-y-3 rounded-xl border border-line-soft p-3">
               <div className="flex items-center gap-3">

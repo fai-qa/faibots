@@ -1,0 +1,45 @@
+const assert = require('node:assert/strict')
+
+async function verifyProviderSettings({ click, fill, select, contains, evaluate, invoke, screenshot, until, provider }) {
+  await invoke('providers:save', { kind: 'openai', label: 'Archive connection', defaultModelId: '', enabled: false })
+  await click('Settings')
+  await fill('Search settings', 'default model')
+  await click('Models & providers')
+  await contains('Configured providers')
+  await contains('Disabled')
+  await select('Default provider for new bots', provider.id)
+  await fill('Default model ID for new bots', 'local-measure')
+  await evaluate("document.activeElement.blur()")
+  await until(async () => {
+    const defaults = (await invoke('settings:get')).defaultModel
+    return defaults?.providerId === provider.id && defaults.modelId === 'local-measure'
+  }, 'the shared default route')
+  await click('Check Workspace fixture')
+  await contains('Connected.')
+  await click('Models for Workspace fixture')
+  await contains('local-measure')
+  await click('Models for Workspace fixture')
+  await fill('Search providers', 'gemini')
+  await contains('No configured providers match your search.')
+  await click('Set up Google Gemini')
+  await contains('Add Google Gemini')
+  await click('Cancel')
+  await fill('Search providers', 'no-such-provider-type')
+  await contains('No provider types match your search.')
+  await fill('Search providers', '')
+  await fill('Search settings', '')
+  await screenshot('provider-settings', 'Connected.')
+  await click('Edit Workspace fixture')
+  await fill('Name', 'Dispatch lab')
+  await click('Save')
+  await until(() => evaluate(`document.querySelector('li[aria-label="Dispatch lab"]')?.innerText.includes('Not checked')`), 'provider edit invalidates old verification')
+  assert.equal(await evaluate(`document.querySelector('li[aria-label="Dispatch lab"]').innerText.includes('Connected.')`), false)
+  await click('Close settings')
+  await click('New Bot')
+  await fill('Name your Bot', 'Delivery coordinator')
+  await click('Create bot')
+  const bot = await until(async () => (await invoke('bots:list')).find((item) => item.name === 'Delivery coordinator'), 'new bot inherits the shared default')
+  assert.deepEqual(bot.model, { providerId: provider.id, modelId: 'local-measure' })
+}
+
+module.exports = { verifyProviderSettings }

@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto'
 import type { Id, Routine, RoutineRun, RoutineSchedule } from '@shared/domain'
 import type { RoutineRepo } from '../contracts'
 import type { SQLOutputValue } from 'node:sqlite'
-import { bool, num, optStr, parseJson, str, type Db, type Row } from './db'
+import { bool, num, optStr, parseJson, str, transaction, type Db, type Row } from './db'
 
 /** Runs kept per routine; older ones are pruned when a new run starts. */
 export const RUNS_KEPT_PER_ROUTINE = 100
@@ -135,6 +135,14 @@ export function createRoutineRepo(db: Db): RoutineRepo {
       return undefined
     },
 
+    claimOnce(at, input) {
+      return transaction(db, () => {
+        const claimed = db.prepare(`update routines set next_run_at=null, updated_at=? where id=? and bot_id=? and enabled=1 and
+          next_run_at=? and json_extract(schedule,'$.kind')='once' and json_extract(schedule,'$.at')=?`)
+          .run(input.startedAt, input.routineId, input.botId, at, at)
+        return claimed.changes === 1 ? this.startRun(input) : undefined
+      })
+    },
     startRun(input) {
       const run: RoutineRun = { ...input, id: randomUUID(), summary: input.summary ?? '' }
       db.prepare(

@@ -15,7 +15,7 @@ import { TextInput } from '../ui/Field'
 
 export const SETTINGS_SECTIONS: { id: SettingsSection; label: string; icon: LucideIcon; description: string }[] = [
   { id: 'general', label: 'General', icon: Settings, description: 'Your name, notifications and the model new bots start with.' },
-  { id: 'providers', label: 'Models & providers', icon: Cpu, description: 'Where your bots get their models, and how each route is paid for.' },
+  { id: 'providers', label: 'Models & providers', icon: Cpu, description: 'Manage model connections and choose the default for new bots.' },
   { id: 'connectors', label: 'Apps & connections', icon: Plug, description: 'Find the apps you work with, connect your own account and choose access.' },
   { id: 'plugins', label: 'Skills & plugins', icon: Plug, description: 'Add reusable ways of working. Review a bundle before it changes your workspace.' },
   { id: 'permissions', label: 'Permissions', icon: ShieldCheck, description: 'What every bot may do without asking. Each bot can override these.' },
@@ -27,7 +27,7 @@ export const SETTINGS_SECTIONS: { id: SettingsSection; label: string; icon: Luci
 ]
 
 const SECTION_KEYWORDS: Partial<Record<SettingsSection, string>> = {
-  general: 'name notifications sound default model', providers: 'codex chatgpt subscription api key local ollama claude',
+  general: 'name notifications sound default model', providers: 'default model provider codex chatgpt subscription api key local ollama claude anthropic openai google gemini xai grok lm studio',
   connectors: `apps integrations connectors mcp composio oauth sign in ${APP_CATALOG.map(app => app.name).join(' ')}`,
   plugins: 'skills bundles import json', permissions: 'privacy safety approval ask access', background: 'schedule automation webhook',
   workspace: 'files folder memory context history', appearance: 'dark light system theme', about: 'version update data support'

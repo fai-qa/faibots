@@ -151,7 +151,7 @@ export class TurnRecorder {
 
   phase(phase: BotPhase, activity?: string): void {
     if (this.opts.signal?.aborted || this.held?.closed) return
-    if (this.held && activity) activity = 'Working on the selected project result'
+    if (activity) activity = this.held ? 'Working on the selected project result' : this.deps.redact(activity)
     this.phaseNow = { phase, ...(activity && { activity }) }
     this.deps.live.set(this.opts.bot.id, this.opts.conversation.id, phase, activity)
   }
@@ -234,8 +234,8 @@ export class TurnRecorder {
   }
 
   /** Tokens this turn used so far, summed over its model calls (for the turn log). */
-  get usageTotals(): { inputTokens: number; outputTokens: number; codexUsageState?: 'measured' | 'unknown' } {
-    return { ...this.usage, ...(this.codexUsageState && { codexUsageState: this.codexUsageState }) }
+  get usageTotals(): { inputTokens: number; outputTokens: number; codexUsageState?: 'measured' | 'unknown'; usageCoverage: 'none' | 'complete' | 'incomplete' } {
+    return { ...this.usage, usageCoverage: this.usageCoverage, ...(this.codexUsageState && { codexUsageState: this.codexUsageState }) }
   }
 
   recordCodexUsage(delta?: { inputTokens: number; outputTokens: number }): void {
@@ -260,6 +260,7 @@ export class TurnRecorder {
       input = {}
     }
     if (this.tools.has(callId)) return this.tools.get(callId)
+    title = this.deps.redact(title)
     const entry = this.append({
       conversationId: this.opts.conversation.id,
       kind: 'tool-call',

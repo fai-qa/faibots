@@ -4,7 +4,7 @@
 
 import { z } from 'zod'
 import { MIN_ROUTINE_INTERVAL_MINUTES, type Routine, type RoutineSchedule } from '@shared/domain'
-import { describeSchedule, EVERY_DAY, EVERY_MONTH, normalizeSchedule } from '@shared/routines'
+import { describeSchedule, EVERY_DAY, EVERY_MONTH, normalizeSchedule, onceAt } from '@shared/routines'
 import type { RoutineService } from '../contracts'
 import { defineTool, errorResult, textResult, type PlatformToolDefinition } from '../tools/define'
 
@@ -19,6 +19,7 @@ const scheduleSchema = z
       .optional()
       .describe(`Run every N minutes (at least ${MIN_ROUTINE_INTERVAL_MINUTES}). 60 = hourly.`),
     at: z.string().optional().describe('Run at this local time, 24-hour HH:MM, e.g. "08:00".'),
+    once_on: z.string().optional().describe('Run once on this local calendar date, YYYY-MM-DD. Requires at and excludes recurring options.'),
     days: z
       .array(z.enum(DAY_NAMES))
       .optional()
@@ -33,6 +34,10 @@ const scheduleSchema = z
 type ScheduleInput = z.infer<typeof scheduleSchema>
 
 export function toSchedule(input: ScheduleInput): RoutineSchedule {
+  if (input.once_on !== undefined) {
+    if (!input.at || input.every_minutes !== undefined || input.days || input.months || input.day_of_month !== undefined) throw new Error('A one-time routine needs only once_on and at.')
+    return {kind:'once',at:onceAt(input.once_on,input.at)}
+  }
   if (input.day_of_month !== undefined || input.months !== undefined) {
     if (input.day_of_month === undefined || input.at === undefined) throw new Error('Monthly routines need day_of_month and at.')
     if (input.every_minutes !== undefined || input.days !== undefined) throw new Error('Monthly routines cannot also use every_minutes or weekday days.')
@@ -57,7 +62,7 @@ export function routineTools(routines: Pick<RoutineService, 'list' | 'save' | 'd
   const createRoutine = defineTool({
     name: 'create_routine',
     description:
-      'Schedule a task you will do on your own later, repeatedly: a morning brief, an hourly check, a weekly report or a monthly review. ' +
+      'Schedule a task once on a chosen local date, or repeatedly for a daily brief, interval check, weekly report or monthly review. ' +
       'Each run posts the task in your chat with the user and you answer it with your tools. Write the task so it ' +
       'stands on its own: on a run you only see your chat history, memory and skills. The user approves new routines.',
     schema: z.object({

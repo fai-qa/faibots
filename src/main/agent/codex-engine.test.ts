@@ -11,6 +11,7 @@ import { createToolBridge } from '../mcp/bridge'
 import { createCodexEngine, type CodexLike } from './codex-engine'
 import { createHarness, type Harness } from './testing/fakes'
 import { fileTools } from '../tools/builtin/files'
+import { dashboardTool } from '../dashboard/dashboard'
 
 interface CodexRun {
   options: CodexOptions
@@ -126,7 +127,7 @@ describe('Codex engine', () => {
     // Our prompt goes before the first message of the thread.
     expect(typeof run.input === 'string' && run.input).toMatch(/You ship small, tested changes\.[\s\S]*---\n\n\[Alex\] what is in my folder\?$/)
     expect(run.options.configOverrides).toEqual([
-      'mcp_servers={ faibots = { url = "http://127.0.0.1:1/mcp", bearer_token_env_var = "FAIBOTS_BRIDGE_TOKEN", tool_timeout_sec = 1800, tools = { read_file = { approval_mode = "approve" }, list_dir = { approval_mode = "approve" }, write_file = { approval_mode = "approve" }, edit_file = { approval_mode = "approve" }, preview_html = { approval_mode = "approve" }, shell = { approval_mode = "approve" }, send_to_agent = { approval_mode = "approve" }, list_bots = { approval_mode = "approve" }, create_bot = { approval_mode = "approve" }, pass_turn = { approval_mode = "approve" }, assign_to_agent = { approval_mode = "approve" }, assignment_status = { approval_mode = "approve" }, wait_for_assignment = { approval_mode = "approve" }, cancel_assignment = { approval_mode = "approve" }, group_work_snapshot = { approval_mode = "approve" }, plan_work = { approval_mode = "approve" }, review_work = { approval_mode = "approve" }, list_routines = { approval_mode = "approve" }, read_handoff = { approval_mode = "approve" }, read_project_result = { approval_mode = "approve" } } } }',
+      'mcp_servers={ faibots = { url = "http://127.0.0.1:1/mcp", bearer_token_env_var = "FAIBOTS_BRIDGE_TOKEN", tool_timeout_sec = 1800, tools = { ask_user = { approval_mode = "approve" }, read_file = { approval_mode = "approve" }, list_dir = { approval_mode = "approve" }, write_file = { approval_mode = "approve" }, edit_file = { approval_mode = "approve" }, preview_html = { approval_mode = "approve" }, shell = { approval_mode = "approve" }, send_to_agent = { approval_mode = "approve" }, list_bots = { approval_mode = "approve" }, create_bot = { approval_mode = "approve" }, pass_turn = { approval_mode = "approve" }, assign_to_agent = { approval_mode = "approve" }, assignment_status = { approval_mode = "approve" }, wait_for_assignment = { approval_mode = "approve" }, cancel_assignment = { approval_mode = "approve" }, group_work_snapshot = { approval_mode = "approve" }, plan_work = { approval_mode = "approve" }, review_work = { approval_mode = "approve" }, list_routines = { approval_mode = "approve" }, read_handoff = { approval_mode = "approve" }, read_project_result = { approval_mode = "approve" }, save_dashboard_card = { approval_mode = "approve" }, list_dashboard_cards = { approval_mode = "approve" } } } }',
       'features.apps=false',
       'features.plugins=false',
       'project_doc_max_bytes=0',
@@ -383,9 +384,10 @@ describe('Codex engine', () => {
 
   it.each(['ask', 'never'] as const)('explains admitted app artifact tools with %s permission without relaxing the native sandbox', async (permission) => {
     const dm = setup([done('artifact-thread'), resumedOk], {
-      toolPermissions: { shell: 'never', write_file: permission, preview_html: permission }
+      toolPermissions: { shell: 'never', write_file: permission, preview_html: permission, save_dashboard_card: permission }
     })
     for (const tool of fileTools({ homeDir: h.services.dataDir, skillDirsForBot: () => [] })) h.services.tools.register(tool)
+    h.services.tools.register(dashboardTool(h.services.store.db, h.services.bus))
     await h.send(dm.id, 'Save a self-contained workshop.html in the workspace and preview it.')
     await h.send(dm.id, 'Continue the same requested artifact.')
     expect(fake.runs[1]!.resumed).toBe('artifact-thread')
@@ -401,14 +403,17 @@ describe('Codex engine', () => {
         expect(instructions).toContain('When the current request requires a workspace file, use the admitted mcp__faibots__write_file')
         expect(instructions).toContain('When the current request requires an HTML preview of a saved workspace file, use the admitted mcp__faibots__preview_html')
         expect(instructions).toContain('through the app workspace and approval checks')
+        expect(instructions).toContain('mcp__faibots__save_dashboard_card')
+        expect(instructions).toContain('faibots present its native approval')
         expect(instructions).toContain('only after the tool succeeds')
       } else {
         expect(instructions).not.toContain('mcp__faibots__write_file')
         expect(instructions).not.toContain('mcp__faibots__preview_html')
+        expect(instructions).not.toContain('mcp__faibots__save_dashboard_card')
       }
     }
     expect(h.services.store.bots.get(bot.id)?.toolPermissions).toEqual({
-      shell: 'never', write_file: permission, preview_html: permission
+      shell: 'never', write_file: permission, preview_html: permission, save_dashboard_card: permission
     })
   })
 

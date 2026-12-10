@@ -1,0 +1,176 @@
+import { ArrowDown, ArrowRight, ArrowUp, CalendarClock, ChartColumn, Columns2, Maximize2, MessageSquare, Pencil, Plus, Trash2 } from 'lucide-react'
+import { useState } from 'react'
+import type { DashboardCard, DashboardContent, LayoutAction } from '@shared/dashboard'
+import type { ActivityRecord } from '@shared/activity'
+import { errorMessage, invoke } from '../../lib/bridge'
+import { formatFull } from '../../lib/format'
+import { useAsync } from '../../lib/hooks'
+import { openBot } from '../../store/actions'
+import { useData } from '../../store/data'
+import { confirmDialog, navigate, setDraft, toast, useUi } from '../../store/ui'
+import { activityStateLabel } from '../activity/activity-model'
+import { BotAvatar } from '../avatar/BotAvatar'
+import { Button, IconButton } from '../ui/Button'
+import { Dialog } from '../ui/Dialog'
+import { Field, Select, TextArea } from '../ui/Field'
+import { DashboardChart } from './DashboardChart'
+import { DashboardStarter } from './DashboardStarter'
+import { starterFields, type StarterKind } from './chart-editor'
+import { displayNumber } from './chart-model'
+import { DashboardEditor } from './DashboardEditor'
+import { analyzeUsage, chartBuckets } from './insight-model'
+import { DailyPlot, InsightPage, linkClass, panel, QueryResult, useInsightRefresh } from './insight-ui'
+export { AnalyticsPage } from './AnalyticsPage'
+
+function addToDraft(conversationId: string, text: string) {
+  const old = useUi.getState().drafts[conversationId] ?? { text: '', attachmentPaths: [] }
+  setDraft(conversationId, { ...old, text: old.text.trim() ? old.text + '\n\n' + text : text })
+}
+
+function AskForCard({ onClose }: { onClose: () => void }) {
+  const bots = useData(s => s.bots).filter(bot => !bot.hidden)
+  const [botId, setBotId] = useState(bots.find(b => b.isPrimary)?.id ?? bots[0]?.id ?? '')
+  const [prompt, setPrompt] = useState('')
+  const [busy, setBusy] = useState(false)
+  async function prepare() {
+    setBusy(true)
+    try {
+      await openBot(botId)
+      const route = useUi.getState().route
+      if (route.kind !== 'conversation') return
+      const conv = useData.getState().conversations.find(c => c.id === route.id)
+      if (conv?.kind !== 'dm' || !conv.botIds.includes(botId)) return
+      addToDraft(conv.id, 'Create a dashboard card for this request.\n' + prompt.trim())
+      onClose()
+    } finally { setBusy(false) }
+  }
+  return <Dialog title="Create a card with a bot" onClose={onClose} footer={<Button variant="primary" size="sm" disabled={busy || !botId || !prompt.trim()} onClick={() => void prepare()}>Open draft in chat</Button>}>
+    <div className="space-y-4"><Field label="Bot"><Select value={botId} onChange={e => setBotId(e.target.value)}>
+      {bots.map(bot => <option key={bot.id} value={bot.id}>{bot.name}</option>)}</Select></Field>
+      <Field label="What should the card show?" hint="Your bot can save a note, a number or a chart. Review the request in chat before sending.">
+        <TextArea rows={4} maxLength={3000} placeholder="Chart the figures we discussed this week." value={prompt} onChange={e => setPrompt(e.target.value)} />
+      </Field></div>
+  </Dialog>
+}
+
+function WorkRows({ rows, empty }: { rows: ActivityRecord[]; empty: string }) {
+  const conversations = useData(s => s.conversations)
+  if (!rows.length) return <p className="text-[13px] text-fg-2">{empty}</p>
+  return <ul className="divide-y divide-line-soft">
+    {rows.map(row => <li key={row.key} className="py-2 first:pt-0 last:pb-0"><div className="flex flex-wrap items-baseline justify-between gap-x-2">
+      <div className="min-w-0 break-words text-[13px] font-medium">{row.title}</div>
+      {row.conversationId && conversations.some(c => c.id === row.conversationId) && <button className={linkClass} onClick={() => navigate({ kind: 'conversation', id: row.conversationId! })}>Open chat</button>}
+    </div><p className="mt-0.5 text-[11.5px] text-fg-2">{activityStateLabel(row.state)} · {formatFull(row.updatedAt)}</p></li>)}
+  </ul>
+}
+
+export function SavedContent({ content, title }: { content: Exclude<DashboardContent, { kind: 'live' }>; title?: string }) {
+  if (content.kind === 'note') return <p className="selectable whitespace-pre-wrap break-words text-[14px] leading-relaxed">{content.text}</p>
+  if (content.kind === 'chart') return <DashboardChart chart={content} label={title ?? 'Chart'} />
+  const unit = content.unit ?? ''
+  const joined = (value: number) => displayNumber(value) + (unit === '%' ? '%' : unit ? ' '+unit : '')
+  const baseline = content.comparison
+  const diff = baseline ? content.value - baseline.value : undefined
+  return <div className="space-y-3">
+    <p className="break-words text-[clamp(2.15rem,5vw,3.3rem)] font-semibold leading-none tracking-[-.05em] tabular-nums">
+      {displayNumber(content.value)}{unit && <span className={unit === '%' ? 'text-[.68em]' : 'ml-2 text-[.35em] tracking-normal text-fg-2'}>{unit}</span>}</p>
+    {baseline && <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-[12px]">
+      {diff !== undefined && Number.isFinite(diff) && <span className="rounded-control bg-sunken px-2 py-1 font-medium tabular-nums">
+        {diff > 0 ? '+' : ''}{displayNumber(diff)}{unit === '%' ? ' pp' : unit ? ' '+unit : ''}</span>}
+      <span className="text-fg-2">{baseline.label} · {joined(baseline.value)}</span></div>}
+  </div>
+}
+
+function CardSource({ card }: { card: DashboardCard }) {
+  const bot = useData(s => card.origin ? s.botMap.get(card.origin.botId) : undefined)
+  const chat = useData(s => card.origin ? s.conversations.find(c => c.id === card.origin!.conversationId) : undefined)
+  if (!card.origin) return <p className="text-[11.5px] text-fg-2">Added by you · {formatFull(card.updatedAt)}</p>
+  const ask = () => {
+    if (!chat || !bot) return
+    addToDraft(chat.id, `${chat.kind === 'dm' ? '' : '@' + bot.handle + ' '}Update dashboard card ${card.id} (“${card.title}”) with the latest available information.`)
+    navigate({ kind: 'conversation', id: chat.id })
+  }
+  return <div className="space-y-1"><p className="text-[11.5px] text-fg-2">Saved by {bot?.name ?? 'a removed bot'} · {formatFull(card.updatedAt)}</p>
+    <div className="flex flex-wrap gap-x-3">{chat ? <button className={linkClass} onClick={() => navigate({ kind: 'conversation', id: chat.id })}>Open source chat</button>
+      : <span className="text-[12px] text-fg-2">Source chat unavailable</span>}
+      {chat && bot && chat.botIds.includes(bot.id) && <button className={linkClass} onClick={ask}>Ask for an update</button>}</div></div>
+}
+
+export function DashboardPage() {
+  const layout = useInsightRefresh('board')
+  const live = useInsightRefresh('activity')
+  const board = useAsync(() => invoke('dashboard:list', undefined), [layout.version])
+  const feeds = new Set(board.data?.flatMap(card => card.content.kind === 'live' ? [card.content.feed] : []))
+  const loadAttention = feeds.has('attention'), loadActivity = feeds.has('activity'), loadSchedule = feeds.has('schedule'), loadUsage = feeds.has('usage')
+  const attention = useAsync(() => loadAttention ? invoke('activity:list', { status: 'attention', limit: 4 }) : Promise.resolve({ records: [] }), [loadAttention, live.version])
+  const recent = useAsync(() => loadActivity ? invoke('activity:list', { limit: 4 }) : Promise.resolve({ records: [] }), [loadActivity, live.version])
+  const schedule = useAsync(() => loadSchedule ? invoke('routines:list', {}) : Promise.resolve([]), [loadSchedule, live.version])
+  const usage = useAsync(() => loadUsage ? invoke('usage:summary', { days: 7 }) : Promise.resolve(undefined), [loadUsage, live.version])
+  const refresh = () => { layout.refresh(); live.refresh() }
+  const botMap = useData(s => s.botMap)
+  const bots = useData(s => s.bots).filter(bot => !bot.hidden)
+  const [edit, setEdit] = useState(false)
+  const [adding, setAdding] = useState(false)
+  const [starter, setStarter] = useState<StarterKind>()
+  const [editingCard, setEditingCard] = useState<DashboardCard>()
+  const [asking, setAsking] = useState(false)
+  const [changing, setChanging] = useState(false)
+  const change = async (card: DashboardCard, action: LayoutAction) => {
+    if (action === 'remove' && !await confirmDialog({ title: 'Remove dashboard card?', body: card.title, confirmLabel: 'Remove', danger: true })) return
+    setChanging(true)
+    try { await invoke('dashboard:layout', { id: card.id, action }); board.reload() }
+    catch (err) { toast(errorMessage(err), 'error') }
+    finally { setChanging(false) }
+  }
+  function cardBody(card: DashboardCard) {
+    if (card.content.kind !== 'live') return <><SavedContent content={card.content} title={card.title} /><CardSource card={card} /></>
+    switch (card.content.feed) {
+      case 'attention': case 'activity': {
+        const alert = card.content.feed === 'attention'
+        return <><QueryResult query={alert ? attention : recent}>{page => <WorkRows rows={page.records} empty={alert ? 'Nothing needs review right now.' : 'Saved work will appear here after your bots run.'} />}</QueryResult>
+          <button className={linkClass} onClick={() => navigate({ kind: 'tasks', view: 'activity' })}>View tasks <ArrowRight size={13} className="inline" /></button></>
+      }
+      case 'schedule': return <><QueryResult query={schedule}>{routines => {
+        const next = routines.filter(r => r.enabled && r.nextRunAt !== undefined).sort((a, b) => a.nextRunAt! - b.nextRunAt!).slice(0, 4)
+        return next.length ? <ul className="divide-y divide-line-soft">{next.map(r => <li key={r.id} className="py-2 first:pt-0">
+          <div className="break-words text-[13px] font-medium">{r.name}</div><div className="mt-0.5 flex items-center gap-1 text-[12px] text-fg-2"><CalendarClock size={12} />
+            {formatFull(r.nextRunAt!)} · {botMap.get(r.botId)?.name ?? 'Removed bot'}</div></li>)}</ul> : <p className="text-[13px] text-fg-2">No enabled routines have an upcoming run.</p>
+      }}</QueryResult><button className={linkClass} onClick={() => navigate({ kind: 'schedules' })}>View schedules <ArrowRight size={13} className="inline" /></button></>
+      case 'usage': return <><QueryResult query={usage}>{summary => {
+        if (!summary) return null
+        const report = analyzeUsage(summary, '', 'day')
+        return report.total.turns ? <><div className="mb-3 flex items-baseline gap-2"><strong className="text-3xl font-semibold tabular-nums">{report.total.turns.toLocaleString()}</strong><span className="text-[13px] text-fg-2">turns in the last 7 days</span></div>
+          <DailyPlot buckets={chartBuckets(report.daily, 'turns')} metric="turns" /></> : <p className="text-[13px] text-fg-2">No model turns recorded in the last 7 days.</p>
+      }}</QueryResult><button className={linkClass} onClick={() => navigate({ kind: 'analytics' })}>Open analytics <ArrowRight size={13} className="inline" /></button></>
+      case 'team': return <div className="flex flex-wrap gap-2">{bots.map(b => <button key={b.id} className="flex max-w-full items-center gap-2 rounded-control border border-line px-2 py-1.5 text-[13px] hover:bg-hover"
+        onClick={() => void openBot(b.id)}><BotAvatar bot={b} size={22} /><span className="truncate">{b.name}</span></button>)}
+        {!bots.length && <p className="text-[13px] text-fg-2">No visible bots.</p>}</div>
+    }
+  }
+  return <InsightPage title="Dashboard" refresh={refresh} controls={<>
+    <Button size="sm" icon={Pencil} aria-pressed={edit} onClick={() => setEdit(!edit)}>{edit ? 'Finish editing' : 'Edit layout'}</Button>
+    <Button size="sm" icon={Plus} onClick={() => setAdding(true)}>Add card</Button>
+    <Button size="sm" icon={MessageSquare} variant="primary" disabled={!bots.length} onClick={() => setAsking(true)}>Create with a bot</Button>
+  </>}>
+    {board.data && !board.error && !board.data.some(card => card.content.kind !== 'live') && <DashboardStarter pick={setStarter} />}
+    <QueryResult query={board}>{cards => cards.length ? <div className="grid grid-cols-1 gap-4 @2xl:grid-cols-2">
+      {cards.map((card, i) => <article key={card.id} aria-label={card.title} className={panel + (card.wide ? ' @2xl:col-span-2' : '')}>
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="min-w-0 break-words text-[16px] font-semibold">{card.title}</h2>
+          {card.content.kind === 'live' && <span className="text-[11px] text-fg-2">Live workspace data</span>}
+        </div>
+        <div className="space-y-3">{cardBody(card)}</div>
+        {edit && <div className="mt-4 flex flex-wrap gap-1 border-t border-line-soft pt-2">
+          {!card.origin && <IconButton icon={Pencil} label={`Edit ${card.title}`} onClick={() => setEditingCard(card)} />}
+          <IconButton icon={ArrowUp} label={`Move ${card.title} earlier`} disabled={changing || i === 0} onClick={() => void change(card, 'earlier')} />
+          <IconButton icon={ArrowDown} label={`Move ${card.title} later`} disabled={changing || i === cards.length - 1} onClick={() => void change(card, 'later')} />
+          <IconButton icon={card.wide ? Columns2 : Maximize2} label={`Make ${card.title} ${card.wide ? 'narrower' : 'wider'}`} disabled={changing} onClick={() => void change(card, card.wide ? 'narrower' : 'wider')} />
+          <IconButton icon={Trash2} tone="danger" label={`Remove ${card.title}`} disabled={changing} onClick={() => void change(card, 'remove')} />
+        </div>}
+      </article>)}
+    </div> : <div className={panel}><ChartColumn aria-hidden size={25} className="mb-3 text-accent-fg" /><h2 className="font-medium">Your dashboard is empty</h2><p className="mt-1 text-[13px] text-fg-2">Add a card or ask a bot to create one from your work.</p></div>}</QueryResult>
+    {(adding || editingCard || starter) && <DashboardEditor card={editingCard} template={starter ? starterFields(starter) : undefined} onClose={() => { setAdding(false); setEditingCard(undefined); setStarter(undefined) }}
+      onSaved={() => { setAdding(false); setEditingCard(undefined); setStarter(undefined); board.reload() }} />}
+    {asking && <AskForCard onClose={() => setAsking(false)} />}
+  </InsightPage>
+}

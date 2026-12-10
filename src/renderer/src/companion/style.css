@@ -1,0 +1,49 @@
+:root { color-scheme: dark; font-family: "Segoe UI", sans-serif; }
+* { box-sizing: border-box; }
+html, body, #root { margin: 0; width: 100%; height: 100%; background: transparent; overflow: hidden; }
+#root { display: grid; place-items: center; }
+main { display: flex; align-items: center; justify-content: flex-end; gap: 6px; width: 100%; padding: 0 4px; color: #f5f8fb; }
+.pill { flex: 0 0 68px; display: flex; flex-direction: column; align-items: center; background: #192029; border: 1px solid #536172; border-radius: 28px; box-shadow: 0 2px 5px #0005; overflow: hidden; }
+button { font: inherit; color: inherit; background: transparent; border: 0; cursor: pointer; }
+button:hover { background: #ffffff0c; }
+button:focus-visible { outline: 2px solid #a4d9ff; outline-offset: -3px; border-radius: 10px; }
+.activity { display: flex; flex-direction: column; align-items: center; width: 100%; padding: 7px 0 8px; }
+.identity { max-width: 57px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; line-height: 14px; font-weight: 650; letter-spacing: .02em; }
+.specialist { max-width: 57px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #b5d6e8; font-size: 10px; line-height: 12px; }
+.status { display: inline-flex; align-items: center; gap: 4px; color: #d2e1ea; margin-top: 3px; font-size: 9px; line-height: 12px; }
+.status i { width: 5px; height: 5px; background: #89caff; border-radius: 50%; }
+.status[data-phase="waiting"] i { background: #f4ce7f; }
+.actions { display: flex; justify-content: center; align-items: center; gap: 1px; border-top: 1px solid #ffffff20; width: 100%; padding: 2px 0; }
+.add, .next { min-width: 25px; height: 26px; display: inline-flex; align-items: center; justify-content: center; border-radius: 12px; }
+.next { font-size: 9px; padding: 0 1px; color: #c9d9e6; }
+.status[data-phase="finished"] i { background: #9fe3b7; }
+.detail { flex: 1; min-width: 0; text-align: start; border-radius: 14px; border: 1px solid #526070; padding: 10px 12px; background: #18212a; box-shadow: 0 2px 5px #0004; }
+.detail:hover { background: #22303b; }
+.heading { display: flex; align-items: center; gap: 6px; color: #b5d6e8; font-size: 11px; font-weight: 600; line-height: 15px; }
+.count { color: #c1f6d6; border: 1px solid #597b68; border-radius: 8px; padding: 0 5px; }
+.excerpt { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; font-size: 13px; line-height: 17px; margin-top: 4px; }
+.mini-chat { flex: 1; min-width: 0; height: min(450px, calc(100vh - 10px)); display: flex; flex-direction: column; overflow: hidden; border-radius: 18px; border: 1px solid #475968; background: #172028; box-shadow: 0 3px 10px #0005; }
+.mini-head { display: flex; align-items: center; gap: 5px; min-height: 46px; padding: 4px 9px; border-bottom: 1px solid #35424d; background: #1d2933; }
+.mini-head h1 { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 650; margin: 0 4px; }
+.mini-head button { height: 30px; display: inline-flex; align-items: center; justify-content: center; gap: 3px; border-radius: 8px; }
+.mini-head .full-chat { font-size: 11px; color: #a8ccdf; }
+.mini-log { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 15px 13px; scrollbar-width: thin; scrollbar-color: #43525f transparent; }
+.mini-message { display: flex; flex-direction: column; align-items: flex-start; align-self: flex-start; max-width: 94%; }
+.mini-message.self { align-items: flex-end; align-self: flex-end; }
+.mini-message > span, .mini-message small, .mini-empty { font-size: 11px; font-weight: 500; color: #b6c6d3; }
+.mini-message > span { margin: 0 5px 3px; }
+.mini-message p { margin: 0; padding: 8px 11px; border-radius: 10px 10px 10px 3px; background: #24323d; color: #f3f7fa; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 1.45; }
+.mini-message.self p { background: #294458; border-radius: 10px 10px 3px 10px; }
+.mini-message small { margin: 4px 5px 0; color: #f2cd86; }
+.mini-compose, .review-link { padding: 9px 11px; border-top: 1px solid #35424d; }
+.compose-line { display: flex; align-items: flex-end; gap: 5px; border: 1px solid #516270; border-radius: 10px; background: #101a21; padding: 5px; }
+.compose-line:focus-within { border-color: #8bc7ef; }
+.compose-line textarea { flex: 1; min-width: 0; resize: none; padding: 3px 5px; border: 0; outline: none; background: transparent; color: #f2f8fb; font: 13px/1.45 "Segoe UI",sans-serif; }
+.compose-line textarea::placeholder { color: #a4b5c3; }
+.compose-line button { display: grid; place-items: center; width: 30px; height: 30px; background: #a3d3f1; color: #172936; border-radius: 7px; }
+.compose-line button:disabled { opacity: .35; }
+.mini-options { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; padding-bottom: 7px; }
+.mini-options button, .review-link button { border: 1px solid #596d7b; border-radius: 7px; padding: 4px 8px; font-size: 12px; }
+.mini-options .skip { border-color: transparent; color: #b6c6d3; }
+.review-link { font-size: 12px; display:flex; align-items:center; justify-content: space-between; gap: 6px; }
+.mini-compose [role="alert"] { font-size: 12px; color:#ffcebf; }

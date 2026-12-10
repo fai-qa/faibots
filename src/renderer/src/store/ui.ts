@@ -3,7 +3,9 @@
 import { create } from 'zustand'
 import type { Id } from '@shared/domain'
 
-export type Route = { kind: 'conversation'; id: Id } | { kind: 'project'; id: Id; pageId?: Id } | { kind: 'new-chat' } | { kind: 'home' }
+export type WorkspacePage = 'dashboard' | 'workflows' | 'tasks' | 'schedules' | 'analytics' | 'marketplace' | 'help'
+
+export type Route = { kind: Exclude<WorkspacePage, 'tasks'> } | { kind: 'tasks'; view?: 'activity' } | { kind: 'conversation'; id: Id } | { kind: 'project'; id: Id; pageId?: Id } | { kind: 'new-chat' } | { kind: 'home' }
 
 export type DetailsTab = 'review' | 'activity' | 'meetings' | 'profile' | 'memory' | 'skills' | 'routines' | 'tools' | 'connectors'
 
@@ -114,6 +116,7 @@ useUi.subscribe((s) => {
 
 const sameRoute = (a: Route, b: Route) => {
   if (a.kind !== b.kind) return false
+  if (a.kind === 'tasks' && b.kind === 'tasks') return a.view === b.view
   if (a.kind === 'conversation' || a.kind === 'project') return b.kind === a.kind && a.id === b.id
   return true
 }

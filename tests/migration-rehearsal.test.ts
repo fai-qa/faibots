@@ -24,9 +24,16 @@ import { DELEGATION_ATTEMPT_SCHEMA } from '../src/main/store/delegation-attempt-
 import { ARTIFACT_SAVE_SCHEMA } from '../src/main/store/artifact-save-schema'
 import { KNOWLEDGE_SOURCE_SCHEMA } from '../src/main/knowledge/schema'
 import { ROUTINE_RETRY_SCHEMA } from '../src/main/store/routine-retry-schema'
+import { WORKFLOW_SCHEMA } from '../src/main/workflows/schema'
+import { DASHBOARD_SCHEMA } from '../src/main/dashboard/schema'
+import { TURN_USAGE_COVERAGE_SCHEMA } from '../src/main/store/turn-usage-schema'
+import { workflowRepository } from '../src/main/workflows/repository'
 
 const KNOWLEDGE_SOURCE_VERSION = MIGRATIONS.indexOf(KNOWLEDGE_SOURCE_SCHEMA) + 1
 const ROUTINE_RETRY_VERSION = MIGRATIONS.indexOf(ROUTINE_RETRY_SCHEMA) + 1
+const WORKFLOW_VERSION = MIGRATIONS.indexOf(WORKFLOW_SCHEMA) + 1
+const DASHBOARD_VERSION = MIGRATIONS.indexOf(DASHBOARD_SCHEMA) + 1
+const USAGE_COVERAGE_VERSION = MIGRATIONS.indexOf(TURN_USAGE_COVERAGE_SCHEMA) + 1
 const CONTEXT_VERSION = MIGRATIONS.indexOf(TURN_CONTEXT_SCHEMA) + 1
 const ATTEMPT_VERSION = MIGRATIONS.indexOf(DELEGATION_ATTEMPT_SCHEMA) + 1
 const SAVE_VERSION = MIGRATIONS.indexOf(ARTIFACT_SAVE_SCHEMA) + 1
@@ -44,6 +51,10 @@ const LATEST = MIGRATIONS.length
 // Every user-data table, the version that introduced it, and the columns we seed and hash
 // (new columns are included only when comparing a version that already contains them).
 const TABLES: { name: string; since: number; cols: string[]; order: string }[] = [
+  { name: 'workflows', since: WORKFLOW_VERSION, cols: ['id','name','revision','steps','updated_at'], order: 'id' },
+  { name: 'workflow_runs', since: WORKFLOW_VERSION, cols: ['id','workflow_id','name','revision','status','started_at','updated_at','snapshot'], order: 'id' },
+  { name: 'dashboard_cards', since: DASHBOARD_VERSION, cols: ['id','title','content','position','wide','updated_at','bot_id','conversation_id','turn_id'], order: 'id' },
+  { name: 'dashboard_tool_receipts', since: DASHBOARD_VERSION, cols: ['invocation','card_id'], order: 'invocation' },
   { name:'meetings', since:28, cols:['id','bot_id','data'], order:'id' },
   { name:'meeting_chunks', since:28, cols:['meeting_id','sequence','bytes','sha256'], order:'meeting_id,sequence' },
   { name:'meeting_pages', since:28, cols:['id','space_id','meeting_id','transcript_revision','summary_sha256','revision_id','review_id','body','created_at'], order:'id' },
@@ -231,6 +242,29 @@ function seed(db: DatabaseSync, v: number): void {
     run('insert into plugin_bundles values (?,?)',`bundle-${t}`,'{"manifest":{"id":"fixture"},"owned":[]}')
     run('insert into plugin_file_journal values (?,?)',`journal-${t}`,'[]')
   }
+  if (v >= WORKFLOW_VERSION) {
+    const name = 'Review a client brief'
+    const steps = [
+      { id: 'draft', name: 'Draft summary', kind: 'task', botId: `bot-${t}`, prompt: 'Summarize the brief.' },
+      { id: 'review', name: 'Review summary', kind: 'review' }
+    ]
+    const snapshot = {
+      steps, input: 'Synthetic client brief', output: 'Synthetic summary', cursor: 1,
+      receipts: [{ status: 'done', output: 'Synthetic summary', conversationId: `conv-${t}`, startedAt: 1, endedAt: 2 },
+        { status: 'waiting', startedAt: 2 }]
+    }
+    run('insert into workflows(id,name,revision,steps,updated_at) values (?,?,2,?,2)', `workflow-${t}`, name, JSON.stringify(steps))
+    run(`insert into workflow_runs(id,workflow_id,name,revision,status,started_at,updated_at,snapshot)
+      values (?,?,?,2,'waiting',1,2,?)`, `workflow-run-${t}`, `workflow-${t}`, name, JSON.stringify(snapshot))
+  }
+  if (v >= DASHBOARD_VERSION) {
+    const origin = [`conv-${t}`, `bot-${t}`, `turn-${t}`, `act-${t}`]
+    const chart = { kind: 'chart', points: [{ label: 'Monday', value: 2 }, { label: 'Tuesday', value: 3 }], unit: 'reviews' }
+    run(`insert into dashboard_cards(id,title,content,position,wide,updated_at,bot_id,conversation_id,turn_id)
+      values (?,?,?,50,1,2,?,?,?)`, `card-${t}`, 'Review progress', JSON.stringify(chart), origin[1]!, origin[0]!, origin[2]!)
+    run('insert into dashboard_tool_receipts(invocation,card_id) values (?,?)', JSON.stringify(origin), `card-${t}`)
+  }
+  if (v >= USAGE_COVERAGE_VERSION) run('update turns set usage_coverage=? where id=?', 'complete', `turn-${t}`)
 }
 
 interface Snapshot { counts: Record<string, number>; hash: string }
@@ -241,6 +275,7 @@ function snapshot(db: DatabaseSync, version: number): Snapshot {
   const h = createHash('sha256')
   for (const table of TABLES.filter((x) => x.since <= version)) {
     const cols = [...table.cols,
+      ...(table.name === 'turns' && version >= USAGE_COVERAGE_VERSION ? ['usage_coverage'] : []),
       ...(table.name === 'knowledge_proposals' && version >= KNOWLEDGE_SOURCE_VERSION ? ['source'] : []),
       ...(table.name === 'routine_runs' && version >= ROUTINE_RETRY_VERSION ? ['retry_of_run_id', 'task_prompt', 'turn_id'] : [])]
     const rows = db.prepare(`select ${cols.join(', ')} from ${table.name} order by ${table.order}`).all()
@@ -315,6 +350,15 @@ describe('migration rehearsal (disposable data)', () => {
     const reopened = track(openDatabase(path))
     expect(schemaVersion(reopened)).toBe(LATEST)
     expect(snapshot(reopened, LATEST)).toEqual(before)
+    const fixture = `v${LATEST}`
+    expect(workflowRepository(reopened).run(`workflow-run-${fixture}`)).toMatchObject({
+      status: 'waiting', output: 'Synthetic summary', cursor: 1, revision: 2,
+      receipts: [{ conversationId: `conv-${fixture}`, status: 'done' }, { status: 'waiting' }]
+    })
+    const card = reopened.prepare(`select c.title,c.content,c.bot_id from dashboard_cards c join dashboard_tool_receipts r
+      on c.id=r.card_id where r.invocation=?`).get(JSON.stringify([`conv-${fixture}`, `bot-${fixture}`, `turn-${fixture}`, `act-${fixture}`]))
+    expect(card).toMatchObject({ title: 'Review progress', bot_id: `bot-${fixture}` })
+    expect(JSON.parse(String(card?.content))).toMatchObject({ kind: 'chart', points: [{ value: 2 }, { value: 3 }] })
     assertClean(reopened)
   })
 

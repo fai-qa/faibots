@@ -65,7 +65,12 @@ const STARTED_BY: Record<RoutineRunTrigger, string> = {
 /** A message as the bot reads it. A routine's message also says who started it and how. */
 export function messageBody(entry: Entry): string {
   const text = entry.text.trim()
+  if (entry.meta?.userQuestion?.status === 'dismissed') return text + '\n(The user dismissed this question.)'
+  if (entry.meta?.userQuestion?.status === 'interrupted') return text + '\n(The turn ended before the user answered.)'
   if (!entry.trigger) return text
+  if (entry.trigger.kind === 'workflow') {
+    return `Workflow "${entry.trigger.workflowName}", step "${entry.trigger.stepName}". Complete the task and return its output for the next step.\n\n${text}`
+  }
   if (entry.trigger.kind === 'mission') {
     return `Mission run for the project "${entry.trigger.projectName}", started automatically by faibots (deliverable "${entry.trigger.artifactName}"). Nobody is watching live, so finish the task and report the result in your reply.\n\n${text}`
   }
@@ -111,8 +116,9 @@ export function buildBotView(input: ViewInput): ChatMessage[] {
     if (own) {
       if (!entry.text.trim()) continue
       const last = out[out.length - 1]
-      if (last?.role === 'assistant') last.text = `${last.text}\n\n${entry.text}`
-      else out.push({ role: 'assistant', text: entry.text })
+      const body = entry.meta?.userQuestion ? messageBody(entry) : entry.text
+      if (last?.role === 'assistant') last.text = `${last.text}\n\n${body}`
+      else out.push({ role: 'assistant', text: body })
       continue
     }
     const parts: ChatPart[] = []

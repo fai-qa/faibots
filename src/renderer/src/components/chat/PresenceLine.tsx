@@ -4,7 +4,7 @@
 import { useMemo } from 'react'
 import type { Bot, BotPhase } from '@shared/domain'
 import { lastActivityLabel, liveFor, useData } from '../../store/data'
-import { PHASE_RANK } from '../../lib/activity'
+import { activityLabel, PHASE_RANK } from '../../lib/activity'
 import { joinNames } from '../../lib/format'
 import { BotAvatar } from '../avatar/BotAvatar'
 import { ThinkingLoader } from '../ui/thinking-loader-clean'
@@ -41,7 +41,7 @@ export function PresenceLine({ conversationId }: { conversationId: string }) {
   )
   const top = states[0]
   const topKind = top ? kindOf(top.phase) : undefined
-  const sameKind = states.filter((s) => !s.stale && topKind && kindOf(s.phase) === topKind)
+  const sameKind = states.filter((s) => !s.stale && top && s.phase === top.phase && activityLabel(s) === activityLabel(top))
   const names = sameKind.map((s) => botMap.get(s.botId)!.name)
   const activity = top?.activity?.trim()
 
@@ -57,13 +57,13 @@ export function PresenceLine({ conversationId }: { conversationId: string }) {
           </span>
           {topKind === 'waiting' || topKind === 'typing' ? (
             <span role="status" className={topKind === 'waiting' ? 'truncate font-medium text-warn-fg' : 'truncate font-medium text-fg-2'}>
-              {sentence(topKind, names)}
+              {topKind === 'waiting' && activity ? `${joinNames(names)} · ${activity}` : sentence(topKind, names)}
             </span>
           ) : (
             <>
               <span className="min-w-0 truncate font-medium text-fg-2">{joinNames(names)}</span>
               <ThinkingLoader
-                phases={[activity || (topKind === 'reading' ? 'Reading' : 'Working')]}
+                phases={[activityLabel(top)]}
                 phase={0}
                 size="sm"
                 variant="plain"

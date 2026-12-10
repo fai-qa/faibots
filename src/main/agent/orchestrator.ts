@@ -91,6 +91,7 @@ export interface TurnOutcome {
 }
 
 interface TurnRequest {
+  interactive?: boolean
   /** What started the turn: the turn log and the daily limit use it. */
   trigger: TurnTrigger
   mustAnswer: boolean
@@ -99,7 +100,8 @@ interface TurnRequest {
   chain: Id[]
   /** Selected sources for this turn (manifest-lite, FJ-09); only mission runs set it. */
   projectRun?: { projectId: Id; runId: Id }
-  projectInputId?: Id
+  /** A single immutable input for a project or workflow task sharing a bot's ordinary chat. */
+  isolatedInputId?: Id
   manifestLite?: { sources: ManifestLiteSource[] }
   readProjectNote?: ToolContext['readProjectNote']
   /** Aborts the turn from outside (the asking bot's turn, the exchange timeout). */
@@ -213,18 +215,21 @@ export class Orchestrator implements Runtime, CollabRuntime {
     for (const item of this.briefs.interrupted()) this.systemEvent(item.chat, `The app closed while fai was reviewing brief ${item.id}. Its returns are saved. Ask fai to continue reviewing them.`)
     queueMicrotask(() => this.wakeBriefs())
     queueMicrotask(() => this.recoverProjectResults())
-    this.unsubscribe = deps.approvals.subscribe((event) => {
+    const updateWaiting = (event: { ctx: ToolContext; state: string }, activity: string) => {
       const turn = this.active.get(event.ctx.turnId)
       if (event.state === 'pending') this.emitConversationAndRoot(event.ctx.conversation.id)
       if (!turn) return
       if (event.state === 'pending') {
         if (turn.waiting++ === 0) turn.beforeWaiting = turn.recorder.currentPhase
-        turn.recorder.phase('waiting', 'Waiting for your approval')
+        turn.recorder.phase('waiting', activity)
       } else if (--turn.waiting <= 0) {
         turn.waiting = 0
         turn.recorder.phase(turn.beforeWaiting?.phase ?? 'tool', turn.beforeWaiting?.activity)
       }
-    })
+    }
+    const stopApprovals = deps.approvals.subscribe(event => updateWaiting(event, 'Waiting for your approval'))
+    const stopQuestions = deps.questions.subscribe(event => updateWaiting(event, 'Waiting for your answer'))
+    this.unsubscribe = () => { stopApprovals(); stopQuestions() }
   }
 
   // -------------------------------------------------------------------------------------------
@@ -389,7 +394,7 @@ export class Orchestrator implements Runtime, CollabRuntime {
       inGroup: false,
       chain: [],
       ...(input.projectRun && { projectRun: input.projectRun }),
-      ...((input.projectRun || input.trigger.kind === 'mission') && { projectInputId: entry.id }),
+      ...((input.projectRun || input.trigger.kind === 'mission' || input.trigger.kind === 'workflow') && { isolatedInputId: entry.id }),
       ...(input.manifestLite && { manifestLite: input.manifestLite }),
       readProjectNote: input.readProjectNote,
       ...(input.signal && { parentSignal: input.signal })
@@ -397,12 +402,13 @@ export class Orchestrator implements Runtime, CollabRuntime {
     // Include coalesced text as context only. A skipped turn has no verified execution outcome;
     // another turn's partial reply must never promote it to successful completion.
     const posts =
-      outcome.posts.length > 0
+      outcome.posts.length > 0 || input.trigger.kind === 'workflow'
         ? outcome.posts
         : store.entries.since(conversation.id, entry.seq).filter((e) => e.kind === 'message' && isOwn(e, input.botId))
     const reply = posts.filter((p) => p.kind === 'message').map((p) => p.text).join('\n\n').trim()
     const status: AutomatedRunResult['status'] =
-      outcome.status === 'sent' || outcome.status === 'pass' ? 'done' : outcome.status
+      outcome.status === 'sent' ? 'done' : outcome.status === 'pass' ?
+        (input.trigger.kind === 'workflow' ? 'skipped' : 'done') : outcome.status
     return {
       status,
       conversationId: conversation.id,
@@ -564,10 +570,11 @@ export class Orchestrator implements Runtime, CollabRuntime {
     try {
       const outcome = await this.scheduleTurn(exchange.id, target.id, {
         trigger: 'agent',
+        interactive: ctx.interactive,
         mustAnswer: true,
         inGroup: false,
         ...(asking?.projectRun && { projectRun: asking.projectRun }),
-        ...(protectedWork && { projectInputId: question.id }),
+        ...(protectedWork && { isolatedInputId: question.id }),
         assignment: { lease, questionId: question.id, questionSeq: question.seq, origin: { conversationId: ctx.conversation.id, entryId: parent.id, fromBotId: from.id } },
         chain: [...ctx.chain, from.id],
         parentSignal: AbortSignal.any([ctx.signal, timeout.signal]),
@@ -822,10 +829,11 @@ export class Orchestrator implements Runtime, CollabRuntime {
     const selectedResultTrigger = resultOrigin ? triggerEntry : undefined
     if (selectedResultTrigger && selectedResultTrigger.meta?.selectedResultEntryId !== resultOrigin)
       store.entries.update(selectedResultTrigger.id,{meta:{...selectedResultTrigger.meta,selectedResultEntryId:resultOrigin}})
-    const isolatedTrigger = selectedResultTrigger ?? (req.projectInputId ? store.entries.get(req.projectInputId) : undefined)
-    if (req.projectInputId && isolatedTrigger?.conversationId !== conversationId) return { status: 'skipped', posts: [] }
+    const isolatedTrigger = selectedResultTrigger ?? (req.isolatedInputId ? store.entries.get(req.isolatedInputId) : undefined)
+    if (req.isolatedInputId && isolatedTrigger?.conversationId !== conversationId) return { status: 'skipped', posts: [] }
+    const projectScoped = !!isolatedTrigger && isolatedTrigger.trigger?.kind !== 'workflow'
     const upToSeq = isolatedTrigger?.seq ?? req.userRequest?.seq ?? wakeEntry?.seq ?? req.assignment?.questionSeq ?? store.entries.page(conversationId, { limit: 1 }).entries[0]?.seq ?? context.lastSeenSeq
-    const unseen = isolatedTrigger ? [isolatedTrigger] : wakeEntry ? [wakeEntry] : store.entries.since(conversationId, context.lastSeenSeq).filter((e) => e.seq <= upToSeq && e.kind === 'message' && !isProjectHistory(e) && !isOwn(e, botId))
+    const unseen = isolatedTrigger ? [isolatedTrigger] : wakeEntry ? [wakeEntry] : store.entries.since(conversationId, context.lastSeenSeq).filter((e) => e.seq <= upToSeq && e.kind === 'message' && e.trigger?.kind !== 'workflow' && !isProjectHistory(e) && !isOwn(e, botId))
     // Nothing new (an earlier queued turn already answered it): no model call.
     if (unseen.length === 0) return { status: 'skipped', posts: [] }
 
@@ -877,14 +885,14 @@ export class Orchestrator implements Runtime, CollabRuntime {
           if (lateBuffer.length < 8192) lateBuffer += delta.slice(0, 8192 - lateBuffer.length)
         } }),
         meta: { ...(route && {providerId:route.provider.id,modelId:route.modelId}), ...(childRoute && {comparisonRoute:childRoute.routeKey}),
-          ...(isolatedTrigger && {projectScoped:true}), ...(selectedResultTrigger && {selectedResultEntryId:resultOrigin}) },
+          ...(projectScoped && {projectScoped:true}), ...(selectedResultTrigger && {selectedResultEntryId:resultOrigin}) },
         ...(req.cascade && { reservePost: () => req.cascade!.reserve(), onRefused: () => abort.abort() })
       }
     )
     const active: ActiveTurn = {
       turnId, bot, conversationId, recorder, abort, mustAnswer: req.mustAnswer, passed: false, waiting: 0,
       ...(req.projectRun && { projectRun: req.projectRun }),
-      ...(isolatedTrigger && { projectScoped: true }),
+      ...(projectScoped && { projectScoped: true }),
       asks: 0, root: req.root ?? { turnId, conversationId }, unresolvedActions: new Set()
     }
 
@@ -917,11 +925,14 @@ export class Orchestrator implements Runtime, CollabRuntime {
       const workspaceDir = join(settings.workspaceRoot, bot.handle)
       const excluded: Record<'scope' | 'permission', string[]> = { scope: [], permission: [] }
       const projectResultTrigger = selectedResultTrigger && {entryId:selectedResultTrigger.id, ...(req.wake && {wake:req.wake})}
-      const turnTools = await tools.forTurn({ bot, conversation, inGroup: req.inGroup, projectResultTrigger }, (name, reason) => excluded[reason].push(name))
+      const interactive = req.interactive ?? (req.trigger === 'user' || req.trigger === 'group')
+      const turnTools = await tools.forTurn({ bot, conversation, inGroup: req.inGroup, projectResultTrigger, interactive }, (name, reason) => excluded[reason].push(name))
       const mcpTools = new Map<string, { serverId: Id; remoteName: string }>()
       for (const t of turnTools) if (t.serverId && t.remoteName) mcpTools.set(t.name, { serverId: t.serverId, remoteName: t.remoteName })
       const userEntry = [...unseen].reverse().find((entry) => entry.author.kind === 'user')
       const toolContext: Omit<ToolContext, 'callId'> = {
+        interactive,
+        projectScoped,
         ...(userEntry && { userEntryId: userEntry.id }),
         projectResultTrigger,
         selectedResultAvailable,
@@ -1030,6 +1041,7 @@ export class Orchestrator implements Runtime, CollabRuntime {
         if (!(err instanceof IncompleteTurnError)) recorder.event(`${bot.name} could not answer: ${error}`)
       }
     } finally {
+      this.deps.questions.interruptTurn(turnId)
       this.active.delete(turnId)
       error = recorder.finish(signal.aborted, !!error) ?? error
       this.live.idle(bot.id, conversationId)
@@ -1059,6 +1071,8 @@ export class Orchestrator implements Runtime, CollabRuntime {
       endedAt: Date.now(),
       ...(error && { error })
     })
+    const lastPost = posts.at(-1)
+    if (outcome.status === 'sent' && lastPost) bus.emit('turn:replied', { botId, conversationId, entryId: lastPost.id })
     return { ...outcome, turnId, ...(lateBuffer && { lateReply: secrets.redact(lateBuffer).slice(0, 4000) }) }
   }
 

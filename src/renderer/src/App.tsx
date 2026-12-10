@@ -25,6 +25,8 @@ import { Button } from './components/ui/Button'
 import { Kbd } from './components/ui/Badge'
 import { ConfirmHost, Toasts } from './components/ui/Overlays'
 
+import { WorkspaceView } from './components/workspace/WorkspaceView'
+
 /** Below this width the details pane floats over the chat instead of squeezing it. */
 const DOCKED_DETAILS_MIN_WIDTH = 1180
 
@@ -96,6 +98,8 @@ function Shell() {
             <NewChatView />
           ) : route.kind === 'project' ? (
             <ProjectView key={route.id} projectId={route.id} pageId={route.pageId} />
+          ) : route.kind !== 'conversation' && route.kind !== 'home' ? (
+            <WorkspaceView page={route.kind} />
           ) : conv ? (
             <ChatView key={conv.id} conv={conv} />
           ) : (

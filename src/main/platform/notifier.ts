@@ -47,7 +47,9 @@ export function createNotifier(deps: NotifierDeps) {
       if (channel === 'conv:entry') {
         const { entry } = payload as EventMap['conv:entry']
         if (entry.trigger) {
-          routines.set(entry.conversationId, entry.trigger.kind === 'mission' ? entry.trigger.projectName : entry.trigger.routineName)
+          const trigger = entry.trigger
+          const name = trigger.kind === 'workflow' ? trigger.workflowName : trigger.kind === 'mission' ? trigger.projectName : trigger.routineName
+          routines.set(entry.conversationId, name)
         }
         if (entry.kind === 'message' && entry.author.kind === 'bot' && !entry.isStreaming && entry.text.trim()) {
           replies.set(key(entry.conversationId, entry.author.botId), entry)

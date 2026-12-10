@@ -14,6 +14,7 @@ import type {
   ProviderConfig
 } from '@shared/domain'
 import type { AppInfo, ProviderTestResult } from '@shared/ipc'
+import { ACTIVITY_FRESH_MS as LIVE_STATUS_MAX_AGE_MS } from '@shared/activity-companion'
 
 export interface McpRow {
   server: McpServerConfig
@@ -21,7 +22,7 @@ export interface McpRow {
 }
 
 export type DisplayLiveState = BotLiveState & { stale?: boolean }
-export const LIVE_STATUS_MAX_AGE_MS = 60_000
+export { LIVE_STATUS_MAX_AGE_MS }
 
 export function lastActivityLabel(state: DisplayLiveState): string {
   const time = new Date(state.updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })

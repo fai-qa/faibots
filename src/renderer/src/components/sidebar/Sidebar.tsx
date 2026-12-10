@@ -13,6 +13,9 @@ import { isMockBridge } from '../../lib/bridge'
 import { SidebarRow } from './SidebarRow'
 import { useFocusTrap } from '../ui/Dialog'
 
+import { WorkspaceLinks } from '../workspace/WorkspaceLinks'
+import { CodexAccountShortcut } from '../settings/CodexAccount'
+
 export function Sidebar() {
   const storedCompact = useUi((s) => s.compactSidebar)
   const overlayOpen = useUi((s) => s.sidebarOverlayOpen)
@@ -121,6 +124,7 @@ export function Sidebar() {
       </div>
 
       <nav id="main-sidebar-navigation" className="scroll-y min-h-0 flex-1 px-2 pb-3">
+        <WorkspaceLinks compact={compact} />
         {sections.pinned.length > 0 && (
           <Section title="Pinned" compact={compact}>
             {renderList(sections.pinned)}
@@ -182,6 +186,7 @@ export function Sidebar() {
         )}
       </nav>
 
+      <div className={clsx('border-t border-line-soft px-2 py-1', compact && 'flex justify-center')}><CodexAccountShortcut compact={compact} /></div>
       <div className={clsx('border-t border-line-soft py-2', compact ? 'flex justify-center px-2' : 'px-2')}>
         <button
           type="button"

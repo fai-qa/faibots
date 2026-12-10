@@ -30,6 +30,8 @@ node tests/windows-html-preview-smoke.cjs
 node scripts/windows-marketplace-smoke.cjs
 node tests/windows-fai-character-smoke.cjs
 node tests/windows-business-ui.cjs
+node tests/windows-workspace-smoke.cjs
+node tests/windows-companion-smoke.cjs
 node tests/windows-theme-smoke.cjs
 ```
 
