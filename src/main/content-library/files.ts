@@ -1,5 +1,5 @@
 import { posix } from 'node:path'
-import type { ContentLibraryInvoke, FileQuery, LibraryFile, LibraryFileKind } from '@shared/content-library'
+import { LIBRARY_FILE_UNAVAILABLE, type ContentLibraryInvoke, type FileQuery, type LibraryFile, type LibraryFileKind } from '@shared/content-library'
 import { type Db, type Row, num, str } from '../store/db'
 
 const PAGE_SIZE = 50
@@ -56,13 +56,13 @@ export function contentLibraryHandlers(db: Db) {
     },
     'library:read-file': ({ id }: { id: string }) => {
       const snapshot = db.prepare(`select id, created_at, conversation_id, source, filename,
-        case when length(body) <= 2097152 then body end as preview from (
+        case when length(cast(body as blob)) <= 2097152 then body end as preview from (
         select ${columns}, case when json_extract(e.tool_call,'$.toolName')='html_preview'
           then json_extract(e.tool_call,'$.htmlPreview.html') else json_extract(e.tool_call,'$.input.content') end as body
         ${eligible} and e.id=?) info`)
       const row = snapshot.get(id)
       const file = row && fileSummary(row)
-      if (!row || !file) throw new Error('This file snapshot is unavailable. Refresh the library to see current items.')
+      if (!row || !file) throw new Error(LIBRARY_FILE_UNAVAILABLE)
       if (row.preview === null) throw new Error('This snapshot is too large to preview. Open the source chat to review the original file action.')
       return { file, body: str(row.preview) }
     }

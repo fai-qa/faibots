@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { BookOpen, ChartNoAxesColumn, FileCode2, FileText, LibraryBig, Search, Table2 } from 'lucide-react'
-import type { ContentLibraryInvoke, FileCursor, LibraryFile } from '@shared/content-library'
+import { LIBRARY_FILE_UNAVAILABLE, type ContentLibraryInvoke, type FileCursor, type LibraryFile } from '@shared/content-library'
 import { errorMessage, invoke, on } from '../../lib/bridge'
 import { useAsync, type AsyncState } from '../../lib/hooks'
 import { useData } from '../../store/data'
@@ -12,7 +12,7 @@ import { HtmlPreviewDialog } from '../chat/HtmlPreview'
 import { canPreviewHtml } from '../../lib/html-preview'
 import { PublishedReportDialog } from '../insights/DashboardReport'
 import { WorkspacePageFrame } from './WorkspacePageFrame'
-import { contentPrompts, exportSheet, libraryCategory, sheetPreview, visibleItems, type LibraryCategory, type LibraryItem } from './content-model'
+import { contentPrompts, exportSheet, libraryCategory, libraryDownloadName, sheetPreview, visibleItems, type LibraryCategory, type LibraryItem } from './content-model'
 
 const categories = { all: 'All', document: 'Documents', sheet: 'Sheets', page: 'Pages', report: 'Reports' } as const
 const icons = { document: FileText, sheet: Table2, page: BookOpen, report: ChartNoAxesColumn } as const
@@ -39,9 +39,8 @@ function downloadText(name: string, body: string, spreadsheet = false) {
   const url = URL.createObjectURL(new Blob([body], { type: spreadsheet ? 'text/csv;charset=utf-8' : 'text/plain;charset=utf-8' }))
   const link = document.createElement('a')
   link.href = url
-  link.download = name.replace(/[<>:"/\\|?*\u0000-\u001f\u202a-\u202e\u2066-\u2069]/g, '_').slice(0, 120) + (spreadsheet ? '.csv' : '.txt')
-  link.click()
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+  link.download = name
+  try { link.click() } finally { window.setTimeout(() => URL.revokeObjectURL(url), 1000) }
 }
 
 function FilePreview({ file, onClose }: { file: LibraryFile; onClose: () => void }) {
@@ -49,6 +48,8 @@ function FilePreview({ file, onClose }: { file: LibraryFile; onClose: () => void
   const result = snapshot.data
   const sheet = result && file.kind === 'sheet' ? sheetPreview(result.body, /\.tsv$/i.test(file.name) ? '\t' : ',') : undefined
   const [invalid, setInvalid] = useState(false)
+  const [saveError, setSaveError] = useState('')
+  const [saving, setSaving] = useState(false)
   const [previewHtml, setPreviewHtml] = useState(false)
   useEffect(() => {
     const deleted = on('conv:deleted', ({ conversationId }) => { if (conversationId === file.conversationId) setInvalid(true) })
@@ -59,21 +60,30 @@ function FilePreview({ file, onClose }: { file: LibraryFile; onClose: () => void
   const available = !invalid && !snapshot.loading && !snapshot.error && result
   if (previewHtml && available) return <HtmlPreviewDialog html={result.body} onClose={() => setPreviewHtml(false)} />
   async function save() {
+    setSaving(true)
+    setSaveError('')
     try {
       const current = await invoke('library:read-file', { id: file.id })
+      const filename = libraryDownloadName(current.file.name, current.file.kind)
       if (current.file.kind === 'sheet') {
         const csv = exportSheet(current.body, /\.tsv$/i.test(current.file.name) ? '\t' : ',')
-        downloadText(current.file.name.replace(/\.(csv|tsv)$/i, ''), csv, true)
-      } else downloadText(current.file.name, current.body)
-    } catch { setInvalid(true) }
+        downloadText(filename, csv, true)
+      } else downloadText(filename, current.body)
+    } catch (error) {
+      const message = errorMessage(error)
+      if (message === LIBRARY_FILE_UNAVAILABLE) setInvalid(true)
+      else setSaveError('Could not save this copy. ' + message)
+    } finally { setSaving(false) }
   }
   return <Dialog title={file.name} width={740} onClose={onClose} description={'Chat snapshot · ' + file.source} footer={<>
     <Button size="sm" onClick={() => navigate({ kind: 'conversation', id: file.conversationId })}>Open source chat</Button>
     {available && file.kind === 'html' && canPreviewHtml('html', result.body) && <Button size="sm" onClick={() => setPreviewHtml(true)}>Preview HTML</Button>}
-    {available && <Button size="sm" onClick={() => void save()}>{file.kind === 'sheet' ? 'Download CSV' : 'Save text copy'}</Button>}
+    {available && <Button size="sm" disabled={saving} onClick={() => void save()}>{file.kind === 'sheet' ? 'Download CSV' : 'Save text copy'}</Button>}
   </>}>
     {snapshot.loading && <p role="status">Opening snapshot…</p>}
-    {(invalid || snapshot.error) && <p role="alert">{invalid ? 'This file snapshot is unavailable.' : snapshot.error}</p>}
+    {(invalid || snapshot.error) && <p role="alert">{invalid ? LIBRARY_FILE_UNAVAILABLE : snapshot.error}
+      {!invalid && snapshot.error !== LIBRARY_FILE_UNAVAILABLE && <button className="ml-2 underline" onClick={snapshot.reload}>Retry</button>}</p>}
+    {available && saveError && <p role="alert">{saveError}</p>}
     {available && (sheet ? <div>{sheet.rows.length ? <div className="max-h-[48vh] overflow-auto rounded-lg border border-line-soft">
       <table className="w-full border-collapse text-left text-[13px]"><caption className="sr-only">{file.name} spreadsheet preview</caption><tbody>
         {sheet.rows.map((row, i) => <tr key={i} className="odd:bg-hover">{row.map((cell, j) => <td key={j} className="max-w-72 whitespace-pre-wrap break-words border-b border-line-soft px-3 py-2 align-top">{cell}</td>)}</tr>)}

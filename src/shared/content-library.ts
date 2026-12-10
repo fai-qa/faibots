@@ -1,4 +1,5 @@
 export type LibraryFileKind = 'document' | 'sheet' | 'html'
+export const LIBRARY_FILE_UNAVAILABLE = 'This file snapshot is unavailable. Refresh the library to see current items.'
 
 export interface LibraryFile {
   id: string

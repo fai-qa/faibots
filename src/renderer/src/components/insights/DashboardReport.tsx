@@ -3,7 +3,7 @@ import type { DashboardCard } from '@shared/dashboard'
 import type { DashboardReport, ReportCard } from '@shared/dashboard-report'
 import { Download, LibraryBig } from 'lucide-react'
 import { errorMessage, invoke } from '../../lib/bridge'
-import { useAsync } from '../../lib/hooks'
+import { useAsync, useDebounced } from '../../lib/hooks'
 import { confirmDialog, toast } from '../../store/ui'
 import { Button } from '../ui/Button'
 import { Dialog } from '../ui/Dialog'
@@ -45,7 +45,7 @@ export function PublishedReportDialog({ id, onClose }: { id: string; onClose: ()
 export function PublishReportDialog({ cards, onClose, onPublished }: {
   cards: DashboardCard[]; onClose: () => void; onPublished: (id: string) => void
 }) {
-  const available = cards.filter((c): c is DashboardCard & {content: ReportCard['content']} => c.content.kind !== 'live')
+  const available = useMemo(() => cards.filter((c): c is DashboardCard & {content: ReportCard['content']} => c.content.kind !== 'live'), [cards])
   const [selected, setSelected] = useState<string[]>(() => available.slice(0,24).map(c => c.id))
   const [title,setTitle] = useState('')
   const [summary,setSummary] = useState('')
@@ -53,14 +53,15 @@ export function PublishReportDialog({ cards, onClose, onPublished }: {
   const [error,setError] = useState('')
   const [requestId] = useState(() => crypto.randomUUID())
   const [createdAt] = useState(() => Date.now())
-  const included = available.filter(c => selected.includes(c.id))
-  const preview: DashboardReport = { id:'preview', title:title.trim() || 'Untitled report', summary:summary.trim(),
-    cards:included, createdAt, cardCount:included.length }
+  const included = useMemo(() => available.filter(c => selected.includes(c.id)), [available, selected])
+  const draftPreview = useMemo<DashboardReport>(() => ({ id:'preview', title:title.trim() || 'Untitled report', summary:summary.trim(),
+    cards:included, createdAt, cardCount:included.length }), [title, summary, included, createdAt])
+  const preview = useDebounced(draftPreview, 300)
   async function publish() {
     if (busy || !included.length || !title.trim()) return
     setBusy(true); setError('')
     try {
-      const saved = await invoke('reports:publish',{requestId,title,summary,cards:included.map(({id,updatedAt}) => ({id,updatedAt}))})
+      const saved = await invoke('reports:publish',{requestId,title:title.trim(),summary:summary.trim(),cards:included.map(({id,updatedAt}) => ({id,updatedAt}))})
       onPublished(saved.id)
     } catch (err) { setError(errorMessage(err)); setBusy(false) }
   }

@@ -55,7 +55,7 @@ function AskForCard({ onClose }: { onClose: () => void }) {
     <div className="space-y-4"><Field label="Bot"><Select value={botId} onChange={e => setBotId(e.target.value)}>
       {bots.map(bot => <option key={bot.id} value={bot.id}>{bot.name}</option>)}</Select></Field>
       <fieldset><legend className="mb-1.5 text-[12.5px] font-medium text-fg-2">Prompt starters</legend>
-        <div className="flex flex-wrap gap-1.5">{examples.map(([name,value]) => <Button size="sm" key={name} onClick={() => setPrompt(previous => previous.trim() ? previous.trim()+'\\n\\n'+value : value)}>{name}</Button>)}</div>
+        <div className="flex flex-wrap gap-1.5">{examples.map(([name,value]) => <Button size="sm" key={name} onClick={() => setPrompt(previous => previous.trim() ? previous.trim()+'\n\n'+value : value)}>{name}</Button>)}</div>
       </fieldset>
       <Field label="What should the card show?" hint="Your bot can save a note, a number or a chart. Review the request in chat before sending.">
         <TextArea rows={4} maxLength={3000} placeholder="Chart the figures we discussed this week." value={prompt} onChange={e => setPrompt(e.target.value)} />

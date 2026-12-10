@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { contentPrompts, exportSheet, sheetPreview, visibleItems, type LibraryItem } from './content-model'
+import { contentPrompts, exportSheet, libraryDownloadName, sheetPreview, visibleItems, type LibraryItem } from './content-model'
 
 const file: LibraryItem = { kind: 'file', id: 'f', title: 'counts.csv', source: 'Dispatch', createdAt: 2,
   file: { kind: 'sheet', id: 'f', name: 'counts.csv', source: 'Dispatch', createdAt: 2, conversationId: 'chat' } }
@@ -8,6 +8,14 @@ const report: LibraryItem = { kind: 'report', id: 'r', title: 'Week 1', source: 
   report: { id: 'r', title: 'Week 1', summary: 'Two missed pickups', cardCount: 2, createdAt: 1 } }
 
 describe('content library', () => {
+  it('preserves document extensions, exports real CSV, and converts HTML to inert text with a single suffix', () => {
+    expect(libraryDownloadName('håndoff.HTML', 'html')).toBe('håndoff.txt')
+    expect(libraryDownloadName('Status.weekly.md', 'document')).toBe('Status.weekly.md')
+    expect(libraryDownloadName('handoff.TXT', 'document')).toBe('handoff.TXT')
+    expect(libraryDownloadName('published.markdown', 'document')).toBe('published.markdown')
+    expect(libraryDownloadName('Q1:plan.tsv', 'sheet')).toBe('Q1_plan.csv')
+    expect(libraryDownloadName('CON.html', 'html')).toBe('_CON.txt')
+  })
   it('filters across real sources and report summaries without mixing project Pages and documents', () => {
     const all = [file, page, report]
     expect(visibleItems(all, '', 'all')).toEqual([page, file, report])

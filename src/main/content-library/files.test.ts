@@ -48,6 +48,14 @@ describe('content library file snapshots', () => {
     expect(handlers['library:files']({}).items).toEqual([])
     expect(() => handlers['library:read-file']({id:page.id})).toThrow(/unavailable/)
   })
+  it('enforces the 2 MiB snapshot limit in UTF-8 bytes, including multibyte text and embedded NULs', () => {
+    const exact = 'د'.repeat(1024 * 1024)
+    expect(Buffer.byteLength(exact)).toBe(2 * 1024 * 1024)
+    const allowed = write('boundary.md', exact)
+    expect(handlers['library:read-file']({ id: allowed.id }).body.length).toBe(exact.length)
+    const oversized = write('oversized.md', '\0' + exact)
+    expect(() => handlers['library:read-file']({ id: oversized.id })).toThrow(/too large/)
+  })
   it('reads a host HTML snapshot as stored text and paginates equal-time records without repeats', () => {
     const html = write('ignored', '', { toolName: 'html_preview', htmlPreview: {
       name: 'handoff.html', sourcePath: 'unknown.html', html: '<h1>Handoff</h1>', sourceSha256: 'x', sha256: 'y', capturedAt: 1, redacted: false

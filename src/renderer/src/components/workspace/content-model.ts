@@ -63,6 +63,14 @@ export function exportSheet(text: string, delimiter: string): string {
   return records.join('\r\n')
 }
 
+export function libraryDownloadName(name: string, kind: LibraryFile['kind']): string {
+  const clean = name.replace(/[<>:"/\\|?*\u0000-\u001f\u202a-\u202e\u2066-\u2069]/g, '_')
+  const extension = kind === 'sheet' ? '.csv' : kind === 'document' ? clean.match(/\.(?:markdown|md|txt)$/i)?.[0] ?? '.txt' : '.txt'
+  let stem = clean.replace(/\.[^.]*$/, '').slice(0, 120).replace(/[. ]+$/, '') || 'file'
+  if (/^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(stem)) stem = '_' + stem
+  return stem + extension
+}
+
 export const contentPrompts = [
   { title: 'Comparison sheet', kind: 'sheet', text: 'Compare the options I provide. Ask for any missing figures and units, then use the write_file tool to save a CSV named comparison.csv with one row per option and clearly labeled columns.\n\nMy options and figures: ' },
   { title: 'Decision memo', kind: 'document', text: 'Prepare a one-page decision memo from the facts below. Separate the recommendation, evidence, and open questions. Use the write_file tool to save decision-memo.md for my review.\n\nMy brief: ' },

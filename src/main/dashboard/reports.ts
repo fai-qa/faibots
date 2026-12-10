@@ -7,7 +7,10 @@ import { num, str, transaction, type Db, type Row } from '../store/db'
 import { defineTool, errorResult, textResult } from '../tools/define'
 
 const id = z.string().min(1).max(128)
-const selectedCards = z.array(z.object({ id, updatedAt: z.number().int().nonnegative().optional() })).min(1).max(24)
+const selectedCards = z.array(z.object({
+  id,
+  updatedAt: z.number().int().nonnegative().describe('Copy the exact updatedAt revision returned by list_dashboard_cards for this card.')
+})).min(1).max(24)
   .refine(cards => new Set(cards.map(c => c.id)).size === cards.length, 'Choose distinct cards.')
 const fields = z.object({ title: z.string().trim().min(1).max(100), summary: z.string().trim().max(1000), cards: selectedCards })
 const selectSummary = 'select id,title,summary,created_at,card_count from dashboard_reports'
@@ -28,8 +31,11 @@ function publish(db: Db, request: string, input: z.infer<typeof fields>, owner?:
       const row = read.get(reference.id)
       if (!row || (owner && (row.bot_id !== owner.botId || row.conversation_id !== owner.conversationId)))
         throw Error('A selected card is unavailable here. Review the current cards and try again.')
-      if (reference.updatedAt !== undefined && reference.updatedAt !== num(row.updated_at))
-        throw Error('A selected card changed. Close this preview and review its latest values.')
+      if (reference.updatedAt !== num(row.updated_at)) {
+        throw Error(owner
+          ? 'A selected card changed after review. Read its latest values and updatedAt using list_dashboard_cards, then request approval again.'
+          : 'A selected card changed. Close this preview and review its latest values.')
+      }
       const value = authoredContent.safeParse(JSON.parse(str(row.content)))
       if (!value.success) throw Error('Choose a saved chart, number or note for the report.')
       return { title: str(row.title), updatedAt: num(row.updated_at), content: value.data }
@@ -52,7 +58,6 @@ export function reportHandlers(db: Db, bus: EventBus): { [K in keyof ReportInvok
     },
     'reports:publish': req => {
       const parsed = fields.extend({ requestId: z.string().uuid() }).parse(req)
-      if (parsed.cards.some(card => card.updatedAt === undefined)) throw Error('Review every selected card before publishing.')
       const result = publish(db, 'owner/'+parsed.requestId, parsed)
       bus.emit('dashboard:changed', {})
       return result
@@ -67,15 +72,14 @@ export function reportHandlers(db: Db, bus: EventBus): { [K in keyof ReportInvok
 export function publishDashboardReportTool(db: Db, bus: EventBus) {
   return defineTool({
     name: 'publish_dashboard_report', source: 'faibots', activityLabel: 'Publishing a report to Library', defaultPermission: 'ask',
-    description: 'Publish a fixed report to the local workspace Library from saved dashboard cards authored by this bot in this chat. Supply the card ids in reading order and a brief grounded in those cards. The owner can download the report as an offline HTML page.',
-    schema: z.object({ title: fields.shape.title, summary: fields.shape.summary, cardIds: z.array(id).min(1).max(24) }),
-    summarize: req => 'Publish “' + req.title + '” to the workspace Library with ' + req.cardIds.length + ' cards',
+    description: 'Publish a fixed report to the local workspace Library from cards authored by this bot in this chat. Read each card using list_dashboard_cards, then pass its exact {id, updatedAt} pair in the cards array, in reading order. The owner can download the reviewed report as offline HTML.',
+    schema: fields,
+    summarize: req => 'Publish “' + req.title + '” to the workspace Library with ' + req.cards.length + ' reviewed cards',
     async execute(req, ctx) {
       try {
         if (ctx.signal.aborted) throw Error('The request was cancelled.')
-        const input = fields.parse({ ...req, cards: req.cardIds.map(id => ({ id })) })
         const key = JSON.stringify([ctx.conversation.id, ctx.bot.id, ctx.turnId, ctx.actionId ?? ctx.callId])
-        const report = publish(db, key, input, { botId: ctx.bot.id, conversationId: ctx.conversation.id })
+        const report = publish(db, key, req, { botId: ctx.bot.id, conversationId: ctx.conversation.id })
         bus.emit('dashboard:changed', {})
         return textResult('Published report ' + report.id + ' to the local Library.')
       } catch (err) { return errorResult(err instanceof Error ? err.message : String(err)) }
