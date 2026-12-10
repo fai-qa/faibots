@@ -4,7 +4,7 @@ import type { Meeting, MeetingInput } from '@shared/meetings'
 import { directModelIssue, isDirectModelProvider } from '@shared/provider-capabilities'
 import { resolveModelId } from '@shared/provider-catalog'
 import { invoke, on, errorMessage } from '../../lib/bridge'
-import { confirmDialog, useUi } from '../../store/ui'
+import { openSettings, confirmDialog } from '../../store/ui'
 import { Button } from '../ui/Button'
 import { captureAudio } from './capture'
 
@@ -142,7 +142,7 @@ export function MeetingsTab({ bot }: { bot: Bot }) {
       </select></label>
       {summaryProviderId && <label className="block">Summary model<input className="mt-1 w-full rounded border border-line bg-pane p-2" aria-label="Summary model" disabled={!!active || pending} value={summaryModel} maxLength={200} placeholder={summaryProvider?.defaultModelId ? `Provider default (${summaryProvider.defaultModelId})` : 'Model name'} onChange={e => setSummaryModel(e.target.value)} /></label>}
       <p className="text-xs text-fg-3">This selection is only for this summary. {bot.name}'s chat model stays unchanged. You can also write and review a summary below.</p>
-      {summaryIssue ? <div role="status" className="space-y-2 rounded border border-line-soft p-2 text-xs"><p>{summaryIssue} Choose a direct provider above, or write the summary below.</p><Button size="sm" onClick={() => useUi.setState({ settingsSection: 'providers' })}>Models & providers</Button></div> : <p className="text-xs text-fg-3">Summary uses {summaryProvider?.label} · {summaryModelId}.</p>}
+      {summaryIssue ? <div role="status" className="space-y-2 rounded border border-line-soft p-2 text-xs"><p>{summaryIssue} Choose a direct provider above, or write the summary below.</p><Button size="sm" onClick={() => openSettings('providers')}>Models & providers</Button></div> : <p className="text-xs text-fg-3">Summary uses {summaryProvider?.label} · {summaryModelId}.</p>}
       <Button disabled={!!active || pending || !revision || transcript !== revision.text || !!summaryIssue} onClick={() => void run(async () => {
         if (await confirmDialog({ title: 'Draft a summary?', body: `Send only this saved transcript to ${summaryProvider!.label} using ${summaryModelId}? This does not change ${bot.name}'s chat model. Provider charges may apply.`, confirmLabel: 'Draft summary' })) await invoke('meetings:summarize', { id: meeting.id, model: { ...summaryRoute, modelId: summaryModelId } })
       })}>Draft summary</Button>

@@ -19,7 +19,7 @@ import { attempt, openBot, run, saveSettings } from '../../store/actions'
 import { modelSetupIssue } from '../../lib/providers'
 import { ModelSetupPrompt } from './ModelPicker'
 import { useData } from '../../store/data'
-import { confirmDialog, toast, useUi } from '../../store/ui'
+import { openSettings, confirmDialog, toast } from '../../store/ui'
 import { EmptyState, Spinner } from '../ui/Badge'
 import { Button, IconButton } from '../ui/Button'
 import { Dialog } from '../ui/Dialog'
@@ -602,7 +602,7 @@ function WebhookSetting({ checked, onChange, routine }: { checked: boolean; onCh
           {checked && serverOff && (
             <p className="mt-1.5 text-[12px] text-warn-fg">
               Webhooks are off for the app.{' '}
-              <button type="button" className="underline underline-offset-2" onClick={() => useUi.setState({ settingsSection: 'background' })}>
+              <button type="button" className="underline underline-offset-2" onClick={() => openSettings('background')}>
                 Turn them on in Settings
               </button>
             </p>

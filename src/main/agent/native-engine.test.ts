@@ -35,6 +35,21 @@ describe('native engine', () => {
 
   const entriesOf = (conversationId: string): Entry[] => h.services.store.entries.page(conversationId, { limit: 200 }).entries
 
+  it('sends a workflow instruction only to its step and keeps ordinary chat history on follow-up', async () => {
+    setup()
+    const bot=h.bot('Scout'), chat=h.runtime.openDm(bot.id)
+    adapter.push(say('Reply before the workflow'),say('Dispatch review complete'),say('Ordinary follow-up reply'))
+    await h.send(chat.id,'Ordinary opening message')
+    await h.runtime.runAutomated({botId:bot.id,text:'Issue disposable dispatch notice exactly once',
+      trigger:{kind:'workflow',workflowId:'route',workflowName:'Dispatch',runId:'run',stepId:'send',stepName:'Notify'}})
+    await h.send(chat.id,'Ordinary follow-up request')
+    expect(JSON.stringify(adapter.specs[1]!.messages)).toContain('Issue disposable dispatch notice exactly once')
+    const follow=JSON.stringify(adapter.specs[2]!.messages)
+    expect(follow).not.toContain('Issue disposable dispatch notice exactly once')
+    expect(follow).not.toContain('Complete the task and return its output')
+    for(const text of ['Ordinary opening message','Reply before the workflow','Ordinary follow-up request']) expect(follow).toContain(text)
+  })
+
   it('runs the tool loop: text, tool call, results back, more text', async () => {
     setup()
     const bot = h.bot('Scout')

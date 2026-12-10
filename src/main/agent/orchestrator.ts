@@ -55,7 +55,7 @@ import { workBriefs } from '../store/work-briefs'
 import { BackgroundAssignments } from './delegation-tools'
 import { projectReplyOrigin, projectResultForEntry, projectResultOrigin, queueProjectReply } from '../store/project-result-requests'
 import { IncompleteTurnError, type TurnEngine } from './engine'
-import { isProjectHistory, speakerName } from './history'
+import { inOrdinaryPrompt, speakerName } from './history'
 import { LiveStates } from './live-state'
 import { resolveMentionHints } from './mentions'
 import { buildSystemPrompt, turnNote } from './prompt'
@@ -399,13 +399,8 @@ export class Orchestrator implements Runtime, CollabRuntime {
       readProjectNote: input.readProjectNote,
       ...(input.signal && { parentSignal: input.signal })
     })
-    // Include coalesced text as context only. A skipped turn has no verified execution outcome;
-    // another turn's partial reply must never promote it to successful completion.
-    const posts =
-      outcome.posts.length > 0 || input.trigger.kind === 'workflow'
-        ? outcome.posts
-        : store.entries.since(conversation.id, entry.seq).filter((e) => e.kind === 'message' && isOwn(e, input.botId))
-    const reply = posts.filter((p) => p.kind === 'message').map((p) => p.text).join('\n\n').trim()
+    // Other queued turns can post to this DM after the trigger was appended.
+    const reply = outcome.posts.filter((p) => p.kind === 'message').map((p) => p.text).join('\n\n').trim()
     const status: AutomatedRunResult['status'] =
       outcome.status === 'sent' ? 'done' : outcome.status === 'pass' ?
         (input.trigger.kind === 'workflow' ? 'skipped' : 'done') : outcome.status
@@ -833,7 +828,7 @@ export class Orchestrator implements Runtime, CollabRuntime {
     if (req.isolatedInputId && isolatedTrigger?.conversationId !== conversationId) return { status: 'skipped', posts: [] }
     const projectScoped = !!isolatedTrigger && isolatedTrigger.trigger?.kind !== 'workflow'
     const upToSeq = isolatedTrigger?.seq ?? req.userRequest?.seq ?? wakeEntry?.seq ?? req.assignment?.questionSeq ?? store.entries.page(conversationId, { limit: 1 }).entries[0]?.seq ?? context.lastSeenSeq
-    const unseen = isolatedTrigger ? [isolatedTrigger] : wakeEntry ? [wakeEntry] : store.entries.since(conversationId, context.lastSeenSeq).filter((e) => e.seq <= upToSeq && e.kind === 'message' && e.trigger?.kind !== 'workflow' && !isProjectHistory(e) && !isOwn(e, botId))
+    const unseen = isolatedTrigger ? [isolatedTrigger] : wakeEntry ? [wakeEntry] : store.entries.since(conversationId, context.lastSeenSeq).filter((e) => e.seq <= upToSeq && e.kind === 'message' && inOrdinaryPrompt(e) && !isOwn(e, botId))
     // Nothing new (an earlier queued turn already answered it): no model call.
     if (unseen.length === 0) return { status: 'skipped', posts: [] }
 

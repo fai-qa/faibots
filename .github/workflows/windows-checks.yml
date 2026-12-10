@@ -82,10 +82,16 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Exercise workspace pages, workflow approvals and dashboard cards
         timeout-minutes: 4
-        run: node tests/windows-workspace-smoke.cjs
+        shell: pwsh
+        run: |
+          node tests/windows-workspace-smoke.cjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Check the Windows activity companion and its completed reply
         timeout-minutes: 3
-        run: node tests/windows-companion-smoke.cjs
+        shell: pwsh
+        run: |
+          node tests/windows-companion-smoke.cjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Check light, dark and system theme contrast
         timeout-minutes: 3
         shell: pwsh

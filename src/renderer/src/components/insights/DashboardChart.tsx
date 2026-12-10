@@ -11,6 +11,7 @@ const swatch = (color: string) => <span aria-hidden className="inline-block h-2 
 export function DashboardChart({ chart, label = 'Chart' }: { chart: ChartCard; label?: string }) {
   const series = useMemo(() => cardSeries(chart), [chart])
   const type = chart.chartType ?? 'bar'
+  const hasPoints = chart.points.length > 0
   const [index, select] = useState(0)
   const active = Math.min(index, chart.points.length - 1)
   const frame = useRef<HTMLDivElement>(null)
@@ -24,7 +25,11 @@ export function DashboardChart({ chart, label = 'Chart' }: { chart: ChartCard; l
     })
     observer.observe(frame.current)
     return () => observer.disconnect()
-  }, [])
+  }, [hasPoints])
+  const chartLabel = `${label} · ${type === 'donut' ? 'composition' : type} chart`
+  if (!hasPoints) return <figure aria-label={chartLabel}>
+    <p className="rounded-control bg-sunken p-3 text-ui text-fg-2">No categories to display.</p>
+  </figure>
   const scale = chartScale(series.flatMap(s => s.values))
   const axisWidth = Math.min(65, Math.max(24, ...scale.ticks.map(n => displayNumber(n, true).length * 6.5 + 8)))
   const w = Math.max(width, 100), h = 168, top = 8, bottom = h - 25, right = 8
@@ -40,12 +45,13 @@ export function DashboardChart({ chart, label = 'Chart' }: { chart: ChartCard; l
     const rect = svg.getBoundingClientRect()
     if (rect.width > 0) select(Math.max(0, Math.min(chart.points.length - 1, Math.floor(((clientX - rect.left) * w / rect.width - axisWidth) / step))))
   }
-  const chartLabel = `${label} · ${type === 'donut' ? 'composition' : type} chart`
   const inspected = [category.label, ...series.map(s => s.name + ' ' + unitText(s.values[active] ?? null, chart.unit))].join(', ')
   const radius = 50, cx = 66, cy = 66
   const maxPart = Math.max(...chart.points.map(p => p.value ?? 0)) || 1
   const parts = chart.points.map(p => (p.value ?? 0) / maxPart)
   const totalParts = parts.reduce((sum, part) => sum + part, 0)
+  const emptyMessage = !series.some(s => s.values.some(value => value !== null)) ? 'No values were reported for these categories.'
+    : type === 'donut' && totalParts <= 0 ? 'A positive value is needed to show proportions.' : undefined
   const keyboard = {
     tabIndex: 0, role: 'slider', 'aria-label': `Inspect ${label.toLowerCase()} values`,
     'aria-valuemin': 1, 'aria-valuemax': chart.points.length, 'aria-valuenow': active+1, 'aria-valuetext': inspected,
@@ -61,7 +67,7 @@ export function DashboardChart({ chart, label = 'Chart' }: { chart: ChartCard; l
       {chart.unit && <span className="ml-auto text-fg-3">{chart.unit}</span>}
     </div>}
     <div ref={frame} className="min-w-0">
-      {type === 'donut' ? <div className="flex flex-wrap items-center justify-center gap-4">
+      {emptyMessage ? <p className="rounded-control bg-sunken p-3 text-ui text-fg-2">{emptyMessage}</p> : type === 'donut' ? <div className="flex flex-wrap items-center justify-center gap-4">
         <svg {...keyboard} viewBox="0 0 132 132" width="145" height="145" className="rounded-lg outline-offset-2 focus-visible:outline-2 focus-visible:outline-focus">
           {parts.map((part,i) => {
             const percent = totalParts ? part / totalParts * 100 : 0, offset = position

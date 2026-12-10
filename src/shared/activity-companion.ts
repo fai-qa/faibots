@@ -1,4 +1,4 @@
-import type { BotPhase } from './domain'
+import type { AppSettings, BotPhase } from './domain'
 
 export const ACTIVITY_FRESH_MS = 60_000
 
@@ -12,6 +12,7 @@ export interface CompanionItem {
 }
 export interface CompanionSnapshot {
   items: CompanionItem[]
+  theme?: AppSettings['theme']
   chat?: CompanionChat
 }
 export interface CompanionMessage {

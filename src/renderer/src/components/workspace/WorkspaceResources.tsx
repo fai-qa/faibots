@@ -4,7 +4,7 @@ import { useAsync } from '../../lib/hooks'
 import { invoke } from '../../lib/bridge'
 import { run } from '../../store/actions'
 import { useData } from '../../store/data'
-import { navigate, useUi, type WorkspacePage } from '../../store/ui'
+import { openSettings, navigate, useUi, type WorkspacePage } from '../../store/ui'
 import { Button } from '../ui/Button'
 import { Select, TextInput } from '../ui/Field'
 import { ConnectorsSection } from '../settings/ConnectorsSection'
@@ -78,7 +78,7 @@ export function HelpView() {
       <span className="flex items-center justify-between gap-3 font-semibold">{g.name}<ArrowUpRight size={16} /></span>
       <span className="mt-2 block text-ui leading-relaxed text-fg-3">{g.guide}</span>
     </button>)}</div>
-    <Button onClick={() => useUi.setState({ settingsSection: 'providers' })}>Codex and model accounts</Button>
+    <Button onClick={() => openSettings('providers')}>Codex and model accounts</Button>
     <p className="max-w-2xl text-ui text-fg-3">When a bot asks for input, choose an option or write your own answer in the chat. Open the fai desktop companion to return to the conversation behind an action or result.</p>
     <div className="flex flex-wrap gap-4 text-ui text-fg-2">
       <a className="inline-flex items-center gap-1.5 underline" target="_blank" rel="noreferrer" href="https://github.com/fai-qa/faibots/releases/latest"><BookOpen size={14} /> Release notes and downloads</a>

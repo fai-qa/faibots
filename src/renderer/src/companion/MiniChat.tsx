@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, ArrowUpRight, Send, X } from 'lucide-react'
+import { Button, IconButton } from '../components/ui/Button'
+import { bubbleStyle } from '../components/chat/bubble-style'
 import type { CompanionBridge, CompanionChat } from '@shared/activity-companion'
 
 export function MiniChat({ chat, api }: { chat: CompanionChat; api: CompanionBridge }) {
@@ -31,24 +33,24 @@ export function MiniChat({ chat, api }: { chat: CompanionChat; api: CompanionBri
     if (e.key === 'Escape') { e.preventDefault(); void api.back() }
   }}>
     <header className="mini-head">
-      <button type="button" aria-label="Back to fai" title="Back to fai (Esc)" onClick={()=>void api.back()}><ArrowLeft size={16}/></button>
+      <IconButton size="sm" icon={ArrowLeft} label="Back to fai" title="Back to fai (Esc)" onClick={()=>void api.back()} />
       <h1>{chat.title}</h1>
-      <button type="button" className="full-chat" aria-label="Open full chat" onClick={()=>void api.full(chat.key)}>Open full chat <ArrowUpRight size={13}/></button>
-      <button type="button" aria-label="Dismiss companion" title="Dismiss companion" onClick={()=>void api.dismiss(chat.key)}><X size={15}/></button>
+      <Button size="sm" variant="ghost" className="full-chat" onClick={()=>void api.full(chat.key)}>Open full chat <ArrowUpRight size={13}/></Button>
+      <IconButton size="sm" icon={X} label="Dismiss companion" onClick={()=>void api.dismiss(chat.key)} />
     </header>
     <div className="mini-log" role="log" aria-label="Recent messages" aria-live="polite" ref={log}>
       {!chat.messages.length && <p className="mini-empty">Messages from this chat appear here.</p>}
       {chat.messages.map(message => <div key={message.id} className={'mini-message '+message.who}>
-        <span>{message.name}</span><p>{message.text}</p>
+        <span>{message.name}</span><p className={bubbleStyle(message.who === 'self')}>{message.text}</p>
         {message.question?.status === 'pending' && <small>Waiting for your answer</small>}
         {message.question?.status === 'dismissed' && <small>Dismissed</small>}
         {message.question?.status === 'interrupted' && <small>Turn ended without an answer</small>}
       </div>)}
     </div>
-    {chat.fullReview && <div className="review-link"><span>Review this request in the full chat.</span><button onClick={()=>void api.full(chat.key)}>Open full chat</button></div>}
+    {chat.fullReview && <div className="review-link"><span>Review this request in the full chat.</span><Button size="sm" onClick={()=>void api.full(chat.key)}>Open full chat</Button></div>}
     {(!chat.fullReview || question) && <form className="mini-compose" onSubmit={e=>{e.preventDefault();void submit(text)}}>
-      {question && <div className="mini-options">{question.options.map(o=><button type="button" key={o} disabled={busy} onClick={()=>void submit(o)}>{o}</button>)}
-        <button type="button" className="skip" disabled={busy} onClick={()=>void submit(null)}>Dismiss question</button>
+      {question && <div className="mini-options">{question.options.map(o=><Button size="sm" key={o} disabled={busy} onClick={()=>void submit(o)}>{o}</Button>)}
+        <Button size="sm" variant="ghost" className="skip" disabled={busy} onClick={()=>void submit(null)}>Dismiss question</Button>
       </div>}
       <div className="compose-line">
         <textarea ref={draft} rows={2} disabled={busy} aria-label={question ? 'Your answer' : 'Message '+chat.title}
@@ -56,7 +58,7 @@ export function MiniChat({ chat, api }: { chat: CompanionChat; api: CompanionBri
           onChange={e=>{nonce.current='';setText(e.target.value)}} onKeyDown={e=>{
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault();void submit(text) }
           }}/>
-        <button type="submit" disabled={!text.trim()||busy} aria-label={question?'Send answer':'Send message'} title={question?'Send answer':'Send message'}><Send size={16}/></button>
+        <Button size="sm" type="submit" variant="primary" className="w-8 px-0" disabled={!text.trim()||busy} aria-label={question?'Send answer':'Send message'} title={question?'Send answer':'Send message'}><Send size={15}/></Button>
       </div>
       {error && <p role="alert">{error}</p>}
     </form>}

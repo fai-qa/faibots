@@ -40,6 +40,26 @@ describe('dashboard chart data', () => {
     }
     expect(displayNumber(1.2e-22)).toBe('1.2e-22')
   })
+  it('renders missing data explicitly and keeps reported zeros in the plot', () => {
+    const empty: ChartCard = { kind: 'chart', points: [] }
+    expect(authoredContent.safeParse(empty).success).toBe(false)
+    const emptyView = renderToStaticMarkup(<DashboardChart chart={empty} label="Deliveries" />)
+    expect(emptyView).toContain('No categories to display')
+    expect(emptyView).not.toContain('role="slider"')
+    const missing: ChartCard = { kind: 'chart', points: [{ label: 'Monday', value: null }] }
+    expect(authoredContent.safeParse(missing).success).toBe(true)
+    const missingView = renderToStaticMarkup(<DashboardChart chart={missing} />)
+    expect(missingView).toContain('No values were reported')
+    expect(missingView).toContain('Monday')
+    expect(missingView).toContain('<table')
+    const zero: ChartCard = { kind: 'chart', points: [{ label: 'Monday', value: 0 }] }
+    expect(renderToStaticMarkup(<DashboardChart chart={zero} />)).toContain('role="slider"')
+    const zeroDonut: ChartCard = { ...zero, chartType: 'donut' }
+    expect(authoredContent.safeParse(zeroDonut).success).toBe(false)
+    const donutView = renderToStaticMarkup(<DashboardChart chart={zeroDonut} />)
+    expect(donutView).toContain('A positive value is needed to show proportions')
+    expect(donutView).not.toContain('NaN')
+  })
   it('breaks paths at unknown values instead of interpolating missing measurements', () => {
     expect(plottedSegments([1,null,-4,0,null],i=>i,n=>n)).toEqual([[{x:0,y:1}],[{x:2,y:-4},{x:3,y:0}]])
   })

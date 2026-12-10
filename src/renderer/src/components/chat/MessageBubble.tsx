@@ -1,4 +1,5 @@
 import clsx from 'clsx'
+import { bubbleStyle } from './bubble-style'
 import { useEffect, useState } from 'react'
 import { invoke, on } from '../../lib/bridge'
 import { CircleAlert, Copy, CornerUpLeft, FileText, Image as ImageIcon, RotateCcw } from 'lucide-react'
@@ -114,12 +115,7 @@ export function MessageBubble({
       <div
         title={formatFull(entry.createdAt)}
         data-entry-text
-        className={clsx(
-          'relative max-w-[min(100%,720px)] rounded-[18px] px-3.5 py-2',
-          isUser
-            ? clsx('rounded-br-[6px] text-on-ink', !first && 'rounded-tr-[6px]', colored ? `${colored} bg-bot text-white` : 'bg-ink', pending && 'opacity-70')
-            : clsx('rounded-bl-[6px] bg-bubble-bot text-fg', !first && 'rounded-tl-[6px]')
-        )}
+        className={bubbleStyle(isUser, first, colored || undefined, !!pending)}
       >
         {empty ? (
           <StreamingStatus entry={entry} />

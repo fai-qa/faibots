@@ -14,6 +14,11 @@ export function isProjectHistory(entry: Entry): boolean {
   return !!(entry.meta?.projectScoped || entry.meta?.selectedResultEntryId || entry.trigger?.kind === 'mission')
 }
 
+/** Workflow commands are consumed by their own isolated turn. Keep ordinary chat and routine history. */
+export function inOrdinaryPrompt(entry: Entry): boolean {
+  return entry.trigger?.kind !== 'workflow' && !isProjectHistory(entry)
+}
+
 export interface ViewInput {
   botId: Id
   /** Message entries (and others, which are skipped), oldest first. */

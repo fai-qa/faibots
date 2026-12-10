@@ -1,6 +1,6 @@
 import { BrowserWindow, ipcMain, screen, type IpcMainInvokeEvent } from 'electron'
 import { join } from 'node:path'
-import type { BotLiveState } from '@shared/domain'
+import type { AppSettings, BotLiveState } from '@shared/domain'
 import type { EventMap } from '@shared/ipc'
 import { CompanionActivity, companionBounds, companionSnapshot } from './model'
 import type { CompanionChatService } from './chat'
@@ -19,6 +19,8 @@ interface CompanionOptions {
 export function createActivityCompanion(opts: CompanionOptions) {
   let win: BrowserWindow | undefined
   let enabled = false, disposed = false, ready = false
+  let theme: AppSettings['theme'] = 'system'
+  let allowPreviews = true
   let timer: ReturnType<typeof setTimeout> | undefined
   let expiryTimer: ReturnType<typeof setTimeout> | undefined
   let releaseTimer: ReturnType<typeof setTimeout> | undefined
@@ -100,6 +102,7 @@ export function createActivityCompanion(opts: CompanionOptions) {
         if (!current.snapshot.items.some(i => i.key === opened!.key)) current.snapshot.items.push({ key:opened.key,name:current.snapshot.chat.title,phase:'recent' })
       } else { opened = undefined; reposition() }
     }
+    if (current.snapshot.items.length) current.snapshot.theme = theme
     const wide = current.snapshot.items.some(item => item.detail || item.phase === 'finished')
     if (expanded !== wide) { expanded = wide; reposition() }
     clearTimeout(expiryTimer)
@@ -142,7 +145,7 @@ export function createActivityCompanion(opts: CompanionOptions) {
     own(event)
     const item = target(key)
     if (opened?.key === key) opened = undefined
-    dismissed.add(item.key); activity.forget(item.conversationId)
+    dismissed.add(item.key); activity.dismiss(item.botId, item.conversationId)
     refresh(); reposition()
   })
   ipcMain.handle('companion:full', (event,key: unknown) => {
@@ -194,15 +197,19 @@ export function createActivityCompanion(opts: CompanionOptions) {
         const state = (payload as EventMap['bot:state']).state
         if (state.phase === 'reading') dismissed.delete(JSON.stringify([state.botId,state.conversationId]))
         activity.state(state)
-      } else if (channel === 'bots:changed' || channel === 'settings:changed') {
+      } else if (channel === 'bots:changed') {
         // A bot's notification or the user's preview preference may have changed.
         activity.finished.clear()
       } else return
       refresh()
     },
-    setEnabled(value: boolean) {
-      enabled = value
-      if (value) { refresh(); return }
+    configure(settings: AppSettings) {
+      enabled = settings.background.activityCompanion !== false
+      theme = settings.theme
+      const previews = settings.notifications.enabled && settings.background.activityPreviews !== false
+      if (allowPreviews && !previews) activity.finished.clear()
+      allowPreviews = previews
+      if (enabled) { refresh(); return }
       clearTimeout(timer); timer = undefined; clearTimeout(expiryTimer)
       activity.clear()
       dismissed.clear()

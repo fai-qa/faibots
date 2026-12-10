@@ -106,6 +106,7 @@ export interface ProviderTestResult {
     email?: string
     plan?: string
     checkedAt: number
+    allowanceUnavailable?: boolean
     windows: { bucket: string; bucketId: string; kind: 'primary' | 'secondary'; usedPercent: number; minutes?: number; resetsAt?: number }[]
   }
   /** Command for the same bundled CLI as the bot engine, when it reports signed out. */

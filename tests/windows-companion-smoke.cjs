@@ -9,6 +9,8 @@ const { pathToFileURL } = require('node:url')
 const { startFixture } = require('./fixtures/desktop-metrics-model.cjs')
 const root = resolve(__dirname, '..')
 const result = 'Done. The weekly delivery summary is ready for your team.'
+const quitWorkflow = 'Queued workflow at quit'
+const quitQuestion = 'Which dispatch shift should I use before quitting?'
 const secretQuestion = 'Which loading dock should I use for this week’s deliveries?'
 const release = () => { let done; const wait = new Promise(resolve => { done = resolve }); return { wait, done } }
 
@@ -22,7 +24,7 @@ async function until(check, label) {
 }
 
 async function desktop() {
-  const { app, BrowserWindow, screen, shell } = require('electron')
+  const { app, BrowserWindow, nativeTheme, screen, shell } = require('electron')
   const profile = process.argv.at(-1)
   assert.equal(dirname(resolve(profile)), resolve(tmpdir()))
   assert(profile.startsWith(join(tmpdir(), 'faibots-companion-smoke-')) && process.argv.includes('--user-data-dir=' + profile))
@@ -40,6 +42,8 @@ async function desktop() {
     if (count === 4) { assert(JSON.stringify(messages.at(-1)).includes('Check our return lane.')); return {name:'ask_user',args:{question:'Which lane should the return use?',options:['Green','Gold']}} }
     if (count === 5) { assert(JSON.stringify(messages.at(-1)).includes('Green')); await second.wait; return 'Confidential alternate preview.' }
     if (count === 6) return 'Remove this dispatch receipt when the conversation is cleared.'
+    if (count === 7 || count === 8) return 'I checked the two-bot group dispatch.'
+    if (count === 9) return { name:'ask_user', args:{question:quitQuestion} }
     throw new Error('Unexpected model request ' + count)
   })
   app.once('browser-window-created', (_event, main) => {
@@ -79,6 +83,30 @@ async function desktop() {
           await delay(150)
           writeFileSync(join(profile,name+'.png'), (await overlay.webContents.capturePage()).toPNG())
         }
+        const theme = async (setting,dark,checkMainChat=false) => {
+          if (setting) await invoke('settings:update',{theme:setting})
+          const matches = 'document.documentElement.classList.contains("dark") === '+dark
+          await until(()=>panel(matches),'visible compact chat follows '+(setting || 'system change'))
+          assert(!main.isVisible(),'The compact chat must update without showing the main window')
+          // Chromium defers media-query change events for hidden pages until they are visible again.
+          if (!setting) main.showInactive()
+          try { await until(()=>run(matches),'main theme follows '+(setting || 'system change on next show')) }
+          finally { if (!setting) main.hide() }
+          const expected = await run(`(() => {
+            const probe=document.createElement('span');document.body.append(probe);
+            const result=['--c-pane','--c-ink','--c-bubble-bot'].map(token=>{probe.style.backgroundColor='var('+token+')';return getComputedStyle(probe).backgroundColor});
+            probe.remove();return result
+          })()`)
+          const colors = expression => `(${JSON.stringify(expression)}).map(selector=>{const node=document.querySelector(selector);return node&&getComputedStyle(node).backgroundColor})`
+          await until(async()=> {
+            const actual=await panel(colors(['.mini-chat','.mini-message.self p','.mini-message.bot p','.compose-line button','.compose-line textarea']))
+            return JSON.stringify(actual)===JSON.stringify([...expected,expected[1],'rgba(0, 0, 0, 0)'])
+          }, 'detached surface, messages and composer match the main app palette')
+          if (checkMainChat) {
+            assert.deepEqual(await run(colors(['section.bg-pane[aria-label="Dispatch"]','[data-entry-text].bg-ink','[data-entry-text].bg-bubble-bot'])),expected)
+          }
+          assert(!main.isVisible(),'Changing theme must not open the main chat')
+        }
         await capture('fai-working')
         await panel('document.querySelector(".add").click()')
         await until(() => run('!!document.querySelector(\'section[aria-label="New chat"]\')'), 'new chat action')
@@ -104,6 +132,12 @@ async function desktop() {
           overlay.webContents.sendInputEvent({type:'keyUp',keyCode:k})
         }
         await type('Your answer','East dock, bay 3.')
+        nativeTheme.themeSource='dark'
+        await theme('light',false)
+        await capture('fai-detached-question-light')
+        nativeTheme.themeSource='light'
+        await theme('dark',true)
+        await capture('fai-detached-question-dark')
         await capture('fai-detached-question')
         key('Enter')
         await until(()=>panel('!!document.querySelector(".review-link")'),'full-app permission review')
@@ -124,7 +158,17 @@ async function desktop() {
         await panel('document.querySelector(".activity").click()')
         await until(()=>panel('document.querySelector(".mini-log")?.textContent.includes('+JSON.stringify(result)+')'),'detached completed result')
         assert(!main.isVisible())
+        await theme('light',false,true)
+        await capture('fai-detached-chat-light')
+        await theme('dark',true,true)
+        await capture('fai-detached-chat-dark')
         await capture('fai-detached-chat')
+        await theme('system',false,true)
+        nativeTheme.themeSource='dark'
+        await theme(null,true,true)
+        nativeTheme.themeSource='light'
+        await theme(null,false,true)
+        nativeTheme.themeSource='system'
         key('Escape')
         await until(()=>panel('!document.querySelector(".mini-chat")'),'keyboard back')
         await until(()=>panel('document.querySelector(\'.status[data-phase="recent"]\') !== null'),'recent launcher after preview expiry')
@@ -162,11 +206,26 @@ async function desktop() {
         await invoke('conv:reset',{conversationId:chat.id})
         await until(()=>!popup() && panel('!document.body.textContent.includes('+JSON.stringify(oldReceipt)+')'),'cleared transcript disappears immediately')
         assert.deepEqual(await panel('window.faiCompanion.state()'),{items:[]},'Reset clears the cached reply preview and its launcher')
+        const returns = await invoke('bots:create',{name:'Returns',model:{providerId:provider.id,modelId:'local-measure'}})
+        const group = await invoke('conv:create-group',{title:'Dispatch desk',botIds:[specialist.id,returns.id],settings:{maxRounds:1,maxBotPosts:2,parallel:false,allowBotToBot:false}})
+        await invoke('conv:send',{conversationId:group.id,text:'Please both confirm the dispatch.',mentions:[specialist.id,returns.id],mentionsEveryone:false,attachmentPaths:[],clientNonce:'group-dismiss'})
+        const siblings = await until(async()=> {
+          const state=await panel('window.faiCompanion.state()')
+          return state.items.length===2 && state.items.every(i=>i.phase==='finished') && state.items
+        },'two completed group members')
+        await panel('window.faiCompanion.dismiss('+JSON.stringify(siblings[0].key)+')')
+        assert.deepEqual((await panel('window.faiCompanion.state()')).items.map(i=>i.key),[siblings[1].key],'Dismissing a bot must not remove the other group member')
         await invoke('settings:update',{background:{...settings.background, activityCompanion:false, activityPreviews:false}})
         assert(overlay.isDestroyed(), 'Disabling releases the companion')
         assert.equal((await invoke('settings:get')).background.activityCompanion,false)
-        assert.equal(count,6)
-        console.log(JSON.stringify({status:'passed',profile,window:'fai compact chat',checks:['no passive focus theft','private preload','hidden main window','anchored compact chat','bounded live history','real keyboard send','real question text and choice','full-chat permission review','recent launcher after preview expiry','explicit dismissal','mute and preview privacy']}))
+        // Keep an ordinary turn waiting for a person, with an automated turn queued in its same bot/chat lane.
+        await send('quit-check')
+        await until(async()=> (await invoke('conv:entries',{conversationId:chat.id})).entries.some(e=>
+          e.text===quitQuestion && e.meta?.userQuestion?.status==='pending'),'pending question before quitting')
+        const workflow = await invoke('workflows:save',{name:quitWorkflow,steps:[{id:'queued',kind:'task',name:'Dispatch check',botId:specialist.id,prompt:'Check the dispatch note.'}]})
+        const queued = await invoke('workflows:start',{id:workflow.id,revision:workflow.revision,input:''})
+        await until(async()=> (await invoke('conv:entries',{conversationId:chat.id})).entries.some(e=>e.trigger?.runId===queued.id),'workflow queued behind held ordinary turn')
+        assert.equal(count,9,'The queued workflow must not reach the model')
         server.close()
         app.quit()
       } catch (error) {
@@ -191,4 +250,11 @@ else {
   const child = spawnSync(electron,[__filename,'--user-data-dir='+profile,profile],{stdio:'inherit',windowsHide:true,timeout:95_000, env:{...process.env,FAIBOTS_SMOKE_ELECTRON:electron,CODEX_HOME:codexHome}})
   if (child.error) throw child.error
   assert.equal(child.status,0,'Native companion evidence in '+profile)
+  const { DatabaseSync } = require('node:sqlite')
+  const db = new DatabaseSync(join(profile,'faibots.db'),{readOnly:true})
+  try {
+    assert.equal(db.prepare('select status from workflow_runs where name=?').get(quitWorkflow)?.status,'cancelled','Real app quit must settle the queued workflow')
+    assert.equal(db.prepare("select json_extract(meta,'$.userQuestion.status') as status from entries where text=?").get(quitQuestion)?.status,'interrupted','Quit must release the held ordinary turn before closing the database')
+  } finally { db.close() }
+  console.log(JSON.stringify({status:'passed',profile,window:'fai compact chat',checks:['no passive focus theft','private preload','hidden main window','compact chat history, keyboard and questions','full-chat permission review','recent launcher and individual group dismissal','mute, preview and reset privacy','light, dark and system match the main chat','queued workflow and pending question settled on quit']}))
 }

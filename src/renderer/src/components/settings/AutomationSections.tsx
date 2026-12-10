@@ -11,7 +11,7 @@ import { compactNumber, upcoming } from '../../lib/format'
 import { useAsync } from '../../lib/hooks'
 import { openBot, saveSettings } from '../../store/actions'
 import { useData } from '../../store/data'
-import { openDetails, useUi } from '../../store/ui'
+import { openDetails } from '../../store/ui'
 import { BotAvatar } from '../avatar/BotAvatar'
 import { BillingBadge, EmptyState } from '../ui/Badge'
 import { TextInput } from '../ui/Field'
@@ -134,7 +134,6 @@ function AllRoutines() {
   const routines = useAsync(() => invoke('routines:list', {}), [total])
   const list = routines.data ?? []
   const go = (botId: Id) => {
-    useUi.setState({ settingsSection: null })
     void openBot(botId).then(() => openDetails('routines'))
   }
   return (

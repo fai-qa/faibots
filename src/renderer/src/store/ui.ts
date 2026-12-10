@@ -5,11 +5,12 @@ import type { Id } from '@shared/domain'
 
 export type WorkspacePage = 'dashboard' | 'workflows' | 'tasks' | 'schedules' | 'analytics' | 'marketplace' | 'help'
 
-export type Route = { kind: Exclude<WorkspacePage, 'tasks'> } | { kind: 'tasks'; view?: 'activity' } | { kind: 'conversation'; id: Id } | { kind: 'project'; id: Id; pageId?: Id } | { kind: 'new-chat' } | { kind: 'home' }
+export type Route = { kind: Exclude<WorkspacePage, 'tasks'> } | { kind: 'tasks'; view?: 'activity' } | { kind: 'conversation'; id: Id } | { kind: 'project'; id: Id; pageId?: Id } | { kind: 'new-chat' } | { kind: 'home' } | { kind: 'settings'; section: SettingsSection }
 
 export type DetailsTab = 'review' | 'activity' | 'meetings' | 'profile' | 'memory' | 'skills' | 'routines' | 'tools' | 'connectors'
 
-export type SettingsSection = 'plugins' | 'general' | 'providers' | 'connectors' | 'permissions' | 'background' | 'usage' | 'appearance' | 'workspace' | 'about'
+const settingsSections = ['plugins', 'general', 'providers', 'connectors', 'permissions', 'background', 'usage', 'appearance', 'workspace', 'about'] as const
+export type SettingsSection = typeof settingsSections[number]
 
 export interface Draft {
   text: string
@@ -39,7 +40,7 @@ export interface UiState {
   detailsTab: DetailsTab
   /** In a group: the member whose profile is open in the details pane. */
   detailsBotId: Id | null
-  settingsSection: SettingsSection | null
+  lastSettingsSection: SettingsSection
   paletteOpen: boolean
   findOpen: boolean
   newBotOpen: boolean
@@ -59,6 +60,7 @@ export interface UiState {
 const STORAGE_KEY = 'faibots.ui.v1'
 
 interface Persisted {
+  lastSettingsSection: SettingsSection
   drafts: Record<string, Draft>
   compactSidebar: boolean
   detailsOpen: boolean
@@ -82,7 +84,7 @@ export const useUi = create<UiState>()(() => ({
   detailsOpen: persisted.detailsOpen ?? true,
   detailsTab: 'profile',
   detailsBotId: null,
-  settingsSection: null,
+  lastSettingsSection: persisted.lastSettingsSection && settingsSections.includes(persisted.lastSettingsSection) ? persisted.lastSettingsSection : 'general',
   paletteOpen: false,
   findOpen: false,
   newBotOpen: false,
@@ -102,6 +104,7 @@ useUi.subscribe((s) => {
   clearTimeout(saveTimer)
   saveTimer = setTimeout(() => {
     const data: Persisted = {
+      lastSettingsSection: s.lastSettingsSection,
       drafts: s.drafts,
       compactSidebar: s.compactSidebar,
       detailsOpen: s.detailsOpen
@@ -123,9 +126,13 @@ const sameRoute = (a: Route, b: Route) => {
 
 export function navigate(route: Route): void {
   useUi.setState((s) => {
+    if (route.kind === 'settings' && s.route.kind === 'settings') {
+      return { route, lastSettingsSection: route.section, sidebarOverlayOpen: false }
+    }
     if (sameRoute(s.route, route)) return { sidebarOverlayOpen: false }
     return {
       route,
+      lastSettingsSection: route.kind === 'settings' ? route.section : s.lastSettingsSection,
       back: [...s.back.slice(-49), s.route],
       forward: [],
       findOpen: false,
@@ -133,6 +140,17 @@ export function navigate(route: Route): void {
       sidebarOverlayOpen: false
     }
   })
+}
+
+export function openSettings(section = useUi.getState().lastSettingsSection): void {
+  navigate({ kind: 'settings', section })
+}
+
+export function closeSettings(): void {
+  const { route, back } = useUi.getState()
+  if (route.kind !== 'settings') return
+  if (back.length) goBack()
+  else navigate({ kind: 'home' })
 }
 
 export function toggleSidebar(): void {
@@ -147,7 +165,7 @@ export function goBack(): void {
   useUi.setState((s) => {
     const prev = s.back[s.back.length - 1]
     if (!prev) return {}
-    return { route: prev, back: s.back.slice(0, -1), forward: [s.route, ...s.forward], findOpen: false, detailsBotId: null }
+    return { route: prev, lastSettingsSection: prev.kind === 'settings' ? prev.section : s.lastSettingsSection, back: s.back.slice(0, -1), forward: [s.route, ...s.forward], findOpen: false, detailsBotId: null }
   })
 }
 
@@ -155,7 +173,7 @@ export function goForward(): void {
   useUi.setState((s) => {
     const next = s.forward[0]
     if (!next) return {}
-    return { route: next, back: [...s.back, s.route], forward: s.forward.slice(1), findOpen: false, detailsBotId: null }
+    return { route: next, lastSettingsSection: next.kind === 'settings' ? next.section : s.lastSettingsSection, back: [...s.back, s.route], forward: s.forward.slice(1), findOpen: false, detailsBotId: null }
   })
 }
 

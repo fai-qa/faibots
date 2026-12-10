@@ -68,7 +68,7 @@ def assemble(app, target):
             archive.write(docs / "CONNECTIONS.md", f"{TOP}/CONNECTIONS.md")
             archive.write(docs / "WORKSPACE.md", f"{TOP}/WORKSPACE.md")
             workspace_guide = (docs / "WORKSPACE.md").read_text(encoding="utf-8")
-            images = re.findall(r"!\[[^\]\n]*\]\((media/[\w.-]+)\)", workspace_guide)
+            images = re.findall(r"!?\[[^\]\n]*\]\((media/[\w.-]+)\)", workspace_guide)
             for image in sorted(set(images)):
                 archive.write(docs / image, f"{TOP}/{image}")
             archive.writestr(f"{TOP}/THIRD_PARTY_LICENSES/affectui-Pro.txt", (pro + "\n").encode("utf-8"))

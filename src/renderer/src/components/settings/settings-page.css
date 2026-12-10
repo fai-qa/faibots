@@ -1,0 +1,13 @@
+.settings-page { container-type: inline-size; }
+.settings-layout { display: grid; grid-template-columns: clamp(194px, 22%, 252px) minmax(0, 1fr); flex: 1; min-height: 0; }
+.settings-index { display: flex; flex-direction: column; gap: 16px; min-height: 0; padding: 24px 14px; border-right: 1px solid var(--c-line-soft); }
+.settings-sections { display: flex; flex-direction: column; gap: 3px; overflow-y: auto; }
+.settings-content { padding: clamp(22px, 4cqw, 48px); }
+.settings-reading { max-width: 850px; margin-inline: auto; }
+@container (max-width: 670px) {
+  .settings-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .settings-index { gap: 8px; padding: 12px 16px 8px; border-right: 0; border-bottom: 1px solid var(--c-line-soft); }
+  .settings-sections { flex-direction: row; overflow-x: auto; padding-bottom: 4px; }
+  .settings-sections button { min-height: 36px; white-space: nowrap; }
+  .settings-content { padding: 20px 16px; }
+}

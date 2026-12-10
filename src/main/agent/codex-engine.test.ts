@@ -167,6 +167,23 @@ describe('Codex engine', () => {
   const UPDATED = /^Updated instructions \(these replace any earlier instructions\)/
   const ctx = (id: string) => h.services.store.botContext.get(id, bot.id)
 
+  it('omits a workflow task from ordinary resumed and fresh Codex prompts', async () => {
+    const dm=setup([done('ordinary'),done('workflow'),resumedOk,done('replacement')])
+    await h.send(dm.id,'Keep the ordinary chat context')
+    await h.runtime.runAutomated({botId:bot.id,text:'Issue disposable dispatch notice exactly once',
+      trigger:{kind:'workflow',workflowId:'route',workflowName:'Dispatch',runId:'run',stepId:'send',stepName:'Notify'}})
+    expect(fake.runs[1]!.input).toContain('Issue disposable dispatch notice exactly once')
+    await h.send(dm.id,'Ordinary follow-up')
+    expect(fake.runs[2]!.resumed).toBe('ordinary')
+    expect(fake.runs[2]!.input).toBe('[Alex] Ordinary follow-up')
+    h.services.store.botContext.set({...ctx(dm.id),engineSessionId:undefined})
+    await h.send(dm.id,'Fresh ordinary turn')
+    const replay=String(fake.runs[3]!.input)
+    expect(replay).toContain('Keep the ordinary chat context')
+    expect(replay).toContain('Fresh ordinary turn')
+    expect(replay).not.toContain('Issue disposable dispatch notice exactly once')
+  })
+
   // Only the two anonymous thread checkpoints from the real CLI receipt are replayed.
   const counted = (id: string, input: number, output: number): ThreadEvent[] => [
     ...done(id),

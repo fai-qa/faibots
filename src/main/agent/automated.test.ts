@@ -78,6 +78,20 @@ describe('automatic runs', () => {
     expect(b).toMatchObject({status:'skipped',reply:''})
   })
 
+  it('keeps a routine with no reply separate from an earlier queued workflow on the same bot', async () => {
+    const bot = h.bot('Stark')
+    h.engine.script('stark', api => {
+      if (api.turn.isolatedTrigger?.trigger?.kind === 'workflow') api.say('Workflow output only')
+    })
+    const workflow = h.runtime.runAutomated({ botId: bot.id, text: 'Prepare the dispatch sheet',
+      trigger: { kind: 'workflow', workflowId: 'flow', workflowName: 'Dispatch', runId: 'run', stepId: 'sheet', stepName: 'Sheet' } })
+    const routine = h.runtime.runAutomated({ botId: bot.id, text: 'Inspect the delivery times', trigger: trigger() })
+    const [flowResult, routineResult] = await Promise.all([workflow, routine])
+    expect(flowResult.reply).toBe('Workflow output only')
+    expect(routineResult).toMatchObject({ conversationId: flowResult.conversationId, status: 'done', reply: '' })
+    expect(h.engine.turns).toHaveLength(2)
+  })
+
   it('logs user turns too, but only automatic ones count against the daily limit', async () => {
     const bot = h.bot('Stark', { dailyRunLimit: 1 })
     const dm = h.runtime.openDm(bot.id)

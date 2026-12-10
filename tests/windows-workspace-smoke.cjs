@@ -87,6 +87,7 @@ async function exercise(view, profile, origin) {
   await invoke('bots:update', { id: bot.id, patch: { model: { providerId: provider.id, modelId: 'local-measure' } } })
   await reload()
 
+  await require('./fixtures/provider-settings.cjs').verifySettingsPage({ ...renderer(view), screenshot, until })
   await route('Analytics')
   await contains('No model activity in this period')
   await select('Analytics period', '7')

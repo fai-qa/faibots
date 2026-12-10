@@ -32,7 +32,7 @@ describe('Codex account metadata', () => {
 
   it('keeps the verified account when allowance is unavailable', async () => {
     const request = vi.fn().mockResolvedValueOnce({ account: { type: 'chatgpt' } }).mockRejectedValueOnce(new Error('offline'))
-    expect(await readCodexAccount(request)).toMatchObject({ ok: true, billing: 'subscription', codexAccount: { windows: [] } })
+    expect(await readCodexAccount(request)).toMatchObject({ ok: true, billing: 'subscription', codexAccount: { allowanceUnavailable: true, windows: [] } })
   })
 
   it.each([

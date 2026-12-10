@@ -117,7 +117,7 @@ export function dashboardTool(db: Db, bus: EventBus) {
             const edit = db.prepare(`update dashboard_cards set title=?,content=?,updated_at=?,turn_id=?
               where id=? and bot_id=? and conversation_id=?`)
               .run(req.title, JSON.stringify(req.content), Date.now(), ctx.turnId, id, ctx.bot.id, ctx.conversation.id)
-            if (!edit.changes) throw new Error('This bot can update only its own cards from this conversation.')
+            if (!edit.changes) throw new Error('This card is unavailable to update here. List the cards saved by this bot in this chat to find a current card ID.')
           } else id = addCard(db, req, origin)
           db.prepare('insert into dashboard_tool_receipts (invocation,card_id) values (?,?)').run(invocation, id)
           return id

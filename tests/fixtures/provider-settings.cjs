@@ -1,5 +1,32 @@
 const assert = require('node:assert/strict')
 
+async function verifySettingsPage({ click, route, evaluate, invoke, screenshot, until }) {
+  const page = 'main section[aria-label="faibots settings"]'
+  const atSection = (name) => until(() => evaluate(`document.querySelector('#settings-heading')?.textContent === ${JSON.stringify(name)}`), name)
+  const atMarketplace = () => until(() => evaluate("document.querySelector('main h1')?.textContent === 'Marketplace'"), 'return to marketplace')
+  const originalTheme = (await invoke('settings:get')).theme
+  await route('Marketplace')
+  await click('Settings')
+  await until(() => evaluate(`Boolean(document.querySelector('${page}')) && !document.querySelector('[aria-modal="true"]')`), 'settings is the main page')
+  assert(await evaluate("Boolean(document.querySelector('aside button[aria-label=\"Settings\"][aria-current=\"page\"]'))"))
+  for (const theme of ['Light', 'Dark']) {
+    await click('Appearance')
+    await click(theme)
+    await until(() => evaluate(`document.documentElement.classList.contains('dark') === ${theme === 'Dark'}`), theme + ' theme')
+    await click('General')
+    await atSection('General')
+    await screenshot('settings-' + theme.toLowerCase(), 'Your name')
+  }
+  await click('Appearance')
+  await click(originalTheme[0].toUpperCase() + originalTheme.slice(1))
+  await click('Close settings')
+  await atMarketplace()
+  await click('Open Codex account settings')
+  await atSection('Models & providers')
+  await click('Close settings')
+  await atMarketplace()
+}
+
 async function verifyProviderSettings({ click, fill, select, contains, evaluate, invoke, screenshot, until, provider }) {
   await invoke('providers:save', { kind: 'openai', label: 'Archive connection', defaultModelId: '', enabled: false })
   await click('Settings')
@@ -35,6 +62,7 @@ async function verifyProviderSettings({ click, fill, select, contains, evaluate,
   await until(() => evaluate(`document.querySelector('li[aria-label="Dispatch lab"]')?.innerText.includes('Not checked')`), 'provider edit invalidates old verification')
   assert.equal(await evaluate(`document.querySelector('li[aria-label="Dispatch lab"]').innerText.includes('Connected.')`), false)
   await click('Close settings')
+  await until(() => evaluate("document.querySelector('main h1')?.textContent === 'Marketplace'"), 'return to marketplace')
   await click('New Bot')
   await fill('Name your Bot', 'Delivery coordinator')
   await click('Create bot')
@@ -42,4 +70,4 @@ async function verifyProviderSettings({ click, fill, select, contains, evaluate,
   assert.deepEqual(bot.model, { providerId: provider.id, modelId: 'local-measure' })
 }
 
-module.exports = { verifyProviderSettings }
+module.exports = { verifySettingsPage, verifyProviderSettings }

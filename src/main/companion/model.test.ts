@@ -71,4 +71,14 @@ describe('desktop activity companion', () => {
     expect(shortReply('Ready.\n \u202e<literal>')).toBe('Ready. <literal>')
     expect(Array.from(shortReply('🙂'.repeat(100)))).toEqual([...Array(89).fill('🙂'), '…'])
   })
+
+  it('dismisses one finished group member while preserving the other member and its recent-chat launcher', () => {
+    const activity = new CompanionActivity()
+    activity.reply('Dispatch','group','First receipt',1,now)
+    activity.reply('Returns','group','Second receipt',2,now+1)
+    activity.dismiss('Returns','group')
+    const state = (time: number) => companionSnapshot([],name,time,activity).snapshot.items
+    expect(state(now+2)).toEqual([{key:'["Dispatch","group"]',name:'Dispatch',phase:'finished',preview:'First receipt',unread:1}])
+    expect(state(now+8_001)).toEqual([{key:'["Dispatch","group"]',name:'Dispatch',phase:'recent'}])
+  })
 })

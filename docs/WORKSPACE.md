@@ -2,6 +2,14 @@
 
 Use your Windows workspace to turn a recurring job into a workflow, keep the result on a dashboard and see which bot did the work. Version 1.1 introduces these views alongside your existing bots, projects and chats.
 
+## Find your settings
+
+Select **Settings** in the sidebar or press **Ctrl+,**. Search for a preference or select a section. The workspace sidebar stays available. **Back** or **Esc** takes you to the conversation or page you came from. **Codex account** opens Models & providers directly.
+
+![Settings open inside the faibots workspace](media/workspace-settings-light.png)
+
+[View Settings in the dark theme](media/workspace-settings-dark.png)
+
 ## Try it with a short brief
 
 For a first run, use this fictional input.
@@ -39,13 +47,15 @@ A bot can ask a question while it works. Pick an option or write your own answer
 
 ![Answering an agent’s question in a faibots conversation](media/workspace-question.png)
 
-The activity line names the current action when the runtime reports it, such as saving a dashboard card. The Windows desktop companion shows the fai character at the screen edge. Click fai to open the compact conversation, read its latest reply, send a message or answer a pending question. Use **Open full chat** when you need the main workspace. After a reply preview fades, the character stays available until you dismiss it. In **Settings → Background**, you can switch off reply previews or the desktop companion.
+The activity line names the current action when the runtime reports it, such as saving a dashboard card. The Windows desktop companion shows the fai character at the screen edge. It follows the Light, Dark or System choice in **Settings → Appearance**. Click fai to open the compact conversation, read its latest reply, send a message or answer a pending question. Use **Open full chat** when you need the main workspace. After a reply preview fades, the character stays available until you dismiss it. In **Settings → Background**, you can switch off reply previews or the desktop companion.
 
 ![A completed reply beside the fai character on Windows](media/workspace-companion.png)
 
-![Reading and replying beside the floating fai character](media/workspace-companion-chat.png)
+![Reading and replying beside the floating fai character in the dark theme](media/workspace-companion-chat.png)
 
-![Answering a question from the same compact conversation](media/workspace-companion-question.png)
+![Answering a question beside the character in the light theme](media/workspace-companion-question-light.png)
+
+[View the light chat](media/workspace-companion-chat-light.png) · [View the dark question prompt](media/workspace-companion-question.png)
 
 ## Find activity and upcoming work
 

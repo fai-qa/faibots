@@ -3,7 +3,7 @@ import { useEffect } from 'react'
 import { checkProvider } from '../../lib/provider-checks'
 import type { ProviderTestResult } from '@shared/ipc'
 import { useData } from '../../store/data'
-import { toast, useUi } from '../../store/ui'
+import { openSettings, toast } from '../../store/ui'
 import { Button } from '../ui/Button'
 
 type Account = NonNullable<ProviderTestResult['codexAccount']>
@@ -42,7 +42,7 @@ export function CodexAccountShortcut({ compact = false }: { compact?: boolean })
   const weekly = account?.windows.find((w) => w.bucketId.toLowerCase() === 'codex' && w.minutes === 10_080 && (!w.resetsAt || w.resetsAt * 1000 > Date.now()))
   const title = weekly ? `Codex weekly allowance · ${100 - weekly.usedPercent}% remaining${weekly.resetsAt ? ' · resets ' + resetTime(weekly.resetsAt) : ''}` : 'Open Codex account settings'
   return (
-    <button type="button" onClick={() => useUi.setState({ settingsSection: 'providers' })} title={title} aria-label={title}
+    <button type="button" onClick={() => openSettings('providers')} title={title} aria-label={title}
       className={`flex min-w-0 items-center gap-2 rounded-control text-left text-[12px] text-fg-2 hover:bg-hover hover:text-fg ${compact ? 'size-9 justify-center' : 'w-full px-2 py-1.5'}`}>
       <Gauge size={15} aria-hidden="true" />
       {!compact && <span className="flex-1 truncate">Codex account</span>}
@@ -82,7 +82,9 @@ export function CodexAccountDetails({ result }: { result: ProviderTestResult }) 
             </li>
           ))}
         </ul>
-      ) : <p>Codex has not reported allowance windows for this account.</p>}
+      ) : <p>{account.allowanceUnavailable
+        ? 'Couldn’t load your allowance. Choose Check account to try again.'
+        : 'Codex has not reported allowance windows for this account.'}</p>}
       <p className="text-[11.5px] text-fg-3">Checked {new Date(account.checkedAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })} · Account-wide usage</p>
     </section>
   )

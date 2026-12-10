@@ -14,6 +14,16 @@ describe('Codex account view', () => {
     for (const label of ['Pro Lite', 'fixture@example.test', 'Weekly allowance', '14% remaining', 'Resets', 'Account-wide usage']) expect(markup).toContain(label)
   })
 
+  it('keeps a verified account visible and explains a failed allowance read', () => {
+    const markup = renderToStaticMarkup(createElement(CodexAccountDetails, { result: {
+      ok: true, billing: 'subscription', message: 'Signed in.',
+      codexAccount: { plan: 'pro', checkedAt: 1700000000000, allowanceUnavailable: true, windows: [] }
+    } }))
+    expect(markup).toContain('ChatGPT')
+    expect(markup).toContain('Check account to try again')
+    expect(markup).not.toContain('has not reported')
+  })
+
   it('offers the bundled CLI sign-in command for a signed-out installation', () => {
     const markup = renderToStaticMarkup(createElement(CodexAccountDetails, { result: {
       ok: false, billing: 'unknown', message: 'Signed out.', codexLoginCommand: 'codex login'

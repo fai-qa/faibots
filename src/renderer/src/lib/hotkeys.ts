@@ -3,7 +3,7 @@
 
 import { useEffect } from 'react'
 import { useData } from '../store/data'
-import { goBack, goForward, navigate, openDetails, toggleSidebar, useUi } from '../store/ui'
+import { closeSettings, openSettings, goBack, goForward, navigate, openDetails, toggleSidebar, useUi } from '../store/ui'
 import { openBot } from '../store/actions'
 import { isMac } from './format'
 import { sidebarOrder, type SidebarItem } from './sidebar'
@@ -52,8 +52,8 @@ export function useGlobalHotkeys(): void {
           if (ui.detailsOpen && ui.detailsTab === 'profile') useUi.setState({ detailsOpen: false })
           else openDetails('profile')
         })
-      if (mod && !shift && code === 'Comma') return act(() => useUi.setState({ settingsSection: 'general' }))
-      if (mod && shift && code === 'KeyM') return act(() => useUi.setState({ settingsSection: 'connectors' }))
+      if (mod && !shift && code === 'Comma') return act(() => openSettings())
+      if (mod && shift && code === 'KeyM') return act(() => openSettings('connectors'))
       if (mod && shift && code === 'KeyW') return act(() => openDetails('skills'))
       if (mod && !shift && code === 'KeyI') return act(() => useUi.setState((s) => ({ focusComposer: s.focusComposer + 1 })))
       if (mod && alt && code === 'KeyB') return act(() => useUi.setState((s) => ({ detailsOpen: !s.detailsOpen })))
@@ -77,6 +77,7 @@ export function useGlobalHotkeys(): void {
         return act(() => openItem(order[Number(digit[1]) - 1]))
       }
 
+      if (code === 'Escape' && ui.route.kind === 'settings') return act(closeSettings)
       if (code === 'Escape' && ui.findOpen) return act(() => useUi.setState({ findOpen: false }))
     }
     window.addEventListener('keydown', onKey)

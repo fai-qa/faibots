@@ -7,7 +7,7 @@
 //
 // Scheduling is plain code: every routine stores its next planned run; one timer wakes at the
 // soonest one (at least once a minute) and starts what is due. A run is never started twice at
-// once; a planned run that finds the previous one still going is recorded as skipped. Runs missed
+// once. An overlapping recurring occurrence is skipped; a one-time occurrence waits. Runs missed
 // while FaiBots was closed are caught up once at start if they are recent, otherwise skipped.
 
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
@@ -168,6 +168,7 @@ export function createRoutineService(deps: RoutineServiceDeps): RoutineService &
       .finally(() => {
         running.delete(routine.id)
         changed(routine.botId)
+        arm()
       })
     running.set(routine.id, { runId: run.id, abort, done })
     changed(routine.botId)
@@ -179,8 +180,14 @@ export function createRoutineService(deps: RoutineServiceDeps): RoutineService &
     timer = undefined
     if (!started) return
     let soonest = Infinity
-    for (const r of repo.list()) if (r.enabled && r.nextRunAt !== undefined) soonest = Math.min(soonest, r.nextRunAt)
-    const delay = Math.max(0, Math.min(MAX_TIMER_MS, soonest - now()))
+    const t = now()
+    for (const r of repo.list()) {
+      if (!r.enabled || r.nextRunAt === undefined) continue
+      // Completion rearms the pending one-time occurrence. Keep other due timers responsive.
+      if (r.schedule.kind === 'once' && r.nextRunAt <= t && running.has(r.id)) continue
+      soonest = Math.min(soonest, r.nextRunAt)
+    }
+    const delay = Math.max(0, Math.min(MAX_TIMER_MS, soonest - t))
     timer = setTimer(() => {
       timer = undefined
       tick()
@@ -190,8 +197,8 @@ export function createRoutineService(deps: RoutineServiceDeps): RoutineService &
   function consumeOnce(routine: Routine, t: number, trigger: 'schedule' | 'catch-up', paused: boolean) {
     if (routine.schedule.kind !== 'once') return false
     const missed = trigger === 'catch-up' && t-routine.schedule.at > CATCH_UP_WINDOW_MS
-    const why = paused ? 'Skipped: scheduled runs were paused.' : missed ? 'Missed: faibots was not running at the planned time.' :
-      running.has(routine.id) ? 'Skipped: the previous run was still going.' : undefined
+    const why = paused ? 'Skipped: scheduled runs were paused.' : missed ? 'Missed: faibots was not running at the planned time.' : undefined
+    if (!why && running.has(routine.id)) return true
     const claimed = repo.claimOnce(routine.schedule.at,{routineId:routine.id,botId:routine.botId,trigger,
       startedAt:t, taskPrompt:routine.prompt, status:why?'skipped':'running',...(why && {summary:why,endedAt:t})})
     if (claimed && !why) {

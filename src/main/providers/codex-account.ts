@@ -90,10 +90,13 @@ export async function readCodexAccount(request: Request): Promise<ProviderTestRe
   const account = object(result.account)
   if (account?.type === 'apiKey') return { ok: true, billing: 'api-key', message: 'Codex is signed in with an API key. Usage is billed to the API account.' }
   if (account?.type !== 'chatgpt') return { ok: false, billing: 'unknown', message: 'This Codex account type could not be verified for the ChatGPT subscription route.' }
-  const limits = await request('account/rateLimits/read').catch(() => undefined)
+  const allowance = await request('account/rateLimits/read').then(
+    limits => ({ windows: quotaWindows(limits) }),
+    () => ({ windows: [], allowanceUnavailable: true as const })
+  )
   return {
     ok: true, billing: 'subscription', message: 'Signed in with ChatGPT.',
-    codexAccount: { email: label(account.email), plan: label(account.planType), checkedAt: Date.now(), windows: quotaWindows(limits) }
+    codexAccount: { email: label(account.email), plan: label(account.planType), checkedAt: Date.now(), ...allowance }
   }
 }
 

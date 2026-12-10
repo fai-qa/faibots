@@ -3,7 +3,7 @@ import { ChevronRight, Folder, PanelLeftClose, PanelLeftOpen, Plus, Search, Sett
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Project } from '@shared/domain'
 import { useData } from '../../store/data'
-import { navigate, toggleSidebar, useUi } from '../../store/ui'
+import { openSettings, navigate, toggleSidebar, useUi } from '../../store/ui'
 import { sidebarSections, type SidebarItem } from '../../lib/sidebar'
 import { Character } from '../avatar/BotAvatar'
 import { IconButton } from '../ui/Button'
@@ -17,6 +17,7 @@ import { WorkspaceLinks } from '../workspace/WorkspaceLinks'
 import { CodexAccountShortcut } from '../settings/CodexAccount'
 
 export function Sidebar() {
+  const settingsActive = useUi((s) => s.route.kind === 'settings')
   const storedCompact = useUi((s) => s.compactSidebar)
   const overlayOpen = useUi((s) => s.sidebarOverlayOpen)
   const [narrow, setNarrow] = useState(() => typeof window !== 'undefined' && window.innerWidth < 760)
@@ -190,11 +191,13 @@ export function Sidebar() {
       <div className={clsx('border-t border-line-soft py-2', compact ? 'flex justify-center px-2' : 'px-2')}>
         <button
           type="button"
-          onClick={() => useUi.setState({ settingsSection: 'general' })}
+          onClick={() => openSettings()}
           title={`Settings (${modKey}+,)`}
           aria-label="Settings"
+          aria-current={settingsActive ? 'page' : undefined}
           className={clsx(
             'flex items-center gap-2.5 rounded-control text-ui text-fg-2 transition-[background-color,color,translate] duration-150 hover:-translate-y-px hover:bg-hover hover:text-fg active:translate-y-0',
+            settingsActive && 'bg-active font-medium text-fg',
             compact ? 'size-11 justify-center' : 'h-11 w-full px-2.5'
           )}
         >

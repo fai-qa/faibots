@@ -146,7 +146,7 @@ function explicitProfile(): string | undefined {
 
 /** Tray, sign-in item, routine timer and webhook server follow the settings. */
 function applyBackgroundSettings(s: Services, settings: AppSettings): void {
-  companion?.setEnabled(settings.background.activityCompanion !== false)
+  companion?.configure(settings)
   tray?.setVisible(settings.background.keepRunning)
   tray?.refresh()
   try {
@@ -276,13 +276,16 @@ async function shutdown(): Promise<void> {
   })
   tray?.destroy()
   tray = undefined
-  // Routines and webhooks first (they start turns), then turns (they use the bridge and MCP
-  // servers); every step runs even if one fails, so MCP child processes never outlive the app.
+  // Cancel producers and the turns they can be queued behind before waiting for either side.
+  // Turns can still use the transports while draining.
   const steps = (async () => {
     s.meetings?.shutdown()
-    await stopWorkflows(s.store)
-    await Promise.allSettled([s.routines.shutdown(), s.webhooks.close()])
-    await s.runtime.shutdown().catch((err) => console.error('[main] runtime shutdown failed:', err))
+    await Promise.allSettled([
+      stopWorkflows(s.store),
+      s.routines.shutdown(),
+      s.webhooks.close(),
+      s.runtime.shutdown().catch((err) => console.error('[main] runtime shutdown failed:', err))
+    ])
     await Promise.allSettled([s.mcp.shutdown(), s.bridge.shutdown()])
   })()
   await Promise.race([steps, new Promise((r) => setTimeout(r, 5000))])

@@ -4,7 +4,7 @@ import clsx from 'clsx'
 import type { Routine } from '@shared/domain'
 import { describeSchedule, localDateKey as dayKey } from '@shared/routines'
 import { useData } from '../../store/data'
-import { navigate, useUi } from '../../store/ui'
+import { openSettings, navigate } from '../../store/ui'
 import { openBot } from '../../store/actions'
 import { invoke } from '../../lib/bridge'
 import { useAsync } from '../../lib/hooks'
@@ -60,7 +60,7 @@ export function ScheduleView() {
       </Select></div>
     </div>
     {(routines.error || history.error) && <p role="alert" className="text-ui text-danger-fg">{routines.error || history.error} <button onClick={() => { routines.reload(); history.reload() }}>Retry</button></p>}
-    {paused && <p className="text-ui text-warn-fg">Scheduled runs are paused. <button className="underline" onClick={() => useUi.setState({ settingsSection: 'background' })}>Background settings</button></p>}
+    {paused && <p className="text-ui text-warn-fg">Scheduled runs are paused. <button className="underline" onClick={() => openSettings('background')}>Background settings</button></p>}
     <p className="text-xs text-fg-3">Local time · {Intl.DateTimeFormat().resolvedOptions().timeZone}</p>
     <div className="overflow-x-auto rounded-xl border border-line-soft"><div className={clsx('grid gap-px bg-line-soft',view==='day'?'grid-cols-1':'min-w-[630px] grid-cols-7')} aria-label="Routine calendar">
       {days.slice(0, 7).map(d => <span key={+d} className="bg-sidebar py-2 text-center text-[11px] font-semibold text-fg-3">{d.toLocaleDateString(undefined, { weekday: 'short' })}</span>)}

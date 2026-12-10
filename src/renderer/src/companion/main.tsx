@@ -4,6 +4,9 @@ import { ChevronRight, Plus, X } from 'lucide-react'
 import { MiniChat } from './MiniChat'
 import type { CompanionBridge, CompanionItem, CompanionSnapshot } from '@shared/activity-companion'
 import { FaiAvatar } from '../components/avatar/fai/FaiAvatar'
+import { useTheme } from '../lib/theme'
+import '@fontsource-variable/inter'
+import '../index.css'
 import './style.css'
 
 const api = (window as Window & { faiCompanion?: CompanionBridge }).faiCompanion
@@ -11,6 +14,7 @@ const phaseLabel: Record<CompanionItem['phase'], string> = { reading: 'Reading',
 
 function Companion() {
   const [snapshot, update] = useState<CompanionSnapshot>({ items: [] })
+  useTheme(snapshot.theme ?? 'system')
   const [chosen, choose] = useState('')
   const launcher = useRef<HTMLButtonElement>(null)
   const previouslyOpen = useRef(false)

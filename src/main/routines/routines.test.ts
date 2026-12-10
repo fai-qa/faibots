@@ -106,6 +106,34 @@ describe('routine service', () => {
     expect(()=>toSchedule({once_on:'2027-02-20',at:'09:00',days:['fri']})).toThrow('only')
   })
 
+  it('starts a one-time occurrence after an overlapping manual run finishes', async () => {
+    let nextDelay: number | undefined
+    let pendingTick: (() => void) | undefined
+    service = createRoutineService({ store, runtime, bus, now: () => clock,
+      setTimer: (fn, delay) => { pendingTick = fn; nextDelay = delay; return 1 },
+      clearTimer: () => { pendingTick = undefined; nextDelay = undefined } })
+    const planned = clock + MIN
+    const r = service.save({ botId: bot.id, name: 'Pickup', prompt: 'Review the pickup', schedule: { kind: 'once', at: planned } })
+    service.start()
+    service.runNow(r.id)
+    clock = planned
+    service.tick()
+    service.tick()
+    expect(store.routines.get(r.id)?.nextRunAt).toBe(planned)
+    expect(runtime.calls.map(c => c.via)).toEqual(['manual'])
+    expect(nextDelay).toBeGreaterThan(0)
+    runtime.calls[0]!.finish()
+    await service.idle()
+    expect(nextDelay).toBe(0)
+    pendingTick!()
+    service.tick()
+    expect(runtime.calls.map(c => c.via)).toEqual(['manual', 'schedule'])
+    expect(store.routines.get(r.id)?.nextRunAt).toBeUndefined()
+    runtime.calls[1]!.finish()
+    await service.idle()
+    expect(service.runs({ routineId: r.id }).map(run => run.status)).toEqual(['done', 'done'])
+  })
+
   it('runs a routine when it is due, records the run and plans the next one', async () => {
     const r = service.save({ botId: bot.id, name: 'Hourly', prompt: 'Check things', schedule: { kind: 'interval', everyMinutes: 60 } })
     service.start()

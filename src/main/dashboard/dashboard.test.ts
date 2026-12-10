@@ -75,9 +75,15 @@ describe('durable dashboard cards', () => {
     const req = { id: original.id, ...chart }
     const otherChat = { id: 'other' } as ToolContext['conversation']
     const otherBot = { id: 'other' } as ToolContext['bot']
-    expect((await tool.execute(req, context({ conversation: otherChat }))).isError).toBe(true)
-    expect((await tool.execute(req, context({ bot: otherBot }))).isError).toBe(true)
+    const foreign = await tool.execute(req, context({ conversation: otherChat }))
+    expect(foreign.isError).toBe(true)
+    expect(JSON.stringify(foreign.content)).toContain('List the cards saved by this bot in this chat')
+    expect((await tool.execute(req, context({ bot: otherBot }))).content).toEqual(foreign.content)
     expect(handlers['dashboard:list']()[0]).toEqual(original)
+    handlers['dashboard:layout']({ id: original.id, action: 'remove' })
+    const removed = await tool.execute(req, context({ actionId: 'refresh-removed' }))
+    expect(removed.isError).toBe(true)
+    expect(removed.content).toEqual(foreign.content)
   })
 
   it('reads back only cards owned by the requesting bot from the current conversation', async () => {

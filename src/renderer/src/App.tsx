@@ -16,7 +16,7 @@ import { AvatarEditorHost } from './components/details/AvatarEditor'
 import { NewProjectDialogHost } from './components/journey/NewProjectDialog'
 import { ProjectView } from './components/journey/ProjectView'
 import { CommandPalette } from './components/palette/CommandPalette'
-import { SettingsOverlay } from './components/settings/SettingsOverlay'
+import { SettingsPage } from './components/settings/SettingsPage'
 import { ErrorBoundary } from './components/shell/ErrorBoundary'
 import { MarketplaceImportHost } from './components/details/MarketplaceImportHost'
 import { NewBotDialogHost } from './components/sidebar/NewBotDialog'
@@ -43,7 +43,8 @@ function useWindowWidth(): number {
 export function App() {
   const status = useData((s) => s.status)
   const bootError = useData((s) => s.bootError)
-  useTheme()
+  const theme = useData((s) => s.settings?.theme ?? 'system')
+  useTheme(theme)
   useEffect(() => void boot(), [])
   useEffect(() => {
     const check = () => refreshLiveFreshness()
@@ -96,6 +97,8 @@ function Shell() {
         <ErrorBoundary compact key={route.kind === 'conversation' || route.kind === 'project' ? route.id : route.kind}>
           {route.kind === 'new-chat' ? (
             <NewChatView />
+          ) : route.kind === 'settings' ? (
+            <SettingsPage section={route.section} />
           ) : route.kind === 'project' ? (
             <ProjectView key={route.id} projectId={route.id} pageId={route.pageId} />
           ) : route.kind !== 'conversation' && route.kind !== 'home' ? (
@@ -114,7 +117,6 @@ function Shell() {
           </div>
         )}
       </main>
-      <SettingsOverlay />
       <CommandPalette />
       <NewBotDialogHost />
       <MarketplaceImportHost />

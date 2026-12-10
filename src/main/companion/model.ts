@@ -56,6 +56,16 @@ export class CompanionActivity {
     else this.finished.delete(key)
   }
 
+  dismiss(botId: string, conversationId: string) {
+    const key = activityKey(botId,conversationId)
+    this.finished.delete(key)
+    this.tools.delete(key)
+    if (this.recent?.botId === botId && this.recent.conversationId === conversationId) {
+      const fallback = [...this.finished.values()].sort((a,b) => b.expires-a.expires)[0]
+      this.recent = fallback && { botId:fallback.botId, conversationId:fallback.conversationId }
+    }
+  }
+
   forget(conversationId: string) {
     if (this.recent?.conversationId === conversationId) this.recent = undefined
     for (const [key, item] of this.finished) if (item.conversationId === conversationId) this.finished.delete(key)

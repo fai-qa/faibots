@@ -4,7 +4,7 @@ import { useState } from 'react'
 import type { Bot, ModelRoute } from '@shared/domain'
 import { invoke } from '../../lib/bridge'
 import { useData } from '../../store/data'
-import { useUi } from '../../store/ui'
+import { openSettings } from '../../store/ui'
 import { updateBot } from '../../store/actions'
 import { useAsync, useDraftValue } from '../../lib/hooks'
 import { billingFor, kindInfo, type ModelSetupIssue } from '../../lib/providers'
@@ -29,7 +29,7 @@ export function ModelSetupPrompt({ bot, issue }: { bot: Bot; issue: ModelSetupIs
       <p>
         {issue.message}{' '}
         <button type="button" className="font-medium text-accent-fg underline underline-offset-2" onClick={() => {
-          if (issue.target === 'providers') useUi.setState({ settingsSection: 'providers' })
+          if (issue.target === 'providers') openSettings('providers')
           else setPicking(true)
         }}>
           {issue.action}
@@ -64,7 +64,7 @@ export function ModelPicker({ bot }: { bot: Bot }) {
       {providers.length === 0 ? (
         <p className="text-[12.5px] text-fg-3">
           No model providers yet.{' '}
-          <button type="button" className="font-medium text-accent-fg hover:underline" onClick={() => useUi.setState({ settingsSection: 'providers' })}>
+          <button type="button" className="font-medium text-accent-fg hover:underline" onClick={() => openSettings('providers')}>
             Add one in Settings
           </button>
         </p>
