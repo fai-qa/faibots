@@ -87,6 +87,9 @@ export function toolTitle(name: string): string {
   const mcp = parseMcpName(name)
   if (mcp) return `Using ${mcp.server}`
   const titles: Record<string, string> = {
+    ask_user: 'Asking you a question',
+    save_dashboard_card: 'Saving a dashboard card',
+    list_dashboard_cards: 'Checking saved dashboard cards',
     shell: 'Running a command',
     read_file: 'Reading a file',
     list_dir: 'Looking in a folder',
@@ -115,6 +118,8 @@ export function approvalQuestion(botName: string, toolName: string): string {
   const mcp = parseMcpName(toolName)
   if (mcp) return `Allow ${botName} to use ${mcp.server}?`
   switch (toolName) {
+    case 'save_dashboard_card':
+      return `Allow ${botName} to save this dashboard card?`
     case 'shell':
       return `Allow ${botName} to run a command on your computer?`
     case 'write_file':

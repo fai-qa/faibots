@@ -220,6 +220,20 @@ describe('ProviderService', () => {
     expect(await service.test(codexKey.id)).toMatchObject({ ok: true, billing: 'api-key' })
   })
 
+  it('passes through Codex quota data and refreshes the model catalog after an account check', async () => {
+    let model = 'first'
+    const service = make({ codexModels: async () => [{ id: model, label: model, supportsTools: true }],
+      probes: { claudeCode: async () => { throw new Error('unexpected') }, codex: async () => ({
+        ok: true, billing: 'subscription', message: 'Signed in with ChatGPT.',
+        codexAccount: { plan: 'plus', checkedAt: 42, windows: [] }
+      }) } })
+    const provider = save(service, { kind: 'codex' })
+    expect((await service.models(provider.id)).at(-1)?.id).toBe('first')
+    model = 'second'
+    expect(await service.test(provider.id)).toMatchObject({ codexAccount: { plan: 'plus', checkedAt: 42 } })
+    expect((await service.models(provider.id)).at(-1)?.id).toBe('second')
+  })
+
   it('resolve(): explains what is missing', () => {
     const service = make()
     expect(() => service.resolve({ providerId: '', modelId: '' })).toThrow(/no model yet/)

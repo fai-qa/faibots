@@ -7,7 +7,7 @@
 //
 // Scheduling is plain code: every routine stores its next planned run; one timer wakes at the
 // soonest one (at least once a minute) and starts what is due. A run is never started twice at
-// once; a planned run that finds the previous one still going is recorded as skipped. Runs missed
+// once. An overlapping recurring occurrence is skipped; a one-time occurrence waits. Runs missed
 // while FaiBots was closed are caught up once at start if they are recent, otherwise skipped.
 
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
@@ -127,15 +127,16 @@ export function createRoutineService(deps: RoutineServiceDeps): RoutineService &
     changed(routine.botId)
   }
 
-  const execute = (routine: Routine, trigger: RoutineRunTrigger, payload?: string, retryOf?: RoutineRun): RoutineRun => {
+  const execute = (routine: Routine, trigger: RoutineRunTrigger, payload?: string, retryOf?: RoutineRun, claimed?: RoutineRun): RoutineRun => {
     const startedAt = now()
     const bot = store.bots.get(routine.botId)
     if (!bot) throw new Error('Bot not found')
     const workspace = join(store.settings.get().workspaceRoot, bot.handle)
     const evidence = captureAcceptance(workspace, normalizeAcceptance(routine.acceptance))
     const text = retryOf?.taskPrompt ?? (payload ? `${routine.prompt}\n\n${webhookPayloadBlock(payload)}` : routine.prompt)
-    const run = repo.startRun({ routineId: routine.id, botId: routine.botId, trigger, status: 'running', startedAt, acceptance: evidence, taskPrompt: text,
+    const run = claimed ?? repo.startRun({ routineId: routine.id, botId: routine.botId, trigger, status: 'running', startedAt, acceptance: evidence, taskPrompt: text,
       ...(retryOf && { retryOfRunId: retryOf.id }) })
+    if (claimed) repo.finishRun(claimed.id,{acceptance:evidence})
     repo.update(routine.id, { lastRunAt: startedAt })
     const abort = new AbortController()
     const done = (async () => deps.runtime.runAutomated({
@@ -167,6 +168,7 @@ export function createRoutineService(deps: RoutineServiceDeps): RoutineService &
       .finally(() => {
         running.delete(routine.id)
         changed(routine.botId)
+        arm()
       })
     running.set(routine.id, { runId: run.id, abort, done })
     changed(routine.botId)
@@ -178,12 +180,33 @@ export function createRoutineService(deps: RoutineServiceDeps): RoutineService &
     timer = undefined
     if (!started) return
     let soonest = Infinity
-    for (const r of repo.list()) if (r.enabled && r.nextRunAt !== undefined) soonest = Math.min(soonest, r.nextRunAt)
-    const delay = Math.max(0, Math.min(MAX_TIMER_MS, soonest - now()))
+    const t = now()
+    for (const r of repo.list()) {
+      if (!r.enabled || r.nextRunAt === undefined) continue
+      // Completion rearms the pending one-time occurrence. Keep other due timers responsive.
+      if (r.schedule.kind === 'once' && r.nextRunAt <= t && running.has(r.id)) continue
+      soonest = Math.min(soonest, r.nextRunAt)
+    }
+    const delay = Math.max(0, Math.min(MAX_TIMER_MS, soonest - t))
     timer = setTimer(() => {
       timer = undefined
       tick()
     }, delay)
+  }
+
+  function consumeOnce(routine: Routine, t: number, trigger: 'schedule' | 'catch-up', paused: boolean) {
+    if (routine.schedule.kind !== 'once') return false
+    const missed = trigger === 'catch-up' && t-routine.schedule.at > CATCH_UP_WINDOW_MS
+    const why = paused ? 'Skipped: scheduled runs were paused.' : missed ? 'Missed: faibots was not running at the planned time.' : undefined
+    if (!why && running.has(routine.id)) return true
+    const claimed = repo.claimOnce(routine.schedule.at,{routineId:routine.id,botId:routine.botId,trigger,
+      startedAt:t, taskPrompt:routine.prompt, status:why?'skipped':'running',...(why && {summary:why,endedAt:t})})
+    if (claimed && !why) {
+      try { execute(routine,trigger,undefined,undefined,claimed) }
+      catch (error) { finish(claimed.id,{status:'error',endedAt:t,error:error instanceof Error ? error.message : String(error)}) }
+    }
+    if (claimed) changed(routine.botId)
+    return true
   }
 
   function tick(): void {
@@ -192,6 +215,7 @@ export function createRoutineService(deps: RoutineServiceDeps): RoutineService &
     const t = now()
     for (const routine of repo.list()) {
       if (!routine.enabled || routine.nextRunAt === undefined || routine.nextRunAt > t) continue
+      if (consumeOnce(routine,t,'schedule',paused)) continue
       const nextRunAt = nextRunAfter(routine.schedule, t, routine.nextRunAt)
       const current = repo.update(routine.id, { nextRunAt })
       // While paused, planned runs pass by without running or cluttering the history.
@@ -225,6 +249,7 @@ export function createRoutineService(deps: RoutineServiceDeps): RoutineService &
         if (current.botId !== input.botId) throw new Error('A routine cannot move to another bot.')
         const enabled = input.enabled ?? current.enabled
         const replan = enabled !== current.enabled || JSON.stringify(schedule) !== JSON.stringify(current.schedule)
+        if (replan && enabled && schedule.kind === 'once' && schedule.at <= t) throw new Error('Choose a future date and time.')
         saved = repo.update(current.id, {
           name,
           prompt,
@@ -235,6 +260,7 @@ export function createRoutineService(deps: RoutineServiceDeps): RoutineService &
           ...(replan && { nextRunAt: enabled ? nextRunAfter(schedule, t) : undefined })
         })
       } else {
+        if (input.enabled !== false && schedule.kind === 'once' && schedule.at <= t) throw new Error('Choose a future date and time.')
         if (repo.list(bot.id).length >= MAX_ROUTINES_PER_BOT) {
           throw new Error(`${bot.name} already has ${MAX_ROUTINES_PER_BOT} routines. Delete one first.`)
         }
@@ -338,10 +364,14 @@ export function createRoutineService(deps: RoutineServiceDeps): RoutineService &
           continue
         }
         if (routine.nextRunAt === undefined) {
+          // A one-time plan is created with its exact instant and atomically consumed with its receipt.
+          // Reopening the profile, even after the system clock moves backwards, cannot re-arm it.
+          if (routine.schedule.kind === 'once') continue
           repo.update(routine.id, { nextRunAt: nextRunAfter(routine.schedule, t) })
           continue
         }
         if (routine.nextRunAt > t) continue
+        if (consumeOnce(routine,t,'catch-up',paused)) continue
         const missedBy = t - routine.nextRunAt
         const current = repo.update(routine.id, { nextRunAt: nextRunAfter(routine.schedule, t, routine.nextRunAt) })
         if (paused) continue

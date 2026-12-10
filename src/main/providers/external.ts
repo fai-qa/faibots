@@ -12,6 +12,8 @@ import { createRequire } from 'node:module'
 import { dirname, isAbsolute, join } from 'node:path'
 import type { AccountInfo, ModelInfo as ClaudeCodeModel, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { BillingRoute, ModelInfo } from '@shared/domain'
+import type { ProviderTestResult } from '@shared/ipc'
+import { readCodexAccount, readCodexModelCatalog, withCodexMetadata } from './codex-account'
 
 const CLAUDE_CODE_DROPPED_ENV = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN']
 const CODEX_DROPPED_ENV = ['OPENAI_API_KEY', 'CODEX_API_KEY']
@@ -42,7 +44,7 @@ export function claudeCodeEnv(extra: Record<string, string> = {}): Record<string
 
 /** Environment for a Codex process: inherited, minus OpenAI/Codex API keys (the SDK adds a stored one). */
 export function codexEnv(extra: Record<string, string> = {}): Record<string, string> {
-  return { ...copyEnv(CODEX_DROPPED_ENV), ...extra }
+  return { ...copyEnv([...CODEX_DROPPED_ENV, 'CODEX_APP_TOOLS_PIPE_PATH', 'CODEX_APP_RUNTIME_CLI_PATH']), ...extra }
 }
 
 export interface ClaudeCodeStatus {
@@ -210,11 +212,7 @@ export function findCodexBinary(): { path: string; pathDirs: string[] } | undefi
   return undefined
 }
 
-export interface CodexStatus {
-  ok: boolean
-  billing: BillingRoute
-  message: string
-}
+export type CodexStatus = ProviderTestResult
 
 /** Read `codex login status` output without echoing it (it can show a masked key). */
 export function parseCodexLoginStatus(exitCode: number | null, output: string, hasStoredKey: boolean): CodexStatus {
@@ -244,7 +242,15 @@ export function withPathDirs(env: Record<string, string>, pathDirs: string[]): R
 export async function probeCodex(opts: { hasStoredKey: boolean; timeoutMs?: number }): Promise<CodexStatus> {
   const bin = findCodexBinary()
   if (!bin) return { ok: false, billing: 'unknown', message: 'The Codex CLI that ships with faibots was not found for this computer.' }
+  if (opts.hasStoredKey) return parseCodexLoginStatus(null, '', true)
   const env = withPathDirs(codexEnv(), bin.pathDirs)
+  const command = "& '" + bin.path.replaceAll("'", "''") + "' login"
+  try {
+    const status = await withCodexMetadata(bin.path, env, opts.timeoutMs ?? 15_000, readCodexAccount)
+    return !status.ok && process.platform === 'win32' ? { ...status, codexLoginCommand: command } : status
+  } catch {
+    // Older CLIs can still report the billing route through the published login status command.
+  }
   return new Promise<CodexStatus>((resolve) => {
     let output = ''
     const child = spawn(bin.path, ['login', 'status'], { env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
@@ -257,7 +263,8 @@ export async function probeCodex(opts: { hasStoredKey: boolean; timeoutMs?: numb
     })
     child.on('close', (code) => {
       clearTimeout(timer)
-      resolve(parseCodexLoginStatus(code, output, opts.hasStoredKey))
+      const status = parseCodexLoginStatus(code, output, false)
+      resolve(!status.ok && process.platform === 'win32' ? { ...status, codexLoginCommand: command } : status)
     })
   })
 }
@@ -266,9 +273,15 @@ export async function probeCodex(opts: { hasStoredKey: boolean; timeoutMs?: numb
 export async function listCodexModels(): Promise<ModelInfo[]> {
   const bin = findCodexBinary()
   if (!bin) return []
+  const env = withPathDirs(codexEnv(), bin.pathDirs)
+  try {
+    return await withCodexMetadata(bin.path, env, 12_000, readCodexModelCatalog)
+  } catch {
+    // Keep model selection working with older bundled CLIs that only expose the debug catalog.
+  }
   try {
     const { stdout } = await promisify(execFile)(bin.path, ['debug', 'models'], {
-      env: withPathDirs(codexEnv(), bin.pathDirs), windowsHide: true, timeout: 12_000, maxBuffer: 6 * 1024 * 1024,
+      env, windowsHide: true, timeout: 12_000, maxBuffer: 6 * 1024 * 1024,
       encoding: 'utf8'
     })
     const data = JSON.parse(stdout) as { models?: { slug?: string; display_name?: string; visibility?: string }[] }

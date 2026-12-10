@@ -217,6 +217,7 @@ export interface Entry {
   clientNonce?: string
   /** Model/engine metadata for bot messages. */
   meta?: {
+    userQuestion?: import('./user-questions').UserQuestion
     providerId?: Id; modelId?: string; inputTokens?: number; outputTokens?: number; turnId?: Id
     selectedResultEntryId?: Id; projectScoped?: boolean; selectionReason?: string
     jobKind?: import('./specialist-work').SpecialistJobKind; comparisonRoute?: string; measuredChildUsage?: true
@@ -230,6 +231,7 @@ export interface Entry {
 
 /** What started an automatic run. */
 export type EntryTrigger =
+  | { kind: 'workflow'; workflowId: Id; workflowName: string; runId: Id; stepId: Id; stepName: string }
   | {
       kind: 'routine'
       routineId: Id
@@ -461,6 +463,9 @@ export interface AppSettings {
   background: {
     /** Closing the window hides FaiBots to the tray instead of quitting. */
     keepRunning: boolean
+    /** Show the Windows desktop activity companion during observed bot work. */
+    activityCompanion?: boolean
+    activityPreviews?: boolean
     /** Start with Windows / macOS sign-in, straight to the tray. */
     openAtLogin: boolean
     /** Scheduled routines wait until this is turned off again (Run now and webhooks still work). */
@@ -475,6 +480,8 @@ export interface AppSettings {
 // ---------------------------------------------------------------------------
 
 export type RoutineSchedule =
+  /** A single confirmed instant, displayed in the current local timezone. */
+  | { kind: 'once'; at: number }
   /** Every N minutes, counted from the last planned run. */
   | { kind: 'interval'; everyMinutes: number }
   /** At a local time on some weekdays (0 = Sunday … 6 = Saturday). */
@@ -744,6 +751,8 @@ export interface UsageRow {
   inputTokens: number
   outputTokens: number
   unreportedTurns?: number
+  /** Some model-call usage was captured; the turn's summed token counts are a lower bound. */
+  partialTurns?: number
   legacyCodexTurns?: number
 }
 
@@ -763,7 +772,7 @@ export interface BotRecipe {
   connectorScope?: 'all' | 'selected'
   toolPermissions?: Record<string, PermissionMode>
   format: 'faibots.bot-recipe'
-  version: 1 | 2
+  version: 1 | 2 | 3
   profile: { name: string; label: string; description: string; avatarColor: BotColor; avatarShape: AvatarShape }
   soul: string
   memory: { tier: MemoryTier; content: string; createdAt?: string }[]

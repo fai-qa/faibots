@@ -1,7 +1,8 @@
 import { Copy, FolderOpen } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import type { AppSettings } from '@shared/domain'
 import { invoke, isMockBridge } from '../../lib/bridge'
+import { useAsync } from '../../lib/hooks'
 import { useData } from '../../store/data'
 import { toast } from '../../store/ui'
 import { reportError, saveSettings } from '../../store/actions'
@@ -36,9 +37,7 @@ function SettingText({
 
 export function GeneralSection() {
   const s = useSettings()
-  const providers = useData((st) => st.providers)
   if (!s) return null
-  const route = s.defaultModel
   return (
     <div className="max-w-[620px] space-y-6">
       <Field label="Your name" hint="Bots use it when they talk about you, and in group chats.">
@@ -59,39 +58,49 @@ export function GeneralSection() {
         </SettingRow>
       </div>
 
-      <div>
-        <div className="mb-1 text-ui font-medium text-fg">Default model</div>
-        <p className="mb-3 text-[12.5px] text-fg-3">New bots start with this model. It also routes group messages and writes summaries when a bot has no model.</p>
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="Provider">
-            <Select
-              value={route?.providerId ?? ''}
-              onChange={(e) => {
-                const p = providers.find((x) => x.id === e.target.value)
-                void saveSettings({ defaultModel: p ? { providerId: p.id, modelId: p.defaultModelId } : null })
-              }}
-            >
-              <option value="">None</option>
-              {providers.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.label}
-                </option>
-              ))}
-            </Select>
-          </Field>
-          <Field label="Model id">
-            <SettingText
-              value={route?.modelId ?? ''}
-              disabled={!route}
-              mono
-              placeholder="Provider default"
-              onSave={(modelId) => route && void saveSettings({ defaultModel: { ...route, modelId: modelId.trim() } })}
-            />
-          </Field>
-        </div>
-      </div>
+      <DefaultModelSettings />
     </div>
   )
+}
+
+export function DefaultModelSettings() {
+  const route = useSettings()?.defaultModel
+  const providers = useData((s) => s.providers)
+  const chosen = providers.find((p) => p.id === route?.providerId)
+  const listId = useId()
+  const [lookup, setLookup] = useState<string>()
+  const catalogKey = chosen && chosen.id + ':' + chosen.updatedAt
+  return (
+    <section aria-label="Default model for new bots" className="rounded-xl border border-line bg-sunken p-4">
+      <h3 className="text-ui font-semibold text-fg">Default model for new bots</h3>
+      <p className="mt-1 text-[12.5px] text-fg-3">New bots start with this model. Group routing and summaries also use it when supported.</p>
+      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        <Field label="Provider">
+          <Select aria-label="Default provider for new bots" value={route?.providerId ?? ''} onChange={(e) => {
+            const p = providers.find((item) => item.id === e.target.value)
+            void saveSettings({ defaultModel: p ? { providerId: p.id, modelId: p.defaultModelId } : null })
+          }}>
+            <option value="">Choose per bot</option>
+            {route && !chosen && <option value={route.providerId} disabled>Unavailable provider</option>}
+            {providers.map((p) => <option key={p.id} value={p.id} disabled={!p.enabled}>{p.label}{!p.enabled && ' (disabled)'}</option>)}
+          </Select>
+        </Field>
+        <Field label="Model ID">
+          <SettingText key={route?.providerId} aria-label="Default model ID for new bots" value={route?.modelId ?? ''} disabled={!chosen?.enabled} mono
+            list={listId} onFocus={() => setLookup(catalogKey)}
+            placeholder={chosen?.defaultModelId || 'Provider default'}
+            onSave={(modelId) => route && void saveSettings({ defaultModel: { ...route, modelId: modelId.trim() } })} />
+          {chosen?.enabled && lookup === catalogKey && <DefaultModelOptions key={catalogKey} id={listId} providerId={chosen.id} />}
+        </Field>
+      </div>
+      {route && !chosen?.enabled && <p className="mt-2 text-xs text-warn-fg">The selected provider is unavailable. Choose an enabled provider for new bots.</p>}
+    </section>
+  )
+}
+
+function DefaultModelOptions({ id, providerId }: { id: string; providerId: string }) {
+  const models = useAsync(() => invoke('providers:models', { id: providerId }), [providerId])
+  return <datalist id={id}>{models.data?.map((model) => <option key={model.id} value={model.id}>{model.label}</option>)}</datalist>
 }
 
 export function PermissionsSection() {

@@ -43,6 +43,19 @@ function fixture() {
   return { handoff, recipes, notify, focus, imported }
 }
 
+describe('desktop marketplace browsing', () => {
+  it('lists a safe summary and opens the exact bundled recipe for review', () => {
+    const { handoff, recipes } = fixture()
+    const list = handoff.listRecipes()
+    expect(list).toHaveLength(catalog.size)
+    expect(list[0]).toEqual({ id: first.id, name: first.name, description: first.recipe.profile.description, label: first.recipe.profile.label })
+    expect(() => handoff.reviewRecipe('unavailable')).toThrow('unavailable')
+    handoff.reviewRecipe(first.id)
+    expect(handoff.pending()).toMatchObject({ kind: 'recipe', entry: { id: first.id, sha256: first.sha256 } })
+    expect(recipes.importRecipe).not.toHaveBeenCalled()
+  })
+})
+
 describe('marketplace URL and bundled catalog boundary', () => {
   it.each(Object.entries(publishedEntryDigests))('preserves the published %s entry', (id, expected) => {
     const entry = catalog.get(id)

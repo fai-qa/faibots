@@ -14,6 +14,7 @@ export default defineConfig({
     build: {
       // Sandboxed preload scripts must be CommonJS.
       rolldownOptions: {
+        input: { index: resolve(__dirname, 'src/preload/index.ts'), companion: resolve(__dirname, 'src/preload/companion.ts') },
         output: { format: 'cjs', entryFileNames: '[name].cjs' }
       }
     }
@@ -28,6 +29,6 @@ export default defineConfig({
     },
     plugins: [react(), tailwindcss()],
     // Smaller, faster-to-parse bundle for the installed app (main and preload stay readable).
-    build: { minify: true }
+    build: { minify: true, rolldownOptions: { input: { index: resolve(__dirname, 'src/renderer/index.html'), companion: resolve(__dirname, 'src/renderer/companion.html') } } }
   }
 })

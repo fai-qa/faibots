@@ -7,7 +7,7 @@ import { dirname } from 'node:path'
 import type { Entry } from '@shared/domain'
 import type { Store, ToolResult } from '../contracts'
 import type { EngineTurn } from './engine'
-import { entriesAsText, isProjectHistory, NO_NEW_MESSAGES } from './history'
+import { entriesAsText, inOrdinaryPrompt, NO_NEW_MESSAGES } from './history'
 
 /** Earlier messages replayed into a fresh session. */
 const HISTORY_FOR_NEW_SESSION = 30
@@ -24,7 +24,7 @@ export function turnPrompt(turn: EngineTurn, store: Pick<Store, 'entries'>, fres
   const seen = turn.context.lastSeenSeq
   const fresh = store.entries
     .since(conversationId, seen)
-    .filter((e) => e.seq <= turn.upToSeq && e.kind === 'message' && !isProjectHistory(e) && !(e.author.kind === 'bot' && e.author.botId === turn.bot.id))
+    .filter((e) => e.seq <= turn.upToSeq && e.kind === 'message' && inOrdinaryPrompt(e) && !(e.author.kind === 'bot' && e.author.botId === turn.bot.id))
 
   let replayedEntries: Entry[] = []
   const parts: string[] = []
@@ -34,7 +34,7 @@ export function turnPrompt(turn: EngineTurn, store: Pick<Store, 'entries'>, fres
     const freshIds = new Set(fresh.map((e) => e.id))
     const earlier = store.entries
       .since(conversationId, 0)
-      .filter((e) => e.seq <= turn.upToSeq && e.kind === 'message' && !isProjectHistory(e) && !freshIds.has(e.id))
+      .filter((e) => e.seq <= turn.upToSeq && e.kind === 'message' && inOrdinaryPrompt(e) && !freshIds.has(e.id))
       .slice(-HISTORY_FOR_NEW_SESSION)
     replayedEntries = earlier
     if (earlier.length > 0) {

@@ -91,6 +91,7 @@ function subscribeToEvents(): void {
   })
   on('providers:changed', () => void refreshProviders())
   on('nav:focus-conversation', ({ conversationId }) => navigate({ kind: 'conversation', id: conversationId }))
+  on('nav:new-chat', () => navigate({ kind: 'new-chat' }))
 }
 
 function bump(key: 'skills' | 'mcp'): void {
@@ -117,7 +118,15 @@ async function loadPreviews(conversations: Conversation[]): Promise<void> {
 
 export async function refreshProviders(): Promise<void> {
   try {
-    useData.setState({ providers: await invoke('providers:list', undefined) })
+    const providers = await invoke('providers:list', undefined)
+    useData.setState((s) => ({
+      providers,
+      providerTests: Object.fromEntries(providers.flatMap((p) => {
+        const test = s.providerTests[p.id]
+        const previous = s.providers.find((item) => item.id === p.id)
+        return p.enabled && test && previous?.updatedAt === p.updatedAt ? [[p.id, test]] : []
+      }))
+    }))
   } catch (err) {
     reportError(err)
   }

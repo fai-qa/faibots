@@ -1,4 +1,4 @@
-import { AlarmClock, Rocket } from 'lucide-react'
+import { AlarmClock, Rocket, Workflow } from 'lucide-react'
 import { useState } from 'react'
 import type { Entry, EntryTrigger, RoutineRunTrigger } from '@shared/domain'
 import { useData } from '../../store/data'
@@ -43,19 +43,21 @@ function TriggerTask({ entry, trigger }: { entry: Entry; trigger: EntryTrigger }
   const [open, setOpen] = useState(false)
   const long = entry.text.length > 220 || entry.text.split('\n').length > 3
   const mission = trigger.kind === 'mission'
-  const label = mission ? 'Mission' : 'Routine'
-  const name = mission ? trigger.projectName : trigger.routineName
-  const detail = mission ? 'run by faibots' : `Routine, ${STARTED[trigger.via]}`
+  const workflow = trigger.kind === 'workflow'
+  const label = mission ? 'Mission' : workflow ? 'Workflow' : 'Routine'
+  const name = mission ? trigger.projectName : workflow ? trigger.workflowName : trigger.routineName
+  const detail = mission ? 'run by faibots' : workflow ? trigger.stepName : STARTED[trigger.via]
+  const Icon = mission ? Rocket : workflow ? Workflow : AlarmClock
   return (
     <div className="flex justify-center px-4 py-2" title={formatFull(entry.createdAt)}>
       <div className="w-full max-w-[560px] rounded-xl border border-line-soft bg-pane px-3.5 py-2.5">
         <div className="flex items-center gap-1.5 text-[11.5px] text-fg-3">
-          {mission ? <Rocket size={13} className="shrink-0" /> : <AlarmClock size={13} className="shrink-0" />}
+          <Icon size={13} className="shrink-0" />
           <button
             type="button"
             className="font-semibold text-fg-2 hover:text-fg hover:underline"
-            onClick={() => (mission ? navigate({ kind: 'project', id: trigger.projectId }) : openDetails('routines'))}
-            title={mission ? 'Open the project' : 'Open the routine'}
+            onClick={() => mission ? navigate({ kind: 'project', id: trigger.projectId }) : workflow ? navigate({ kind: 'workflows' }) : openDetails('routines')}
+            title={mission ? 'Open the project' : workflow ? 'Open workflows' : 'Open the routine'}
           >
             {name}
           </button>

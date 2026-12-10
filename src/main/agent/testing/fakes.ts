@@ -20,6 +20,7 @@ import { createProviderService, type ProviderServiceDeps, type RuntimeProviders 
 import { openStore, type PlatformStore } from '../../store'
 import { fakeBus } from '../../store/test-helpers'
 import { createApprovalService, createToolRegistry } from '../../tools'
+import { createUserQuestions } from '../../tools/user-questions'
 import type { EngineKind } from '../../providers/catalog'
 import type { EngineTurn, TurnEngine } from '../engine'
 import { createRuntime, type CreateRuntimeOptions } from '../index'
@@ -128,6 +129,8 @@ export function createTestServices(opts: { homeDir?: string; databasePath?: stri
   const mcp = stubMcp()
   const approvals = createApprovalService({ store, bus })
   const tools = createToolRegistry({ store, approvals, secrets, mcp, bus })
+  const questions = createUserQuestions(store, bus, text => secrets.redact(text))
+  tools.register(questions.tool)
   return {
     dataDir: join(homeDir, 'data'),
     bus,
@@ -137,6 +140,7 @@ export function createTestServices(opts: { homeDir?: string; databasePath?: stri
     skills: stubSkills(),
     tools,
     approvals,
+    questions,
     mcp,
     bridge: stubBridge(),
     recipes: stubRecipes,

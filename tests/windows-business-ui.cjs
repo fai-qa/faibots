@@ -146,6 +146,11 @@ function runDesktop() {
           receipt.sidebarHomeProjectChat = true
 
           await clickSelector('button[aria-label="Settings"]')
+          await until(() => exists('main section[aria-label="faibots settings"]'), 'settings page in app shell')
+          assert.equal(await exists('[aria-modal="true"]'), false)
+          await fill('input[aria-label="Search settings"]', 'unknown-setting')
+          await key('Escape', 'Escape', 27)
+          await until(() => evaluate(`${query('input[aria-label="Search settings"]')}?.value===''`), 'Escape clears the search')
           await fill('input[aria-label="Search settings"]', 'gmail')
           assert.equal(await evaluate(`document.querySelectorAll('nav[aria-label="Settings sections"] button').length`), 1)
           await click('Apps & connections')
@@ -177,6 +182,11 @@ function runDesktop() {
           assert(browser.server.args.includes('@playwright/mcp@0.0.83'), 'Browser tool remains version pinned')
           assert.equal(await requestCount(), 0, 'Settings browsing must not call a model')
           await clickSelector('button[aria-label="Close settings"]')
+          await until(() => exists('textarea[aria-label="Message fai"]'), 'settings returns to the originating conversation')
+          await key(',', 'Comma', 188, 2)
+          await until(() => evaluate(`${query('#settings-heading')}?.textContent==='Apps & connections'`), 'shortcut opens the last settings section')
+          await key('Escape', 'Escape', 27)
+          await until(() => exists('textarea[aria-label="Message fai"]'), 'Escape leaves settings')
           receipt.settings = { search: true, categories: true, detail: true, emptyState: true, newConnectorOff: true }
 
           const chief = (await invoke('bots:list')).find(bot => bot.isPrimary)
@@ -260,6 +270,12 @@ function runDesktop() {
           win.setMinimumSize(400, 400)
           win.setSize(680, 720)
           await until(() => evaluate(`innerWidth<760&&${query('[data-sidebar-toggle]')}.getAttribute('aria-expanded')==='false'`), 'rendered narrow sidebar')
+          await clickSelector('button[aria-label="Settings"]')
+          await until(() => exists('main section[aria-label="faibots settings"]'), 'narrow settings page')
+          assert(await evaluate("document.documentElement.scrollWidth <= innerWidth"))
+          await click('General', 'document.querySelector(\'nav[aria-label="Settings sections"]\')')
+          await until(() => evaluate(`${query('#settings-heading')}?.textContent==='General'`), 'narrow section navigation')
+          await clickSelector('button[aria-label="Close settings"]')
           await clickSelector('[data-sidebar-toggle]')
           await until(() => exists('[role="dialog"][aria-label="Navigation"]'), 'narrow sidebar drawer')
           await key('Tab', 'Tab', 9)

@@ -11,7 +11,7 @@ import { compactNumber, upcoming } from '../../lib/format'
 import { useAsync } from '../../lib/hooks'
 import { openBot, saveSettings } from '../../store/actions'
 import { useData } from '../../store/data'
-import { openDetails, useUi } from '../../store/ui'
+import { openDetails } from '../../store/ui'
 import { BotAvatar } from '../avatar/BotAvatar'
 import { BillingBadge, EmptyState } from '../ui/Badge'
 import { TextInput } from '../ui/Field'
@@ -23,11 +23,20 @@ import { Segmented, SettingRow, Toggle } from '../ui/Toggle'
 
 export function BackgroundSection() {
   const s = useData((st) => st.settings)
+  const windows = useData(st => st.appInfo?.platform === 'win32')
   if (!s) return null
   const bg = s.background
   return (
     <div className="max-w-[680px] space-y-6">
       <div className="divide-y divide-line-soft rounded-xl border border-line-soft px-4">
+        {windows && <SettingRow title="Desktop activity companion" description="Click the floating fai to read and reply in a compact chat. After a reply, fai stays available until you dismiss it.">
+          <Toggle label="Desktop activity companion" checked={bg.activityCompanion !== false}
+            onChange={activityCompanion => void saveSettings({ background: { ...bg, activityCompanion } })} />
+        </SettingRow>}
+        {windows && bg.activityCompanion !== false && <SettingRow title="Reply previews on the desktop" description="Briefly show the opening words of a completed reply beside fai. Private project replies stay in the app.">
+          <Toggle label="Reply previews on the desktop" checked={bg.activityPreviews !== false}
+            onChange={activityPreviews => void saveSettings({ background: { ...bg, activityPreviews } })} />
+        </SettingRow>}
         <SettingRow
           title="Keep running in the tray"
           description="Closing the window hides faibots next to the clock, so routines and webhooks keep working. Quit from the tray icon."
@@ -125,7 +134,6 @@ function AllRoutines() {
   const routines = useAsync(() => invoke('routines:list', {}), [total])
   const list = routines.data ?? []
   const go = (botId: Id) => {
-    useUi.setState({ settingsSection: null })
     void openBot(botId).then(() => openDetails('routines'))
   }
   return (
@@ -194,7 +202,7 @@ export function UsageSection() {
   const rows: UsageRow[] = usage.data?.rows ?? []
 
   const totals = useMemo(() => {
-    const t = { turns: 0, automaticTurns: 0, inputTokens: 0, outputTokens: 0, errors: 0, unreportedTurns: 0, legacyCodexTurns: 0 }
+    const t = { turns: 0, automaticTurns: 0, inputTokens: 0, outputTokens: 0, errors: 0, unreportedTurns: 0, partialTurns: 0, legacyCodexTurns: 0 }
     for (const r of rows) {
       t.turns += r.turns
       t.automaticTurns += r.automaticTurns
@@ -202,6 +210,7 @@ export function UsageSection() {
       t.outputTokens += r.outputTokens
       t.errors += r.errors
       t.unreportedTurns += r.unreportedTurns ?? 0
+      t.partialTurns += r.partialTurns ?? 0
       t.legacyCodexTurns += r.legacyCodexTurns ?? 0
     }
     return t
@@ -270,6 +279,7 @@ export function UsageSection() {
       </div>
 
       {totals.unreportedTurns > 0 && <p className="text-xs text-fg-3">Token totals exclude unreported usage from {totals.unreportedTurns} turns.</p>}
+      {totals.partialTurns > 0 && <p className="text-xs text-fg-3">Providers supplied partial token counts for {totals.partialTurns} turns.</p>}
       {totals.legacyCodexTurns > 0 && <p className="text-xs text-fg-3">Historical Codex counts from {totals.legacyCodexTurns} turns may include earlier tokens from the same chat.</p>}
       {days > 1 && <DailyBars data={daily} />}
 

@@ -4,15 +4,17 @@ import clsx from 'clsx'
 import { MessageSquarePlus, PanelLeft, PanelRight, Plus, Search, Settings, type LucideIcon } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useData } from '../../store/data'
-import { navigate, useUi } from '../../store/ui'
+import { openSettings, navigate, useUi } from '../../store/ui'
 import { openBot } from '../../store/actions'
 import { conversationTitle, membersOf } from '../../lib/bots'
 import { modKey } from '../../lib/format'
 import { BotAvatar, GroupAvatar } from '../avatar/BotAvatar'
 import { Kbd } from '../ui/Badge'
 import { useFocusTrap } from '../ui/Dialog'
-import { SETTINGS_SECTIONS } from '../settings/SettingsOverlay'
+import { SETTINGS_SECTIONS } from '../settings/SettingsPage'
 import { createPortal } from 'react-dom'
+
+import { workspaceLinks } from '../workspace/navigation'
 
 interface Item {
   id: string
@@ -65,6 +67,9 @@ function Palette() {
         run: () => navigate({ kind: 'conversation', id: c.id })
       })
     }
+    for (const page of workspaceLinks) {
+      list.push({ id: page.kind, group: 'Actions', label: page.label, icon: page.icon, run: () => navigate({ kind: page.kind }) })
+    }
     list.push(
       { id: 'a:new-chat', group: 'Actions', label: 'Start a chat', hint: `${modKey}⇧N`, icon: MessageSquarePlus, keywords: 'new group', run: () => navigate({ kind: 'new-chat' }) },
       { id: 'a:new-bot', group: 'Actions', label: 'New Bot', hint: `${modKey}N`, icon: Plus, keywords: 'create', run: () => useUi.setState({ newBotOpen: true }) },
@@ -86,7 +91,7 @@ function Palette() {
       }
     )
     for (const s of SETTINGS_SECTIONS) {
-      list.push({ id: `s:${s.id}`, group: 'Settings', label: `Settings: ${s.label}`, icon: s.icon ?? Settings, keywords: s.description, run: () => useUi.setState({ settingsSection: s.id }) })
+      list.push({ id: `s:${s.id}`, group: 'Settings', label: `Settings: ${s.label}`, icon: s.icon ?? Settings, keywords: s.description, run: () => openSettings(s.id) })
     }
     return list
   }, [bots, conversations, botMap])

@@ -1,9 +1,11 @@
 import clsx from 'clsx'
+import { bubbleStyle } from './bubble-style'
 import { useEffect, useState } from 'react'
 import { invoke, on } from '../../lib/bridge'
 import { CircleAlert, Copy, CornerUpLeft, FileText, Image as ImageIcon, RotateCcw } from 'lucide-react'
 import type { Conversation, Entry } from '@shared/domain'
-import { useData } from '../../store/data'
+import { lastActivityLabel, liveKey, useData } from '../../store/data'
+import { activityLabel } from '../../lib/activity'
 import { setDraft, useUi } from '../../store/ui'
 import { resend } from '../../store/actions'
 import { formatBytes, formatFull, plainPreview } from '../../lib/format'
@@ -76,6 +78,12 @@ function ProjectInstruction({ entry }: { entry: Entry }) {
   </div>
 }
 
+function StreamingStatus({ entry }: { entry: Entry }) {
+  const author = entry.author
+  const state = useData(s => author.kind === 'bot' ? s.live[liveKey(entry.conversationId, author.botId)] : undefined)
+  return <span className="shimmer-text text-chat font-medium">{state ? state.stale ? lastActivityLabel(state) : activityLabel(state) : 'Receiving a reply'}</span>
+}
+
 export function MessageBubble({
   entry,
   conv,
@@ -107,15 +115,10 @@ export function MessageBubble({
       <div
         title={formatFull(entry.createdAt)}
         data-entry-text
-        className={clsx(
-          'relative max-w-[min(100%,720px)] rounded-[18px] px-3.5 py-2',
-          isUser
-            ? clsx('rounded-br-[6px] text-on-ink', !first && 'rounded-tr-[6px]', colored ? `${colored} bg-bot text-white` : 'bg-ink', pending && 'opacity-70')
-            : clsx('rounded-bl-[6px] bg-bubble-bot text-fg', !first && 'rounded-tl-[6px]')
-        )}
+        className={bubbleStyle(isUser, first, colored || undefined, !!pending)}
       >
         {empty ? (
-          <span className="shimmer-text text-chat font-medium">Thinking</span>
+          <StreamingStatus entry={entry} />
         ) : entry.text ? (
           <Markdown text={entry.text} streaming={entry.isStreaming} onInk={isUser} />
         ) : null}

@@ -1,5 +1,7 @@
 # Capability guide
 
+Open the workspace sidebar for Dashboard, Workflows, Threads, Schedule, Analytics, Marketplace and Help. [Try the workspace walkthrough](WORKSPACE.md) to run a brief through a review step and create a dashboard card.
+
 Open a bot’s details to find **Profile**, **Skills**, **Review**, **Activity** and **Meetings**. Plugin bundles are in **Settings → Plugins**. Screen capture is in the message composer.
 
 This guide describes capabilities implemented in this source revision. Provider, model, tool permissions and device support affect which paths you can use. A supported capability is not a claim that every configuration has been tested end to end. See the [public documentation](https://fai-qa.github.io/faibots/#docs) for setup and the [research and evidence guide](https://fai-qa.github.io/faibots/#docs/methodology) for the distinction between supported, tested and illustrative examples. Release notes identify the source behind each download.

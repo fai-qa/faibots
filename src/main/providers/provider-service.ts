@@ -187,8 +187,10 @@ export function createProviderService(deps: ProviderServiceDeps): RuntimeProvide
         return { ok: status.ok, message: status.message, billing: status.ok ? status.billing : 'unknown' }
       }
       if (provider.kind === 'codex') {
-        const status = await probes.codex(!!keyOf(provider))
-        return { ok: status.ok, message: status.message, billing: status.ok ? status.billing : billing }
+        cache.delete(provider.id)
+        if (provider.hasApiKey && !keyOf(provider)) return { ok: false, message: 'The saved Codex API key is unavailable. Edit this provider to restore it.', billing: 'unknown' }
+        if (provider.baseUrl && !provider.hasApiKey) return { ok: false, message: 'This Codex provider uses a custom endpoint. Its account and billing route are unknown.', billing: 'unknown' }
+        return probes.codex(provider.hasApiKey)
       }
       if (kindInfo(provider.kind).needsApiKey && !keyOf(provider)) {
         return { ok: false, message: 'Add an API key first.', billing }

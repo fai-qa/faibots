@@ -14,7 +14,7 @@ export function defaultSettings(homeDir: string, userName = '', workspaceRoot = 
     compactAt: 0.7,
     userName,
     // Off by default: closing the window quits, as people expect. Routines ask to turn it on.
-    background: { keepRunning: false, openAtLogin: false, routinesPaused: false },
+    background: { keepRunning: false, openAtLogin: false, routinesPaused: false, activityCompanion: true, activityPreviews: true },
     webhooks: { enabled: false, port: DEFAULT_WEBHOOK_PORT }
   }
 }

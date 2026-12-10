@@ -6,6 +6,8 @@ faibots is an open-source (MIT) Windows x64 app. Use a supported AI provider or 
 
 [![Recorded in a faibots development build with a test model.](docs/media/faibots-demo-film.gif)](https://github.com/fai-qa/faibots/releases/latest)
 
+**New in 1.1** · Build a reusable workflow with a review step, ask a bot to pin a chart to your dashboard, and track the next run on your calendar. [Try the workspace walkthrough](docs/WORKSPACE.md)
+
 **From a task to work you can use.**
 
 Recorded in a faibots development build with a test model.

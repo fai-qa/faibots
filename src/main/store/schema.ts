@@ -2,6 +2,9 @@
 // Never edit a shipped migration: append a new one.
 import { PLUGIN_SCHEMA } from '../plugins/schema'
 import { ROUTINE_RETRY_SCHEMA } from './routine-retry-schema'
+import { WORKFLOW_SCHEMA } from '../workflows/schema'
+import { TURN_USAGE_COVERAGE_SCHEMA } from './turn-usage-schema'
+import { DASHBOARD_SCHEMA } from '../dashboard/schema'
 import { KNOWLEDGE_SCHEMA, KNOWLEDGE_SOURCE_SCHEMA } from '../knowledge/schema'
 import { TASK_METADATA_SCHEMA } from '../activity/task-metadata-schema'
 import { MEETING_SCHEMA } from '../meetings/schema'
@@ -407,5 +410,12 @@ export const MIGRATIONS: string[] = [
   /* 30: owner-reviewed knowledge suggestions. */ KNOWLEDGE_SCHEMA,
   /* 31: local plugin ownership and interrupted file recovery. */ PLUGIN_SCHEMA,
   /* 32: retain host-owned knowledge suggestion provenance without inventing legacy sources. */ KNOWLEDGE_SOURCE_SCHEMA,
-  /* 33: immutable routine retry lineage and original task snapshots. */ ROUTINE_RETRY_SCHEMA
+  /* 33: immutable routine retry lineage and original task snapshots. */ ROUTINE_RETRY_SCHEMA,
+  /* 34: editable workflows and versioned run snapshots. */ WORKFLOW_SCHEMA,
+  /* 35: local dashboard records. */ DASHBOARD_SCHEMA,
+  /* 36: distinguish measured token counts from missing observations. */ TURN_USAGE_COVERAGE_SCHEMA,
+  /* 37: workspace folders and paused workflow definitions. */ `
+    alter table workflows add column folder text not null default '';
+    alter table workflows add column paused integer not null default 0 check(paused in (0,1));
+  `
 ]

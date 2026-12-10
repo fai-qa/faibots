@@ -44,6 +44,9 @@ import type {
 } from '@shared/ipc'
 import { DATA_DIR, seedMockData, type MockDb } from './mock-seed'
 
+import { workflowPreviewHandlers } from '../components/workflows/preview'
+import { dashboardMockHandlers } from '../components/insights/dashboard-mock'
+
 type Handlers = { [C in InvokeChannel]: (req: InvokeMap[C]['req']) => InvokeMap[C]['res'] | Promise<InvokeMap[C]['res']> }
 
 const SECRET_NAME = /^[A-Z][A-Z0-9_]{1,63}$/
@@ -823,6 +826,10 @@ export function createMockBridge(): FaiBotsBridge {
 
   const desktopContent = (): never => { throw new Error('Open the desktop app to use the local project Library and Space.') }
   const handlers: Handlers = {
+    ...workflowPreviewHandlers,
+    'marketplace:list': () => [],
+    'marketplace:review': desktopContent,
+    ...dashboardMockHandlers(() => emit('dashboard:changed', {})),
     'preview:html-open': () => { throw new Error('Interactive HTML previews are available in the desktop app.') },
     'preview:html-close': () => {},
     'marketplace:pending': () => null, 'marketplace:dismiss': () => {}, 'marketplace:import': desktopContent,
@@ -928,7 +935,7 @@ export function createMockBridge(): FaiBotsBridge {
         : undefined
       const recipe: BotRecipe = {
         format: 'faibots.bot-recipe',
-        version: routines?.some(routine => routine.schedule.kind === 'monthly') ? 2 : 1,
+        version: routines?.some(r => r.schedule.kind === 'once') ? 3 : routines?.some(routine => routine.schedule.kind === 'monthly') ? 2 : 1,
         profile: { name: bot.name, label: bot.label, description: bot.description, avatarColor: bot.avatar.color, avatarShape: bot.avatar.shape },
         soul: bot.soul,
         memory: [
@@ -1083,6 +1090,7 @@ export function createMockBridge(): FaiBotsBridge {
     'conv:live-states': () => [...db.live.values()],
 
     // Approvals -------------------------------------------------------------
+    'questions:respond': () => { throw new Error('This question has no active bot turn in the preview.') },
     'approval:resolve': ({ approvalId, decision }) => {
       const waiting = approvals.get(approvalId)
       if (waiting) return waiting.resolve(decision)
@@ -1392,6 +1400,17 @@ export function createMockBridge(): FaiBotsBridge {
       return startMockRun(r)
     },
     'routines:retry': () => { throw new Error('Routine retry is available in the desktop app. This browser preview does not run real tasks.') },
+    'routines:calendar-history': ({ from, to, day, botId }) => {
+      const counts: Record<string, number> = {}
+      const rows = db.runs.filter(r => (!botId || r.botId === botId) && r.startedAt >= from && r.startedAt < to)
+      for (const row of rows) {
+        const d = new Date(row.startedAt)
+        const key = [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-')
+        counts[key] = (counts[key] ?? 0) + 1
+      }
+      const runs = rows.filter(r => new Date(r.startedAt).toDateString() === new Date(day).toDateString()).sort((a, b) => b.startedAt - a.startedAt).slice(0, 100)
+      return { day, counts, runs, samples:rows.map(r=>({routineId:r.routineId,startedAt:r.startedAt,status:r.status})) }
+    },
     'routines:runs': ({ routineId, botId, limit }) =>
       db.runs
         .filter((x) => (routineId ? x.routineId === routineId : botId ? x.botId === botId : true))

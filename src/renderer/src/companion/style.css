@@ -1,0 +1,42 @@
+/* The window surrounding these surfaces is transparent on the Windows desktop. */
+html, body, #root { height: 100%; width: 100%; background: transparent; overflow: hidden; }
+#root { display: grid; align-items: center; }
+main { display: flex; align-items: center; justify-content: flex-end; gap: 6px; width: 100%; padding: 0 4px; }
+.pill, .detail, .mini-chat { border: 1px solid var(--c-line-strong); box-shadow: var(--shadow-pop); }
+.pill { flex: 0 0 68px; display: flex; flex-direction: column; align-items: center; background: var(--c-elevated); border-radius: 24px; overflow: hidden; }
+button { cursor: pointer; }
+.activity:hover, .detail:hover, .actions button:hover { background-color: var(--c-hover); }
+.activity { display: flex; flex-direction: column; align-items: center; width: 100%; padding: 7px 0 8px; }
+.identity, .specialist { max-width: 57px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.identity { font-size: 12px; line-height: 14px; font-weight: 650; }
+.specialist, .status, .next, .mini-message > span, .mini-message small, .mini-empty { color: var(--c-fg-2); }
+.specialist { font-size: 10px; line-height: 12px; }
+.status { display: inline-flex; align-items: center; gap: 4px; margin-top: 3px; font-size: 9px; line-height: 12px; }
+.status i { width: 5px; height: 5px; background: currentColor; border-radius: 50%; }
+.status[data-phase="finished"] i { background: var(--c-success); }
+.actions { display: flex; justify-content: center; align-items: center; gap: 1px; border-top: 1px solid var(--c-line-soft); width: 100%; padding: 2px 0; }
+.add, .next { min-width: 24px; height: 26px; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--radius-control); }
+.next { font-size: 9px; padding: 0 1px; }
+.detail { flex: 1; min-width: 0; text-align: start; border-radius: var(--radius-card); padding: 10px 12px; background: var(--c-elevated); }
+.detail:hover { background: var(--c-sunken); }
+.heading { display: flex; align-items: center; gap: 6px; color: var(--c-fg-2); font-size: 11px; font-weight: 600; line-height: 15px; }
+.count { color: var(--c-on-ink); background: var(--c-ink); border-radius: var(--radius-pill); padding: 0 5px; }
+.excerpt { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; font-size: 13px; line-height: 17px; margin-top: 4px; }
+.mini-chat { flex: 1; min-width: 0; height: min(450px, calc(100vh - 10px)); display: flex; flex-direction: column; overflow: hidden; border-radius: var(--radius-card); background: var(--c-pane); }
+.mini-head { display: flex; align-items: center; gap: 3px; min-height: 46px; padding: 5px 8px; border-bottom: 1px solid var(--c-line-soft); }
+.mini-head h1 { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 650; margin: 0 4px; }
+.mini-log { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding: 14px 12px; }
+.mini-message { display: flex; flex-direction: column; align-items: flex-start; align-self: flex-start; max-width: 94%; }
+.mini-message.self { align-items: flex-end; align-self: flex-end; }
+.mini-message > span, .mini-message small, .mini-empty { font-size: 11px; font-weight: 500; }
+.mini-message > span { margin: 0 5px 3px; }
+.mini-message p { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; font-size: 13px; line-height: 1.45; }
+.mini-message small { margin: 4px 5px 0; }
+.mini-compose, .review-link { padding: 9px 11px; border-top: 1px solid var(--c-line-soft); }
+.compose-line { display: flex; align-items: flex-end; gap: 5px; border: 1px solid var(--c-line-strong); border-radius: var(--radius-card); background: var(--c-pane); padding: 5px; }
+.compose-line:focus-within { border-color: var(--c-fg-3); }
+.compose-line textarea { flex: 1; min-width: 0; resize: none; padding: 3px 6px; outline: none; background: transparent; color: var(--c-fg); font: inherit; }
+.compose-line textarea::placeholder { color: var(--c-fg-3); }
+.mini-options { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; padding-bottom: 7px; }
+.review-link { font-size: 12px; display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.mini-compose [role="alert"] { font-size: 12px; color: var(--c-danger-fg); }

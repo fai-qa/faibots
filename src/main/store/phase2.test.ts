@@ -96,6 +96,23 @@ describe('phase 2 repos', () => {
     expect(store.turns.summary(0, today + 3_600_000).rows.map((r) => r.botId)).toEqual([b.id])
   })
 
+  it('reports measured zero, missing and partial usage separately across old and new turns', () => {
+    const bot = store.bots.create({ name: 'Counter' })
+    const record = { botId: bot.id, conversationId: 'count', conversationKind: 'dm' as const, providerId: 'p',
+      trigger: 'user' as const, status: 'sent' as const, inputTokens: 0, outputTokens: 0, startedAt: 1, endedAt: 2 }
+    store.turns.record({ ...record, modelId: 'measured', usageCoverage: 'complete' })
+    store.turns.record({ ...record, modelId: 'missing', usageCoverage: 'none' })
+    store.turns.record({ ...record, modelId: 'missing' })
+    store.turns.record({ ...record, modelId: 'legacy-measured', codexUsageState: 'measured' })
+    store.turns.record({ ...record, modelId: 'partial', inputTokens: 6, usageCoverage: 'incomplete' })
+    const rows = Object.fromEntries(store.turns.summary(0, 5).rows.map(row => [row.modelId, row]))
+    expect(rows['measured']?.unreportedTurns).toBeUndefined()
+    expect(rows['legacy-measured']?.unreportedTurns).toBeUndefined()
+    expect(rows['missing']?.unreportedTurns).toBe(2)
+    expect(rows['partial']).toMatchObject({ partialTurns: 1, inputTokens: 6 })
+    expect(rows['partial']?.unreportedTurns).toBeUndefined()
+  })
+
   it('keeps the newest runs of a routine', () => {
     const bot = store.bots.create({ name: 'Stark' })
     const r = store.routines.insert({ botId: bot.id, name: 'R', prompt: 'P', schedule: { kind: 'manual' }, enabled: true, webhookEnabled: false, createdBy: 'user' })

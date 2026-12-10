@@ -1,6 +1,9 @@
 // Maps every IPC channel in src/shared/ipc.ts to a main-process service call.
 // Handlers stay thin: validation and behaviour live in the services.
 
+import { calendarHistory } from '../routines/calendar-history'
+import { workflowHandlers } from '../workflows/service'
+import { dashboardHandlers } from '../dashboard/dashboard'
 import { taskMetadataHandlers } from '../activity/task-metadata'
 import { listActivity } from '../activity/activity'
 import { app, BrowserWindow, ipcMain } from 'electron'
@@ -35,6 +38,8 @@ export function buildHandlers(s: Services, getWindow: () => BrowserWindow | null
   const store = s.store as PlatformStore
 
   return {
+    ...workflowHandlers(s, store),
+    ...dashboardHandlers(store.db, s.bus),
     'preview:html-open': (request) => {
       const win = getWindow()
       if (!win || win.isDestroyed()) throw new Error('The faibots window is unavailable.')
@@ -44,6 +49,8 @@ export function buildHandlers(s: Services, getWindow: () => BrowserWindow | null
       const win = getWindow()
       if (win && !win.isDestroyed()) htmlPreviews.close(win.webContents.id, request)
     },
+    'marketplace:list': () => s.marketplace!.listRecipes(),
+    'marketplace:review': ({ id }) => s.marketplace!.reviewRecipe(id),
     'marketplace:pending': () => s.marketplace!.pending(),
     'marketplace:dismiss': ({ token }) => s.marketplace!.dismiss(token),
     'marketplace:import': ({ token, options }) => s.marketplace!.importRecipe(token, options),
@@ -184,6 +191,7 @@ export function buildHandlers(s: Services, getWindow: () => BrowserWindow | null
 
     // Approvals
     'approval:resolve': ({ approvalId, decision }) => s.approvals.resolve(approvalId, decision),
+    'questions:respond': request => s.questions.respond(request),
 
     // Memory
     'memory:list': ({ botId, query, limit }) => s.memory.list(botId, { query, limit }),
@@ -235,6 +243,7 @@ export function buildHandlers(s: Services, getWindow: () => BrowserWindow | null
     'routines:delete': ({ id }) => s.routines.delete(id),
     'routines:run-now': ({ id }) => s.routines.runNow(id, 'manual'),
     'routines:retry': ({ runId, confirmed }) => s.routines.retry(runId, confirmed),
+    'routines:calendar-history': req => calendarHistory(store.db, req),
     'routines:runs': (filter) => s.routines.runs(filter),
     'routines:webhook-token': ({ id }) => ({
       token: s.routines.newWebhookToken(id),

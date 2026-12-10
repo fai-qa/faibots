@@ -172,7 +172,9 @@ async function checkDirectChat(invoke, window, mode, profile, baseUrl) {
     const state = { botId: chief.id, conversationId: work.id, phase: 'tool', activity: 'Checking the fixture', updatedAt: last }
     window.webContents.send('bot:state', { state })
     await waitForWindow(evaluate, "document.querySelector('main')?.innerText.includes('Status unknown · last reported Checking the fixture')", 'the stale status and its last observation')
-    window.webContents.send('bot:state', { state: { ...state, phase: 'typing', updatedAt: Date.now() } })
+    window.webContents.send('bot:state', { state: { ...state, activity: 'Saving a dashboard card', updatedAt: Date.now() } })
+    await waitForWindow(evaluate, "document.querySelector('main')?.innerText.includes('Saving a dashboard card')", 'the actual running tool in chat')
+    window.webContents.send('bot:state', { state: { ...state, phase: 'typing', activity: undefined, updatedAt: Date.now() } })
     await waitForWindow(evaluate, "document.querySelector('main')?.innerText.includes('fai is typing')", 'current activity after a fresh observation')
     window.webContents.send('bot:state', { state: { ...state, phase: 'idle', updatedAt: Date.now() } })
     const model = await configureModel(invoke, profile, baseUrl)

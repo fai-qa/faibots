@@ -13,7 +13,7 @@ const textOf = (message) =>
     ? message.content.map((part) => part.text ?? '').join('\n')
     : String(message?.content ?? '')
 
-function startFixture() {
+function startFixture(customReply) {
   const revisions = new Map()
   function reply(messages) {
     const userIndex = messages.findLastIndex((m) => m.role === 'user')
@@ -72,7 +72,7 @@ function startFixture() {
       assert.equal(request.url, '/v1/chat/completions')
       let payload = ''
       for await (const chunk of request) payload += chunk
-      const result = reply(JSON.parse(payload).messages)
+      const result = await (customReply ?? reply)(JSON.parse(payload).messages)
       const tool = typeof result !== 'string'
       const delta = tool
         ? {
