@@ -36,6 +36,13 @@ jobs:
         run: npm run dist -- --publish never
       - name: Check packaged files for credentials and personal profiles
         run: node scripts/check-packaged-credentials.mjs dist/win-unpacked
+      - name: Qualify CSV import, report publishing and offline export in the packaged app
+        shell: pwsh
+        timeout-minutes: 4
+        run: |
+          $env:FAIBOTS_REPORT_APP_ROOT = (Resolve-Path 'dist/win-unpacked/resources/app.asar').Path
+          node tests/windows-dashboard-reports.cjs
+          exit $LASTEXITCODE
       - name: Confirm one unsigned installer exe
         shell: pwsh
         run: |

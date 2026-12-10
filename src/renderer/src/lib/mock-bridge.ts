@@ -829,6 +829,8 @@ export function createMockBridge(): FaiBotsBridge {
     ...workflowPreviewHandlers,
     'marketplace:list': () => [],
     'marketplace:review': desktopContent,
+    'library:files': () => ({ items:[] }),
+    'library:read-file': () => { throw Error('File snapshot unavailable.') },
     ...dashboardMockHandlers(() => emit('dashboard:changed', {})),
     'preview:html-open': () => { throw new Error('Interactive HTML previews are available in the desktop app.') },
     'preview:html-close': () => {},

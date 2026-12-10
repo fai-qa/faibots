@@ -49,7 +49,8 @@ export function InsightPage({ title, controls, children, refresh }: {
   </section>
 }
 
-export function QueryResult<T>({ query, children }: { query: AsyncState<T>; children: (value: T) => ReactNode }) {
+export function QueryResult<T>({ query, children, keepLast = false }: { query: AsyncState<T>; children: (value: T) => ReactNode; keepLast?: boolean }) {
+  if (query.error && keepLast && query.data !== undefined) return <><div role="alert" className="mb-3 text-[12px] text-fg-2">Showing the last loaded data. Refresh failed. {query.error} <button className={linkClass} onClick={query.reload}>Try again</button></div>{children(query.data)}</>
   if (query.error) return <div role="alert" className="space-y-1 text-[13px] text-danger-fg">
     <p>Couldn’t load this data. {query.error}</p><button className={linkClass} onClick={query.reload}>Try again</button>
   </div>

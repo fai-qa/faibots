@@ -12,7 +12,7 @@ export function useFocusTrap(root: React.RefObject<HTMLElement | null>, onEscape
     const el = root.current
     if (!el) return
     const before = document.activeElement as HTMLElement | null
-    const focusable = () => [...el.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((x) => x.offsetParent !== null)
+    const focusable = () => [...el.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((x) => x.tabIndex >= 0 && x.offsetParent !== null)
     const initial = focusable()
     const preferred = el.querySelector<HTMLElement>('[data-autofocus]') ?? el.querySelector<HTMLElement>('input, textarea, select')
     const first = preferred && initial.includes(preferred) ? preferred : initial[0] ?? el

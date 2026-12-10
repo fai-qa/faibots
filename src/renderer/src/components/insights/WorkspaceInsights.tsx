@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowRight, ArrowUp, CalendarClock, ChartColumn, Columns2, Maximize2, MessageSquare, Pencil, Plus, Trash2 } from 'lucide-react'
+import { FileOutput, FileSpreadsheet, ListFilter, ArrowDown, ArrowRight, ArrowUp, CalendarClock, ChartColumn, Columns2, Maximize2, MessageSquare, Pencil, Plus, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import type { DashboardCard, DashboardContent, LayoutAction } from '@shared/dashboard'
 import type { ActivityRecord } from '@shared/activity'
@@ -12,7 +12,9 @@ import { activityStateLabel } from '../activity/activity-model'
 import { BotAvatar } from '../avatar/BotAvatar'
 import { Button, IconButton } from '../ui/Button'
 import { Dialog } from '../ui/Dialog'
-import { Field, Select, TextArea } from '../ui/Field'
+import { Field, Select, TextArea, TextInput } from '../ui/Field'
+import { DashboardImport } from './DashboardImport'
+import { PublishReportDialog, PublishedReportDialog } from './DashboardReport'
 import { DashboardChart } from './DashboardChart'
 import { DashboardStarter } from './DashboardStarter'
 import { starterFields, type StarterKind } from './chart-editor'
@@ -31,6 +33,11 @@ function AskForCard({ onClose }: { onClose: () => void }) {
   const bots = useData(s => s.bots).filter(bot => !bot.hidden)
   const [botId, setBotId] = useState(bots.find(b => b.isPrimary)?.id ?? bots[0]?.id ?? '')
   const [prompt, setPrompt] = useState('')
+  const examples = [
+    ['Compare planned and actual', 'Ask me for my categories and the planned and actual figures. Save a grouped comparison chart with both series labeled. Keep unavailable values blank.'],
+    ['Measure attainment', 'Ask for my actual result, target and units. Verify the calculation, then save a KPI with a labeled comparison. Explain any missing or zero denominator.'],
+    ['Prepare a client report', 'Ask which figures and time period I want to share. Check the totals, save a chart, a KPI and a short explanation, then publish those cards as a report in my local Library.']
+  ] as const
   const [busy, setBusy] = useState(false)
   async function prepare() {
     setBusy(true)
@@ -47,6 +54,9 @@ function AskForCard({ onClose }: { onClose: () => void }) {
   return <Dialog title="Create a card with a bot" onClose={onClose} footer={<Button variant="primary" size="sm" disabled={busy || !botId || !prompt.trim()} onClick={() => void prepare()}>Open draft in chat</Button>}>
     <div className="space-y-4"><Field label="Bot"><Select value={botId} onChange={e => setBotId(e.target.value)}>
       {bots.map(bot => <option key={bot.id} value={bot.id}>{bot.name}</option>)}</Select></Field>
+      <fieldset><legend className="mb-1.5 text-[12.5px] font-medium text-fg-2">Prompt starters</legend>
+        <div className="flex flex-wrap gap-1.5">{examples.map(([name,value]) => <Button size="sm" key={name} onClick={() => setPrompt(previous => previous.trim() ? previous.trim()+'\n\n'+value : value)}>{name}</Button>)}</div>
+      </fieldset>
       <Field label="What should the card show?" hint="Your bot can save a note, a number or a chart. Review the request in chat before sending.">
         <TextArea rows={4} maxLength={3000} placeholder="Chart the figures we discussed this week." value={prompt} onChange={e => setPrompt(e.target.value)} />
       </Field></div>
@@ -109,7 +119,15 @@ export function DashboardPage() {
   const refresh = () => { layout.refresh(); live.refresh() }
   const botMap = useData(s => s.botMap)
   const bots = useData(s => s.bots).filter(bot => !bot.hidden)
+  const [category, setCategory] = useState<DashboardContent['kind'] | 'all'>('all')
+  const [query, setQuery] = useState('')
+  const [importing, setImporting] = useState(false)
+  const [reportCards, setReportCards] = useState<DashboardCard[]>()
+  const [reportId, setReportId] = useState('')
   const [edit, setEdit] = useState(false)
+  const kinds = [['all','All cards'],['chart','Charts'],['number','Numbers'],['note','Notes'],['live','Live feeds']] as const
+  const matches = (card: DashboardCard) => (category === 'all' || card.content.kind === category) &&
+    card.title.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())
   const [adding, setAdding] = useState(false)
   const [starter, setStarter] = useState<StarterKind>()
   const [editingCard, setEditingCard] = useState<DashboardCard>()
@@ -127,16 +145,16 @@ export function DashboardPage() {
     switch (card.content.feed) {
       case 'attention': case 'activity': {
         const alert = card.content.feed === 'attention'
-        return <><QueryResult query={alert ? attention : recent}>{page => <WorkRows rows={page.records} empty={alert ? 'Nothing needs review right now.' : 'Saved work will appear here after your bots run.'} />}</QueryResult>
+        return <><QueryResult keepLast query={alert ? attention : recent}>{page => <WorkRows rows={page.records} empty={alert ? 'Nothing needs review right now.' : 'Saved work will appear here after your bots run.'} />}</QueryResult>
           <button className={linkClass} onClick={() => navigate({ kind: 'tasks', view: 'activity' })}>View tasks <ArrowRight size={13} className="inline" /></button></>
       }
-      case 'schedule': return <><QueryResult query={schedule}>{routines => {
+      case 'schedule': return <><QueryResult keepLast query={schedule}>{routines => {
         const next = routines.filter(r => r.enabled && r.nextRunAt !== undefined).sort((a, b) => a.nextRunAt! - b.nextRunAt!).slice(0, 4)
         return next.length ? <ul className="divide-y divide-line-soft">{next.map(r => <li key={r.id} className="py-2 first:pt-0">
           <div className="break-words text-[13px] font-medium">{r.name}</div><div className="mt-0.5 flex items-center gap-1 text-[12px] text-fg-2"><CalendarClock size={12} />
             {formatFull(r.nextRunAt!)} · {botMap.get(r.botId)?.name ?? 'Removed bot'}</div></li>)}</ul> : <p className="text-[13px] text-fg-2">No enabled routines have an upcoming run.</p>
       }}</QueryResult><button className={linkClass} onClick={() => navigate({ kind: 'schedules' })}>View schedules <ArrowRight size={13} className="inline" /></button></>
-      case 'usage': return <><QueryResult query={usage}>{summary => {
+      case 'usage': return <><QueryResult keepLast query={usage}>{summary => {
         if (!summary) return null
         const report = analyzeUsage(summary, '', 'day')
         return report.total.turns ? <><div className="mb-3 flex items-baseline gap-2"><strong className="text-3xl font-semibold tabular-nums">{report.total.turns.toLocaleString()}</strong><span className="text-[13px] text-fg-2">turns in the last 7 days</span></div>
@@ -152,9 +170,23 @@ export function DashboardPage() {
     <Button size="sm" icon={Plus} onClick={() => setAdding(true)}>Add card</Button>
     <Button size="sm" icon={MessageSquare} variant="primary" disabled={!bots.length} onClick={() => setAsking(true)}>Create with a bot</Button>
   </>}>
+    <div className="flex flex-wrap items-center gap-2">
+      <Button size="sm" icon={FileSpreadsheet} onClick={() => setImporting(true)}>Import CSV</Button>
+      <Button size="sm" icon={FileOutput} disabled={!board.data?.some(card => card.content.kind !== 'live' && matches(card)) || !!board.error}
+        onClick={() => setReportCards(board.data?.filter(card => card.content.kind !== 'live' && matches(card)) ?? [])}
+        >Publish report</Button>
+      <button className={linkClass+' ml-auto'} onClick={() => navigate({kind:'library'})}>Open Library <ArrowRight size={13} className="inline" /></button>
+    </div>
     {board.data && !board.error && !board.data.some(card => card.content.kind !== 'live') && <DashboardStarter pick={setStarter} />}
-    <QueryResult query={board}>{cards => cards.length ? <div className="grid grid-cols-1 gap-4 @2xl:grid-cols-2">
-      {cards.map((card, i) => <article key={card.id} aria-label={card.title} className={panel + (card.wide ? ' @2xl:col-span-2' : '')}>
+    <QueryResult keepLast query={board}>{cards => cards.length ? <>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line pb-3">
+        <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Filter dashboard cards by type"><ListFilter aria-hidden size={15} className="mr-1 text-fg-2" />
+          {kinds.map(([kind,label]) => <button type="button" key={kind} aria-pressed={category === kind} onClick={() => setCategory(kind)} className={'rounded-control px-2.5 py-1.5 text-[12.5px] '+(category === kind ? 'bg-active font-semibold text-fg' : 'text-fg-2 hover:bg-hover')}>{label}</button>)}
+        </div><TextInput type="search" aria-label="Find cards by title" placeholder="Find a card…" className="max-w-48" value={query} onChange={e => setQuery(e.target.value)} />
+      </div>
+      {!cards.some(matches) && <div className={panel}><p className="mb-2 text-ui">No cards match these filters.</p><Button size="sm" onClick={() => { setCategory('all'); setQuery('') }}>Clear filters</Button></div>}
+      <div className="grid grid-cols-1 gap-4 @2xl:grid-cols-2">
+      {cards.map((card, i) => matches(card) && <article key={card.id} aria-label={card.title} className={panel + (card.wide ? ' @2xl:col-span-2' : '')}>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           <h2 className="min-w-0 break-words text-[16px] font-semibold">{card.title}</h2>
           {card.content.kind === 'live' && <span className="text-[11px] text-fg-2">Live workspace data</span>}
@@ -168,9 +200,12 @@ export function DashboardPage() {
           <IconButton icon={Trash2} tone="danger" label={`Remove ${card.title}`} disabled={changing} onClick={() => void change(card, 'remove')} />
         </div>}
       </article>)}
-    </div> : <div className={panel}><ChartColumn aria-hidden size={25} className="mb-3 text-accent-fg" /><h2 className="font-medium">Your dashboard is empty</h2><p className="mt-1 text-[13px] text-fg-2">Add a card or ask a bot to create one from your work.</p></div>}</QueryResult>
+    </div></> : <div className={panel}><ChartColumn aria-hidden size={25} className="mb-3 text-accent-fg" /><h2 className="font-medium">Your dashboard is empty</h2><p className="mt-1 text-[13px] text-fg-2">Add a card or ask a bot to create one from your work.</p></div>}</QueryResult>
     {(adding || editingCard || starter) && <DashboardEditor card={editingCard} template={starter ? starterFields(starter) : undefined} onClose={() => { setAdding(false); setEditingCard(undefined); setStarter(undefined) }}
       onSaved={() => { setAdding(false); setEditingCard(undefined); setStarter(undefined); board.reload() }} />}
+    {importing && <DashboardImport onClose={() => setImporting(false)} onPublished={() => { setImporting(false); setCategory('all'); setQuery(''); board.reload() }} />}
+    {reportCards && <PublishReportDialog cards={reportCards} onClose={() => setReportCards(undefined)} onPublished={id => {setReportCards(undefined); setReportId(id)}} />}
+    {reportId && <PublishedReportDialog id={reportId} onClose={() => setReportId('')} />}
     {asking && <AskForCard onClose={() => setAsking(false)} />}
   </InsightPage>
 }

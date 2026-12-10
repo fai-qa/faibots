@@ -90,10 +90,10 @@ describe('durable dashboard cards', () => {
     const tool = dashboardTool(db, bus)
     const ctx = context()
     await tool.execute(chart, ctx)
-    const id = dashboardHandlers(db, bus)['dashboard:list']()[0]!.id
+    const { id, updatedAt } = dashboardHandlers(db, bus)['dashboard:list']()[0]!
     const list = listDashboardCardsTool(db)
-    expect((await list.execute({}, ctx)).content).toEqual([{ type: 'text', text: JSON.stringify({ cards: [{ id, title: chart.title }] }) }])
-    expect((await list.execute({ id }, ctx)).content).toEqual([{ type: 'text', text: JSON.stringify({ id, ...chart }) }])
+    expect((await list.execute({}, ctx)).content).toEqual([{ type: 'text', text: JSON.stringify({ cards: [{ id, title: chart.title, updatedAt }] }) }])
+    expect((await list.execute({ id }, ctx)).content).toEqual([{ type: 'text', text: JSON.stringify({ id, ...chart, updatedAt }) }])
     for (const foreign of [context({ conversation: { ...ctx.conversation, id: 'another' } }), context({ bot: { ...ctx.bot, id: 'another' } })]) {
       expect((await list.execute({ id }, foreign)).isError).toBe(true)
       expect((await list.execute({}, foreign)).content).toEqual([{ type: 'text', text: '{"cards":[]}' }])

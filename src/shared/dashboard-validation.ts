@@ -10,6 +10,10 @@ export const authoredContent = z.discriminatedUnion('kind', [
     comparison: z.object({ label: z.string().trim().min(1).max(64), value: z.number().finite() }).optional() }),
   z.object({
     kind: z.literal('chart'), chartType: z.enum(['bar', 'line', 'area', 'donut']).optional(), unit,
+    importInfo: z.object({
+      source: z.string().trim().min(1).max(120), inputRows: z.number().int().nonnegative(), matchedRows: z.number().int().nonnegative(),
+      category: z.string().trim().min(1).max(80), aggregation: z.string().trim().min(1).max(80), filter: z.string().max(160).optional()
+    }).refine(info => info.matchedRows <= info.inputRows, 'Matched rows cannot exceed the input.').optional(),
     seriesName: seriesName.optional(),
     points: z.array(z.object({ label: z.string().trim().min(1).max(80), value: chartNumber })).min(1).max(40),
     series: z.array(z.object({ name: seriesName, values: z.array(chartNumber).min(1).max(40) })).max(3).optional()

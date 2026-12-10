@@ -41,6 +41,18 @@ A dashboard card can show a note, a number with a unit, a chart, or live workspa
 
 ![A dashboard chart created through a faibots conversation](media/workspace-dashboard.png)
 
+## Import data and publish a report
+
+Open **Dashboard → Import CSV** to paste data or choose a local file. Pick a category column and up to four numeric series. Choose how to combine repeated categories and filter rows before publishing a chart. Check the matched row count and per-series totals in the preview. Blank measurements stay unavailable. A local CSV import creates a saved chart with its source and transformation details.
+
+Use the type filters or search by title to find cards. **Publish report** opens a page preview with the matching saved cards. Give the report a title, write an optional executive summary and choose the cards to include. **Publish to Library** freezes those values. Later dashboard edits leave that report intact. A bot can also publish its own saved cards from its current chat using the workspace permission prompt.
+
+**Library** collects published reports, saved project Pages and supported file outputs. Open a report to download one self-contained HTML page with its figures and readable data tables. Open the HTML in your browser to print or save a PDF. The Library is local to your workspace.
+
+![Delivery attainment, exceptions and the source chart on the Windows dashboard](media/client-dashboard.png)
+
+[Try the first-dashboard client kit](client-kit/README.md) · [دليل التقرير بالعربية](client-kit/quickstart-ar.md)
+
 ## When a bot needs your input
 
 A bot can ask a question while it works. Pick an option or write your own answer in the conversation. The answer goes back to the waiting bot so it can continue the same task. A tool permission prompt is a separate decision about what the bot may do.

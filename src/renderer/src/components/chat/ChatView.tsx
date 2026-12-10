@@ -156,6 +156,8 @@ function ChatHeader({ conv, onWho, onShare }: { conv: Conversation; onWho?: () =
       <IconButton
         icon={PanelRight}
         label={`Toggle details (${modKey}+Alt+B)`}
+        aria-expanded={detailsOpen}
+        aria-controls={detailsOpen ? 'chat-details' : undefined}
         active={detailsOpen}
         onClick={() => useUi.setState({ detailsOpen: !detailsOpen })}
       />

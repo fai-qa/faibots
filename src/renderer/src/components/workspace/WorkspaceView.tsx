@@ -2,6 +2,7 @@ import type { WorkspacePage } from '../../store/ui'
 import { DashboardPage, AnalyticsPage } from '../insights/WorkspaceInsights'
 import { WorkflowsView } from '../workflows/WorkflowsView'
 import { ScheduleView } from './ScheduleView'
+import { ContentLibrary } from './ContentLibrary'
 import { ThreadsView } from './ThreadsView'
 import { MarketplaceView, HelpView } from './WorkspaceResources'
 
@@ -12,6 +13,7 @@ export function WorkspaceView({ page }: { page: WorkspacePage }) {
     case 'workflows': return <WorkflowsView />
     case 'tasks': return <ThreadsView />
     case 'schedules': return <ScheduleView />
+    case 'library': return <ContentLibrary />
     case 'marketplace': return <MarketplaceView />
     case 'help': return <HelpView />
   }

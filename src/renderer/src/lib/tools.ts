@@ -88,6 +88,7 @@ export function toolTitle(name: string): string {
   if (mcp) return `Using ${mcp.server}`
   const titles: Record<string, string> = {
     ask_user: 'Asking you a question',
+    publish_dashboard_report: 'Publishing a report to Library',
     save_dashboard_card: 'Saving a dashboard card',
     list_dashboard_cards: 'Checking saved dashboard cards',
     shell: 'Running a command',

@@ -8,12 +8,15 @@ export function cardSeries(chart: ChartCard): PlotSeries[] {
   return [{ name: chart.seriesName ?? 'Value', values: chart.points.map(row => row.value) }, ...chart.series ?? []]
 }
 
+const exact = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 17 })
+const compactLarge = new Intl.NumberFormat(undefined, { notation: 'compact', maximumSignificantDigits: 3 })
+const compactSmall = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 3 })
+
 export function displayNumber(n: number, compact = false): string {
   const abs = Math.abs(n)
   if ((abs > 0 && abs < .00001) || abs >= 1e18) return compact ? n.toExponential(1) : n.toString()
   // Round-trip display of finite chart input rather than rounding fractions to zero.
-  return new Intl.NumberFormat(undefined, compact ? { notation: abs >= 10000 ? 'compact' : 'standard', maximumSignificantDigits: 3 }
-    : { maximumSignificantDigits: 17 }).format(n)
+  return (compact ? (abs >= 10000 ? compactLarge : compactSmall) : exact).format(n)
 }
 
 /** Scale in units of a power of ten before subtracting to keep very large mixed-sign data finite. */

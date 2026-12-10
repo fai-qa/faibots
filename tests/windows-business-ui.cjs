@@ -267,6 +267,8 @@ function runDesktop() {
           // Narrow drawer is temporary and returns keyboard focus to its toggle.
           const preference = (await readStored()).compactSidebar
           assert.equal(typeof preference, 'boolean', 'Desktop preference must be persisted before the resize check')
+          await require('./fixtures/keyboard-navigation.cjs').verifyKeyboardNavigation({ win, evaluate, key, until, click, clickSelector, invoke })
+          receipt.keyboardInspector = { visibleFocus: true, escape: true, arrowTabs: true, arrowRadios: true }
           win.setMinimumSize(400, 400)
           win.setSize(680, 720)
           await until(() => evaluate(`innerWidth<760&&${query('[data-sidebar-toggle]')}.getAttribute('aria-expanded')==='false'`), 'rendered narrow sidebar')
