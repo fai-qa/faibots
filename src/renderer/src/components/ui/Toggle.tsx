@@ -1,5 +1,6 @@
 import clsx from 'clsx'
 import type { ReactNode } from 'react'
+import { navigateChoices } from './choice-navigation'
 
 export function Toggle({
   checked,
@@ -75,13 +76,15 @@ export function Segmented<T extends string>({
   label: string
   size?: 'sm' | 'md'
 }) {
+  const activeIndex = Math.max(0, options.findIndex((option) => option.value === value))
   return (
-    <div role="radiogroup" aria-label={label} className="inline-flex shrink-0 rounded-lg bg-hover p-0.5">
-      {options.map((o) => (
+    <div role="radiogroup" aria-label={label} onKeyDown={navigateChoices} className="inline-flex shrink-0 rounded-lg bg-hover p-0.5">
+      {options.map((o, index) => (
         <button
           key={o.value}
           type="button"
           role="radio"
+          tabIndex={index === activeIndex ? 0 : -1}
           aria-checked={o.value === value}
           title={o.title}
           onClick={() => onChange(o.value)}

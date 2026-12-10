@@ -417,5 +417,12 @@ export const MIGRATIONS: string[] = [
   /* 37: workspace folders and paused workflow definitions. */ `
     alter table workflows add column folder text not null default '';
     alter table workflows add column paused integer not null default 0 check(paused in (0,1));
+  `,
+  /* 38: separately published, immutable dashboard snapshots. */ `
+    create table dashboard_reports (
+      id text primary key, title text not null, summary text not null, created_at integer not null,
+      card_count integer not null, cards text not null, request_key text not null unique
+    );
+    create table dashboard_report_receipts (request_key text primary key);
   `
 ]

@@ -38,7 +38,7 @@ export function dashboardHandlers(db: Db, bus: EventBus): Handlers {
     },
     'dashboard:edit': req => {
       const { id, fields } = z.object({ id: z.string().min(1).max(128), fields: cardFields }).parse(req)
-      const result = db.prepare('update dashboard_cards set title=?, content=?, updated_at=? where id=? and bot_id is null')
+      const result = db.prepare('update dashboard_cards set title=?, content=?, updated_at=max(updated_at+1,?) where id=? and bot_id is null')
         .run(fields.title, JSON.stringify(fields.content), Date.now(), id)
       if (!result.changes) throw new Error('This card is unavailable for manual editing. Use its source chat to update a bot-authored card.')
       bus.emit('dashboard:changed', {})
@@ -97,7 +97,7 @@ export function dashboardTool(db: Db, bus: EventBus) {
     source: 'faibots', activityLabel: 'Saving a dashboard card', defaultPermission: 'ask',
     schema: z.object({
       id: z.string().min(1).max(128).optional().describe('Existing card id for an update. Omit for a new card.'),
-      title: z.string().trim().min(1).max(100), content: authoredContent
+      title: z.string().trim().min(1).max(100), content: authoredContent.refine(value => value.kind !== 'chart' || !value.importInfo, 'Import receipts are created by the CSV importer.')
     }),
     summarize: req => `${req.id ? 'Update' : 'Add'} dashboard ${req.content.kind}: ${req.title}`,
     async execute(req, ctx) {
@@ -114,7 +114,7 @@ export function dashboardTool(db: Db, bus: EventBus) {
           }
           let id = req.id
           if (id) {
-            const edit = db.prepare(`update dashboard_cards set title=?,content=?,updated_at=?,turn_id=?
+            const edit = db.prepare(`update dashboard_cards set title=?,content=?,updated_at=max(updated_at+1,?),turn_id=?
               where id=? and bot_id=? and conversation_id=?`)
               .run(req.title, JSON.stringify(req.content), Date.now(), ctx.turnId, id, ctx.bot.id, ctx.conversation.id)
             if (!edit.changes) throw new Error('This card is unavailable to update here. List the cards saved by this bot in this chat to find a current card ID.')

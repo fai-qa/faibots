@@ -3,6 +3,8 @@
 
 import { calendarHistory } from '../routines/calendar-history'
 import { workflowHandlers } from '../workflows/service'
+import { contentLibraryHandlers } from '../content-library/files'
+import { reportHandlers } from '../dashboard/reports'
 import { dashboardHandlers } from '../dashboard/dashboard'
 import { taskMetadataHandlers } from '../activity/task-metadata'
 import { listActivity } from '../activity/activity'
@@ -40,6 +42,8 @@ export function buildHandlers(s: Services, getWindow: () => BrowserWindow | null
   return {
     ...workflowHandlers(s, store),
     ...dashboardHandlers(store.db, s.bus),
+    ...reportHandlers(store.db, s.bus),
+    ...contentLibraryHandlers(store.db),
     'preview:html-open': (request) => {
       const win = getWindow()
       if (!win || win.isDestroyed()) throw new Error('The faibots window is unavailable.')

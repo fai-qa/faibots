@@ -38,7 +38,7 @@ describe('createRuntimeServices', () => {
       'send_to_agent', 'list_bots', 'create_bot', 'pass_turn',
       'assign_to_agent', 'assignment_status', 'wait_for_assignment', 'cancel_assignment', 'group_work_snapshot',
       'plan_work', 'review_work',
-      'save_dashboard_card', 'list_dashboard_cards', 'read_handoff', 'read_project_result',
+      'save_dashboard_card', 'publish_dashboard_report', 'list_dashboard_cards', 'read_handoff', 'read_project_result',
       'create_routine', 'list_routines', 'delete_routine'
     ])
     expect(tools.find((t) => t.name === 'save_dashboard_card')).toMatchObject({ source: 'faibots', defaultPermission: 'ask' })

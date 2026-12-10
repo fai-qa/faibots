@@ -35,7 +35,7 @@ const desktopTools = [
   'ask_user',
   'read_file', 'list_dir', 'write_file', 'edit_file', 'preview_html', 'shell', 'send_to_agent', 'list_bots', 'create_bot', 'pass_turn',
   'assign_to_agent', 'assignment_status', 'wait_for_assignment', 'cancel_assignment', 'group_work_snapshot',
-  'plan_work', 'review_work', 'list_routines', 'read_handoff', 'read_project_result', 'save_dashboard_card', 'list_dashboard_cards'
+  'plan_work', 'review_work', 'list_routines', 'read_handoff', 'read_project_result', 'save_dashboard_card', 'list_dashboard_cards', 'publish_dashboard_report'
 ]
 const DESKTOP_BRIDGE_TOOLS = `{ ${desktopTools.map((tool) => `${tool} = { approval_mode = "approve" }`).join(', ')} }`
 const IMAGE_MIME = /^image\/(png|jpe?g|gif|webp)$/i
@@ -57,6 +57,7 @@ function artifactScope(turn: EngineTurn): string {
     admitted.has('ask_user') ? `When a user decision is needed to proceed in this chat, call mcp__${BRIDGE_SERVER}__ask_user and wait for the returned answer. You can offer choices and accept free text. A response does not authorize other tool actions.` : '',
     admitted.has('write_file') ? `When the current request requires a workspace file, use the admitted mcp__${BRIDGE_SERVER}__write_file tool through the app workspace and approval checks. Report a saved file only after the tool succeeds.` : '',
     admitted.has('preview_html') ? `When the current request requires an HTML preview of a saved workspace file, use the admitted mcp__${BRIDGE_SERVER}__preview_html tool. Report a created local preview only after the tool succeeds.` : '',
+    admitted.has('publish_dashboard_report') ? `When asked to publish a report, use mcp__${BRIDGE_SERVER}__publish_dashboard_report with your saved card ids from this chat in reading order. The result is a local Library snapshot.` : '',
     admitted.has('list_dashboard_cards') ? `Use mcp__${BRIDGE_SERVER}__list_dashboard_cards with a saved card id when asked to verify its contents.` : '',
     admitted.has('save_dashboard_card') ? `When asked to create or update a dashboard card, submit the requested data through mcp__${BRIDGE_SERVER}__save_dashboard_card. Submitting the call lets faibots present its native approval. Confirm the save only after the tool returns its card id.` : '',
     'Use only tools admitted for this turn and only within the current requested scope. If a tool is unavailable, denied or fails, report that actual limitation. Never use another tool or path to bypass a denial, sandbox restriction or approval requirement.'

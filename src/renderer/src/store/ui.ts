@@ -3,7 +3,7 @@
 import { create } from 'zustand'
 import type { Id } from '@shared/domain'
 
-export type WorkspacePage = 'dashboard' | 'workflows' | 'tasks' | 'schedules' | 'analytics' | 'marketplace' | 'help'
+export type WorkspacePage = 'dashboard' | 'workflows' | 'tasks' | 'schedules' | 'analytics' | 'marketplace' | 'library' | 'help'
 
 export type Route = { kind: Exclude<WorkspacePage, 'tasks'> } | { kind: 'tasks'; view?: 'activity' } | { kind: 'conversation'; id: Id } | { kind: 'project'; id: Id; pageId?: Id } | { kind: 'new-chat' } | { kind: 'home' } | { kind: 'settings'; section: SettingsSection }
 

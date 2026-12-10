@@ -6,6 +6,9 @@ const colors = ['var(--hue-blue-fg)', 'var(--hue-orange-fg)', 'var(--hue-cyan-fg
   'var(--hue-magenta-fg)', 'var(--hue-green-fg)', 'var(--hue-brown-fg)', 'var(--hue-gray-fg)']
 const dashes = ['', '7 3', '2 3', '8 3 2 3']
 const unitText = (n: number | null, unit?: string) => n === null ? 'Unavailable' : [displayNumber(n), unit].filter(Boolean).join(' ')
+const seriesKey = (color: string, index: number, type: string) => type === 'line' || type === 'area'
+  ? <svg viewBox="0 0 24 8" width="24" height="8" aria-hidden><path d="M1 4H23" fill="none" stroke={color} strokeWidth="2.5" strokeDasharray={dashes[index]} /></svg>
+  : <span aria-hidden className="inline-flex shrink-0 items-end gap-px">{Array.from({length:index+1},(_,i) => <i key={i} className="block h-2 w-0.5" style={{background:color}} />)}</span>
 const swatch = (color: string) => <span aria-hidden className="inline-block h-2 w-2 shrink-0 rounded-sm" style={{ background: color }} />
 
 export function DashboardChart({ chart, label = 'Chart' }: { chart: ChartCard; label?: string }) {
@@ -63,7 +66,7 @@ export function DashboardChart({ chart, label = 'Chart' }: { chart: ChartCard; l
   let position = 0
   return <figure aria-label={chartLabel} className="min-w-0 space-y-3">
     {type !== 'donut' && <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11.5px] text-fg-2">
-      {series.map((s,i) => <span key={i} className="inline-flex min-w-0 items-center gap-1.5 break-all">{swatch(colors[i]!)}{s.name}</span>)}
+      {series.map((s,i) => <span key={i} className="inline-flex min-w-0 items-center gap-1.5 break-all">{seriesKey(colors[i]!,i,type)}{s.name}</span>)}
       {chart.unit && <span className="ml-auto text-fg-3">{chart.unit}</span>}
     </div>}
     <div ref={frame} className="min-w-0">
@@ -105,20 +108,21 @@ export function DashboardChart({ chart, label = 'Chart' }: { chart: ChartCard; l
         })}
           {s.values[active] != null && <circle cx={x(active)} cy={y(s.values[active]!)} r={3.5} fill={colors[si]} stroke="var(--c-pane)" strokeWidth={1.5} />}
         </g>)}
-        {chart.points.map((p,i) => i % every === 0 && <text key={i} x={x(i)} y={h-4} textAnchor="middle" fill="var(--c-fg-2)" fontSize={10}>
+        {chart.points.map((p,i) => i % every === 0 && <text key={i} x={Math.min(w-32,Math.max(32,x(i)))} y={h-4} textAnchor="middle" fill="var(--c-fg-2)" fontSize={10}>
           {p.label.length > 11 ? p.label.slice(0,10)+'…' : p.label}
         </text>)}
       </svg>}
     </div>
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-control bg-sunken px-2.5 py-1.5 text-[12px]">
       <div className="flex min-w-0 max-w-full items-center gap-1">
-        <button type="button" disabled={active === 0} aria-label="Previous chart value" className="rounded p-1 disabled:opacity-30 hover:bg-hover" onClick={() => select(active-1)}><ChevronLeft size={13} /></button>
+        <button type="button" disabled={active === 0} aria-label="Previous chart value" className="inline-grid size-7 place-items-center rounded disabled:opacity-30 hover:bg-hover" onClick={() => select(active-1)}><ChevronLeft size={13} /></button>
         <strong className="break-words">{category.label}</strong>
-        <button type="button" disabled={active === chart.points.length-1} aria-label="Next chart value" className="rounded p-1 disabled:opacity-30 hover:bg-hover" onClick={() => select(active+1)}><ChevronRight size={13} /></button>
+        <button type="button" disabled={active === chart.points.length-1} aria-label="Next chart value" className="inline-grid size-7 place-items-center rounded disabled:opacity-30 hover:bg-hover" onClick={() => select(active+1)}><ChevronRight size={13} /></button>
       </div>
       {series.map((s,i) => <span key={i} className="inline-flex flex-wrap items-center gap-1.5 text-fg-2">{swatch(colors[i]!)}
         {series.length > 1 ? s.name+' ' : ''}<span className="font-medium tabular-nums text-fg">{unitText(s.values[active] ?? null, chart.unit)}</span></span>)}
     </div>
+    {chart.importInfo && <p className="break-words text-[12px] text-fg-2">{chart.importInfo.source} · {chart.importInfo.matchedRows.toLocaleString()} of {chart.importInfo.inputRows.toLocaleString()} rows · {chart.importInfo.aggregation} by {chart.importInfo.category}{chart.importInfo.filter ? ' · '+chart.importInfo.filter : ''}</p>}
     <details className="text-[11.5px] text-fg-2">
       <summary className="flex w-fit cursor-pointer list-none items-center gap-1.5 rounded hover:text-fg"><Table2 size={13} />Chart values<ChevronDown size={12} /></summary>
       <div className="mt-2 max-h-48 overflow-auto"><table className="w-full text-left tabular-nums">

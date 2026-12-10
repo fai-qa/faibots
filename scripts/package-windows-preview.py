@@ -17,10 +17,12 @@ Build {commit}
 
 Extract the whole ZIP. Double-click Open faibots.cmd.
 Keep the app folder next to the launcher. This local preview is unsigned.
-Open WORKSPACE.md for dashboards, workflows, schedules and analytics.
+Open WORKSPACE.md for dashboards, reports, workflows, schedules and analytics.
+Open client-kit/README.md for a dashboard exercise with a CSV and an importable workflow.
 See Capability guide.md for meetings, reviewed changes, recipes and local plugins.
 
-Open Settings > Models & providers and test a provider you already use.
+For bot tasks, open Settings > Models & providers. Choose Check account for
+Codex, or use the test action for your configured API provider.
 Choose its model in the profile for fai. For a trial with fictional quotes,
 create a project and give fai this job in chat.
 
@@ -67,6 +69,8 @@ def assemble(app, target):
             archive.write(docs / "CAPABILITIES.md", f"{TOP}/Capability guide.md")
             archive.write(docs / "CONNECTIONS.md", f"{TOP}/CONNECTIONS.md")
             archive.write(docs / "WORKSPACE.md", f"{TOP}/WORKSPACE.md")
+            for name in ("README.md", "quickstart-ar.md", "weekly-deliveries.csv", "delivery-review.faibots-workflow.json", "doha-delivery-review.html"):
+                archive.write(docs / "client-kit" / name, f"{TOP}/client-kit/{name}")
             workspace_guide = (docs / "WORKSPACE.md").read_text(encoding="utf-8")
             images = re.findall(r"!?\[[^\]\n]*\]\((media/[\w.-]+)\)", workspace_guide)
             for image in sorted(set(images)):

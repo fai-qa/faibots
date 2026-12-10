@@ -1,3 +1,5 @@
+import { CONTENT_LIBRARY_CHANNELS, type ContentLibraryInvoke } from './content-library'
+import { REPORT_CHANNELS, type ReportInvoke } from './dashboard-report'
 import { DASHBOARD_CHANNELS, type DashboardInvoke } from './dashboard'
 import { WORKFLOW_CHANNELS, type WorkflowInvokeMap } from './workflows'
 import { MARKETPLACE_CHANNELS, type MarketplaceInvoke } from './marketplace'
@@ -125,7 +127,7 @@ export interface ArtifactWithRevisions {
   content?: string
 }
 
-export interface InvokeMap extends DashboardInvoke, WorkflowInvokeMap, ConnectorAuthInvoke, HtmlPreviewInvoke, MarketplaceInvoke, KnowledgeReviewInvoke, CaptureInvoke, MeetingInvoke, PluginInvoke, ActivityInvoke, TaskMetadataInvoke, SkillReviewInvoke, ContentInvoke, TurnContextInvoke, SessionInvoke, ImprovementInvoke, EscalationInvoke, ExchangeActivityInvoke {
+export interface InvokeMap extends ContentLibraryInvoke, ReportInvoke, DashboardInvoke, WorkflowInvokeMap, ConnectorAuthInvoke, HtmlPreviewInvoke, MarketplaceInvoke, KnowledgeReviewInvoke, CaptureInvoke, MeetingInvoke, PluginInvoke, ActivityInvoke, TaskMetadataInvoke, SkillReviewInvoke, ContentInvoke, TurnContextInvoke, SessionInvoke, ImprovementInvoke, EscalationInvoke, ExchangeActivityInvoke {
   'work:list': { req: { conversationId: Id }; res: WorkBrief[] }
   'work:scope': { req: { conversationId: Id; id: Id }; res: WorkScope }
   'work:decide': { req: WorkReply & { conversationId: Id }; res: WorkBrief }
@@ -295,7 +297,7 @@ export type EventChannel = keyof EventMap
 
 export const INVOKE_CHANNELS = [
   ...HTML_PREVIEW_CHANNELS,
-  ...MARKETPLACE_CHANNELS, ...DASHBOARD_CHANNELS, ...WORKFLOW_CHANNELS,
+  ...MARKETPLACE_CHANNELS, ...DASHBOARD_CHANNELS, ...REPORT_CHANNELS, ...CONTENT_LIBRARY_CHANNELS, ...WORKFLOW_CHANNELS,
   ...CONNECTOR_AUTH_CHANNELS, ...KNOWLEDGE_CHANNELS, ...CAPTURE_CHANNELS, ...MEETING_CHANNELS, ...PLUGIN_CHANNELS, ...TASK_METADATA_CHANNELS, ...SKILL_REVIEW_CHANNELS, 'activity:list', 'bots:preview-recipe',
   ...CONTENT_CHANNELS,
   'work:list', 'work:scope', 'work:decide',

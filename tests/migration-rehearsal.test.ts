@@ -53,6 +53,8 @@ const LATEST = MIGRATIONS.length
 const TABLES: { name: string; since: number; cols: string[]; order: string }[] = [
   { name: 'workflows', since: WORKFLOW_VERSION, cols: ['id','name','revision','steps','updated_at'], order: 'id' },
   { name: 'workflow_runs', since: WORKFLOW_VERSION, cols: ['id','workflow_id','name','revision','status','started_at','updated_at','snapshot'], order: 'id' },
+  { name: 'dashboard_reports', since: 38, cols: ['id','title','summary','created_at','card_count','cards','request_key'], order: 'id' },
+  { name: 'dashboard_report_receipts', since: 38, cols: ['request_key'], order: 'request_key' },
   { name: 'dashboard_cards', since: DASHBOARD_VERSION, cols: ['id','title','content','position','wide','updated_at','bot_id','conversation_id','turn_id'], order: 'id' },
   { name: 'dashboard_tool_receipts', since: DASHBOARD_VERSION, cols: ['invocation','card_id'], order: 'invocation' },
   { name:'meetings', since:28, cols:['id','bot_id','data'], order:'id' },
@@ -256,6 +258,11 @@ function seed(db: DatabaseSync, v: number): void {
     run('insert into workflows(id,name,revision,steps,updated_at) values (?,?,2,?,2)', `workflow-${t}`, name, JSON.stringify(steps))
     run(`insert into workflow_runs(id,workflow_id,name,revision,status,started_at,updated_at,snapshot)
       values (?,?,?,2,'waiting',1,2,?)`, `workflow-run-${t}`, `workflow-${t}`, name, JSON.stringify(snapshot))
+  }
+  if (v >= 38) {
+    const snapshot = [{title:'Reviewed',updatedAt:2,content:{kind:'number',value:0}}]
+    run('insert into dashboard_reports values (?,?,?,?,?,?,?)', 'report-'+t, 'Reviewed', 'Summary', 2, 1, JSON.stringify(snapshot), 'request-'+t)
+    run('insert into dashboard_report_receipts values (?)', 'request-'+t)
   }
   if (v >= DASHBOARD_VERSION) {
     const origin = [`conv-${t}`, `bot-${t}`, `turn-${t}`, `act-${t}`]

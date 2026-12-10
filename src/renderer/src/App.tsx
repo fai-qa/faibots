@@ -1,6 +1,6 @@
 import clsx from 'clsx'
 import { MessageSquarePlus, Plus } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { refreshLiveFreshness, useData } from './store/data'
 import { navigate, useUi } from './store/ui'
 import { boot } from './store/actions'
@@ -110,11 +110,11 @@ function Shell() {
           )}
         </ErrorBoundary>
         {showDetails && (
-          <div className={clsx(floating ? 'absolute inset-y-0 right-0 z-30 shadow-modal' : 'flex')}>
+          <DetailsFrame floating={floating}>
             <ErrorBoundary compact>
               <DetailsPane />
             </ErrorBoundary>
-          </div>
+          </DetailsFrame>
         )}
       </main>
       <CommandPalette />
@@ -126,6 +126,45 @@ function Shell() {
       <Toasts />
     </div>
   )
+}
+
+function DetailsFrame({ floating, children }: { floating: boolean; children: React.ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const panel = ref.current
+    const main = panel?.parentElement
+    if (!floating || !panel || !main) return
+    const opener = document.activeElement
+    const toggle = main.querySelector<HTMLElement>('[aria-controls="chat-details"]')
+    // The popup is modeless. Moving back to a chat control reveals that control immediately.
+    const focusChat = (event: FocusEvent) => {
+      if (event.target instanceof HTMLElement && !panel.contains(event.target)) useUi.setState({ detailsOpen: false })
+    }
+    main.addEventListener('focusin', focusChat)
+    if (!document.querySelector('[aria-modal="true"]')) {
+      const initialFocus = panel.querySelector<HTMLElement>('[aria-label="Close details"]') ?? panel
+      initialFocus.focus({ preventScroll: true })
+    }
+    return () => {
+      main.removeEventListener('focusin', focusChat)
+      if (!panel.contains(document.activeElement)) return
+      requestAnimationFrame(() => {
+        if (document.activeElement !== document.body) return
+        const target = opener instanceof HTMLElement && opener !== document.body && opener.isConnected ? opener : toggle
+        target?.focus()
+      })
+    }
+  }, [floating])
+
+  return <div id="chat-details" ref={ref} tabIndex={-1}
+    className={clsx(floating ? 'absolute inset-y-0 right-0 z-30 shadow-modal' : 'flex')}
+    onKeyDown={(event) => {
+      if (floating && event.key === 'Escape' && !event.defaultPrevented && event.currentTarget.contains(event.target as Node) && !document.querySelector('[aria-modal="true"]')) {
+        event.preventDefault()
+        event.stopPropagation()
+        useUi.setState({ detailsOpen: false })
+      }
+    }}>{children}</div>
 }
 
 function HomeView() {

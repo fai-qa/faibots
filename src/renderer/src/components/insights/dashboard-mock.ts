@@ -1,10 +1,31 @@
+import type { DashboardReport, ReportInvoke } from '@shared/dashboard-report'
 import { cardFields } from '@shared/dashboard-validation'
 import { initialDashboardCards, type DashboardInvoke } from '@shared/dashboard'
 
-type Handlers = { [C in keyof DashboardInvoke]: (req: DashboardInvoke[C]['req']) => DashboardInvoke[C]['res'] }
+type Ops = DashboardInvoke & ReportInvoke
+type Handlers = { [C in keyof Ops]: (req: Ops[C]['req']) => Ops[C]['res'] }
 export function dashboardMockHandlers(changed: () => void): Handlers {
   const cards = initialDashboardCards()
+  const reports = new Map<string, DashboardReport>()
   return {
+    'reports:list': () => Array.from(reports.values(), ({cards: _cards, ...summary}) => summary).reverse(),
+    'reports:get': ({id}) => {
+      const report = reports.get(id)
+      if (!report) throw Error('Report unavailable.')
+      return structuredClone(report)
+    },
+    'reports:publish': req => {
+      const selected = req.cards.map(ref => {
+        const card = cards.find(c => c.id === ref.id && c.updatedAt === ref.updatedAt)
+        if (!card || card.content.kind === 'live') throw Error('The card is unavailable.')
+        return {title:card.title,content:structuredClone(card.content),updatedAt:card.updatedAt}
+      })
+      const summary = {id:req.requestId,title:req.title,summary:req.summary,createdAt:Date.now(),cardCount:selected.length}
+      reports.set(summary.id,{...summary,cards:selected})
+      changed()
+      return summary
+    },
+    'reports:remove': ({id}) => {reports.delete(id); changed()},
     'dashboard:list': () => structuredClone(cards),
     'dashboard:add': req => {
       if (cards.length >= 200) throw new Error('The dashboard holds 200 cards.')

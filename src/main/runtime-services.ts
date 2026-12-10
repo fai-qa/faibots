@@ -14,6 +14,7 @@ import { createMissionRunService } from './routines/mission-run'
 import { routineTools } from './routines/routine-tools'
 import { createRoutineService } from './routines/routines'
 import { createWebhookServer } from './routines/webhook-server'
+import { publishDashboardReportTool } from './dashboard/reports'
 import { dashboardTool, listDashboardCardsTool } from './dashboard/dashboard'
 import type { PlatformStore } from './store'
 
@@ -29,6 +30,7 @@ export function createRuntimeServices(deps: Omit<Services, 'providers' | 'runtim
   for (const tool of runtime.assignments.tools()) deps.tools.register(tool)
   for (const tool of workBriefTools(deps.store as PlatformStore, deps.bus, deps)) deps.tools.register(tool)
   deps.tools.register(dashboardTool((deps.store as PlatformStore).db, deps.bus))
+  deps.tools.register(publishDashboardReportTool((deps.store as PlatformStore).db, deps.bus))
   deps.tools.register(listDashboardCardsTool((deps.store as PlatformStore).db))
   deps.tools.register(escalationTool(deps.store as PlatformStore, deps))
   deps.tools.register(projectResultTool(deps.store as PlatformStore, deps))

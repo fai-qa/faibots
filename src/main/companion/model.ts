@@ -12,6 +12,7 @@ export function companionBounds(area: { x: number; y: number; width: number; hei
 }
 
 const toolLabels: Record<string, string> = {
+  publish_dashboard_report: 'Publishing a report to Library',
   save_dashboard_card: 'Saving a dashboard card', list_dashboard_cards: 'Checking saved dashboard cards',
   read_file: 'Reading a file', write_file: 'Writing a file',
   ask_user: 'Preparing a question', send_to_agent: 'Contacting a teammate', run_command: 'Running a command'
