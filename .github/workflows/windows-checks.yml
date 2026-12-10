@@ -98,3 +98,9 @@ jobs:
         run: |
           node tests/windows-theme-smoke.cjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Check the native Windows title bar, menus and snapping
+        timeout-minutes: 3
+        shell: pwsh
+        run: |
+          node tests/windows-titlebar-smoke.cjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

@@ -50,12 +50,24 @@ it('previews routine tasks without importing and Cancel has no import effect', a
   expect(mocks.invoke).not.toHaveBeenCalled()
 })
 
+it('shows a local sample before import and opens the prompt as an unsent first draft on request', async () => {
+  const example = { prompt: 'Compare 38 deliveries with a target of 40.', result: '38 of 40 deliveries met 95% of the target.' }
+  const withExample = { ...request, preview: { ...request.preview, example } }
+  await act(async () => root.render(<RecipeImportDialog marketplace={withExample} onClose={() => {}} />))
+  expect(document.body.textContent).toContain('Sample input' + example.prompt)
+  expect(document.body.textContent).toContain('Example result' + example.result)
+  expect(mocks.invoke).not.toHaveBeenCalled()
+  await click('Create bot with sample draft')
+  expect(mocks.invoke.mock.calls.map(([channel]) => channel)).toEqual(['marketplace:import'])
+  expect(mocks.openBot).toHaveBeenCalledWith('created', example.prompt)
+})
+
 it('leaves routines out by default and sends the choice only after explicit selection', async () => {
   await act(async () => root.render(<RecipeImportDialog marketplace={request} onClose={() => {}} />))
-  await click('Create bot from recipe')
+  await click('Create bot')
   expect(mocks.invoke).toHaveBeenCalledWith('marketplace:import', { token: request.token, options: { connectorNames: [] } })
   await act(async () => root.render(<RecipeImportDialog key="selected" marketplace={request} onClose={() => {}} />))
-  await selectRoutines(); await click('Create bot from recipe')
+  await selectRoutines(); await click('Create bot')
   expect(mocks.invoke).toHaveBeenLastCalledWith('marketplace:import', { token: request.token, options: { connectorNames: [], includeRoutines: true } })
 })
 
@@ -65,7 +77,7 @@ it('exports routine definitions only after selection and re-previews a changed c
   expect(routineChoice().checked).toBe(false)
   await click('Preview export')
   expect(mocks.invoke).toHaveBeenLastCalledWith('bots:export-recipe', { id: bot.id, options: {} })
-  expect(button('Save recipe')).toBeDefined()
+  expect(button('Save bot file')).toBeDefined()
   await selectRoutines()
   expect(button('Preview export')).toBeDefined()
   await click('Preview export')

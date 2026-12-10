@@ -391,6 +391,18 @@ describe('Codex engine', () => {
     expect(fake.runs[1]!.resumed).toBe('t1')
   })
 
+  it('starts a fresh read-only Codex thread when a workspace mode caps an existing shell grant', async () => {
+    const dm = setup([done('workspace-write'), done('reviewed')], { toolPermissions: { shell: 'always' } })
+    await h.send(dm.id, 'First draft')
+    expect(fake.runs[0]!.threadOptions?.sandboxMode).toBe('workspace-write')
+    h.services.store.settings.update({ permissionPreset: 'review' })
+    await h.send(dm.id, 'Review the revision')
+    expect(fake.runs[1]!.resumed).toBeUndefined()
+    expect(fake.runs[1]!.threadOptions?.sandboxMode).toBe('read-only')
+    expect(fake.runs[1]!.options.configOverrides).toContain('features.shell_tool=false')
+    expect(h.services.store.bots.get(bot.id)?.toolPermissions.shell).toBe('always')
+  })
+
   it('uses a read-only sandbox when the bot may never run commands, and a stored key when there is one', async () => {
     const dm = setup([[agentMessage('m', 'ok')]], { toolPermissions: { shell: 'never' } }, 'sk-codex-key')
     await h.send(dm.id, 'look around')

@@ -8,10 +8,11 @@ import { openSettings, navigate, useUi, type WorkspacePage } from '../../store/u
 import { Button } from '../ui/Button'
 import { Select, TextInput } from '../ui/Field'
 import { ConnectorsSection } from '../settings/ConnectorsSection'
+import { PluginsTab } from '../settings/PluginsTab'
 import { SkillsTab } from '../details/SkillsTab'
 import { WorkspacePageFrame } from './WorkspacePageFrame'
 
-function BundledRecipes() {
+function BundledBots() {
   const catalog = useAsync(() => invoke('marketplace:list', undefined), [])
   const [search, setSearch] = useState('')
   const [reviewing, setReviewing] = useState(false)
@@ -19,23 +20,23 @@ function BundledRecipes() {
   const rows = (catalog.data ?? []).filter(r => [r.name, r.label, r.description].some(s => s.toLowerCase().includes(q)))
   const review = async (id: string) => {
     setReviewing(true)
-    try { await run('marketplace:review', { id }, 'Could not open the recipe review.') }
+    try { await run('marketplace:review', { id }, 'Could not open the bot review.') }
     finally { setReviewing(false) }
   }
   return <div className="space-y-4">
     <div className="flex flex-wrap items-center gap-3">
-      <TextInput aria-label="Search recipes" placeholder="Search recipes by name or task" value={search} onChange={e => setSearch(e.target.value)} className="max-w-md" />
-      {catalog.data && <span className="text-xs text-fg-3">{rows.length} recipes</span>}
+      <TextInput aria-label="Search bots" placeholder="Find a bot by name or task" value={search} onChange={e => setSearch(e.target.value)} className="max-w-md" />
+      {catalog.data && <span className="text-xs text-fg-3">{rows.length} {rows.length === 1 ? 'bot' : 'bots'}</span>}
     </div>
-    {catalog.loading && <p role="status">Loading recipes…</p>}
+    {catalog.loading && <p role="status">Loading bots…</p>}
     {catalog.error && <p role="alert">{catalog.error} <button className="underline" onClick={catalog.reload}>Retry</button></p>}
     <ul className="grid gap-3 md:grid-cols-2">
       {rows.map(r => <li key={r.id} className="flex flex-col items-start gap-2 rounded-xl border border-line-soft p-4">
         <h2 className="font-semibold">{r.name}</h2><p className="flex-1 text-ui text-fg-3">{r.description}</p>
-        <Button size="sm" disabled={reviewing} aria-label={'Review ' + r.name} onClick={() => void review(r.id)}>Review recipe</Button>
+        <Button size="sm" disabled={reviewing} aria-label={'Review ' + r.name} onClick={() => void review(r.id)}>Review bot</Button>
       </li>)}
     </ul>
-    {catalog.data && !rows.length && <p className="text-ui text-fg-3">{search ? 'No matching recipes.' : 'No bundled recipes are available in this build.'}</p>}
+    {catalog.data && !rows.length && <p className="text-ui text-fg-3">{search ? 'No matching bots. Try a job like “draft a reply” or a name like “Business User”.' : 'No bots are available in this build.'}</p>}
   </div>
 }
 
@@ -52,12 +53,12 @@ function BotSkills() {
 }
 
 export function MarketplaceView() {
-  const [section, setSection] = useState<'Recipes' | 'Apps' | 'Skills'>('Recipes')
+  const [section, setSection] = useState<'Bots' | 'Apps' | 'Plugins' | 'Skills'>('Bots')
   return <WorkspacePageFrame title="Marketplace">
     <div className="flex gap-1 border-b border-line-soft pb-2" role="group" aria-label="Marketplace sections">
-      {(['Recipes', 'Apps', 'Skills'] as const).map(s => <Button key={s} size="sm" variant={section === s ? 'primary' : 'ghost'} aria-pressed={section === s} onClick={() => setSection(s)}>{s}</Button>)}
+      {(['Bots', 'Apps', 'Plugins', 'Skills'] as const).map(s => <Button key={s} size="sm" variant={section === s ? 'primary' : 'ghost'} aria-pressed={section === s} onClick={() => setSection(s)}>{s}</Button>)}
     </div>
-    {section === 'Recipes' ? <BundledRecipes /> : section === 'Apps' ? <ConnectorsSection /> : <BotSkills />}
+    {section === 'Bots' ? <BundledBots /> : section === 'Apps' ? <ConnectorsSection /> : section === 'Plugins' ? <PluginsTab /> : <BotSkills />}
   </WorkspacePageFrame>
 }
 
@@ -67,7 +68,7 @@ const guides: Array<{ page: WorkspacePage; name: string; guide: string }> = [
   { page: 'tasks', name: 'Find a conversation', guide: 'Search threads, check unread work or open the task activity view to follow a handoff.' },
   { page: 'schedules', name: 'Plan recurring work', guide: 'Choose the bot that will own a routine, set its prompt and cadence, then review its planned dates and recorded runs.' },
   { page: 'analytics', name: 'Understand usage', guide: 'Filter by bot and time period to see turns, errors and the token counts your providers report.' },
-  { page: 'marketplace', name: 'Add a recipe, app or skill', guide: 'Review a bundled bot before importing it. Open Apps to configure a connector or Skills to choose what a bot can use.' }
+  { page: 'marketplace', name: 'Add a bot, app or skill', guide: 'Choose a bot for a task and review its instructions before adding it. Open Apps to configure a connector or Skills to choose what a bot can use.' }
 ]
 
 export function HelpView() {

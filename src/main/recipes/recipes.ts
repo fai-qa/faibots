@@ -1,5 +1,6 @@
 // Recipes contain portable instructions, never provider credentials or connector configuration.
 import { z } from 'zod'
+import { marketplaceExample } from '../marketplace/catalog'
 import { AVATAR_SHAPES, BOT_COLORS, MAX_SKILL_CHARS, MAX_SKILLS_PER_BOT, MAX_ROUTINES_PER_BOT, MAX_ROUTINE_PROMPT_CHARS, MIN_ROUTINE_INTERVAL_MINUTES, type BotRecipe, type Id } from '@shared/domain'
 import { MAX_RECIPE_BYTES, type RecipePreview, type RecipeTransferOptions } from '@shared/recipes'
 import type { McpHost, RecipeService, Store } from '../contracts'
@@ -61,10 +62,10 @@ const optionsSchema = z.object({
 
 function parseRecipe(input: unknown): BotRecipe {
   let json: string | undefined
-  try { json = JSON.stringify(input) } catch { throw new Error('This is not a faibots bot recipe: invalid JSON.') }
-  if (!json || Buffer.byteLength(json, 'utf8') > MAX_RECIPE_BYTES) throw new Error('Recipes must be smaller than 5 MB.')
+  try { json = JSON.stringify(input) } catch { throw new Error('This is not a faibots bot file: invalid JSON.') }
+  if (!json || Buffer.byteLength(json, 'utf8') > MAX_RECIPE_BYTES) throw new Error('Bot files must be 5 MB or smaller.')
   const parsed = recipeSchema.safeParse(input)
-  if (!parsed.success) throw new Error('This is not a faibots bot recipe: ' + z.prettifyError(parsed.error))
+  if (!parsed.success) throw new Error('This is not a faibots bot file: ' + z.prettifyError(parsed.error))
   return parsed.data
 }
 
@@ -74,6 +75,7 @@ export function createRecipeService(deps: {
   const { store, memory, skills, mcp } = deps
   const previewRecipe = (input: unknown): RecipePreview => {
     const recipe = parseRecipe(input)
+    const example = marketplaceExample(input, recipe.profile.name)
     const servers = mcp.list().map(s => s.server)
     const defaults = store.settings.get().toolPermissions
     const all = recipe.connectorScope === 'all' || (recipe.connectorScope === undefined && !recipe.mcpServers.length)
@@ -83,15 +85,15 @@ export function createRecipeService(deps: {
       return { name, status: matches.length > 1 ? 'ambiguous' : !matches.length ? 'missing' : matches[0]!.enabled ? 'available' : 'disabled' }
     })
     return {
-      recipe, connectors,
+      recipe, connectors, ...(example && { example }),
       memory: { profile: recipe.memory.filter(m => m.tier === 'profile').length, log: recipe.memory.filter(m => m.tier === 'log').length },
       permissions: Object.entries(recipe.toolPermissions ?? {}).map(([toolName, requested]) => ({ toolName, requested,
         effective: defaults[toolName] === 'never' || requested === 'never' ? 'never' : 'ask',
         ...(defaults[toolName] === 'never' && { locked: true }) })),
       warnings: [
-        'Provider accounts, keys, connector commands and chat history are not imported. Choose a model after import.',
+        'Provider accounts, keys, connector commands and chat history are not imported. Check the model in Profile before chatting.',
         'Review the instructions and any included memory before sharing. Free text may contain personal information.',
-        ...(all ? ['This recipe uses all connectors. Choose the local connectors to give the new bot.'] : []),
+        ...(all ? ['This bot requests all connectors. Choose the local connectors to give the new bot.'] : []),
         ...(connectors.some(c => c.status !== 'available') ? ['Missing, disabled or ambiguous connectors will be omitted.'] : []),
         'Imported tool overrides ask for approval or deny access. Other tools use your local defaults.',
         ...(recipe.routines?.length ? ['Routine definitions are optional and import disabled, with webhooks off. Nothing is scheduled until you review and enable it.',
@@ -131,12 +133,12 @@ export function createRecipeService(deps: {
       const preview = previewRecipe(input), recipe = preview.recipe
       const available = preview.connectors.filter(c => c.status === 'available')
       const selected = options.connectorNames ?? available.map(c => c.name)
-      if (selected.some(name => !available.some(c => c.name === name))) throw new Error('Choose only available recipe connectors.')
+      if (selected.some(name => !available.some(c => c.name === name))) throw new Error('Choose only available connectors for this bot.')
       const byName = new Map(mcp.list().map(s => [s.server.name.toLowerCase(), s.server.id]))
       const permissions = Object.fromEntries(preview.permissions.map(p => [p.toolName, p.effective]))
       for (const [name, mode] of Object.entries(options.permissionOverrides ?? {})) {
-        if (!Object.hasOwn(permissions, name)) throw new Error('Only recipe tool permissions can be changed during import.')
-        if (mode !== 'never' && preview.permissions.some(p => p.toolName === name && p.locked)) throw new Error('Local denied permissions cannot be changed by a recipe.')
+        if (!Object.hasOwn(permissions, name)) throw new Error('Only permissions requested by the bot can be changed during import.')
+        if (mode !== 'never' && preview.permissions.some(p => p.toolName === name && p.locked)) throw new Error('Local denied permissions cannot be changed during bot import.')
         permissions[name] = mode
       }
       const bot = store.bots.create({

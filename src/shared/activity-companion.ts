@@ -12,9 +12,14 @@ export interface CompanionItem {
 }
 export interface CompanionSnapshot {
   items: CompanionItem[]
+  dock?: CompanionDockView
   theme?: AppSettings['theme']
   chat?: CompanionChat
 }
+export interface CompanionDockView { side: 'left' | 'right'; offset: number }
+export type CompanionMove =
+  | { type: 'start' | 'move' | 'finish'; x: number; y: number }
+  | { type: 'cancel' | 'enter' | 'leave' | 'left' | 'right' | 'up' | 'down' | 'center' }
 export interface CompanionMessage {
   id: string
   who: 'self' | 'bot'
@@ -29,6 +34,7 @@ export interface CompanionChat {
   fullReview: boolean
 }
 export interface CompanionBridge {
+  move(action: CompanionMove): Promise<void>
   state(): Promise<CompanionSnapshot>
   subscribe(listener: (state: CompanionSnapshot) => void): () => void
   open(key: string): Promise<void>

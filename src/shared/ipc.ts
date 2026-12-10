@@ -187,6 +187,7 @@ export interface InvokeMap extends ContentLibraryInvoke, ReportInvoke, Dashboard
   'tools:list': { req: { botId?: Id }; res: ToolInfo[] }
   /** botId omitted = global default. mode null = remove override. */
   'tools:set-permission': { req: { toolName: string; botId?: Id; mode: PermissionMode | null }; res: void }
+  'tools:set-preset': { req: { botId?: Id; preset: import('./permission-presets').PermissionPreset | null }; res: AppSettings }
 
   // MCP connectors
   'mcp:list': { req: void; res: { server: McpServerConfig; status: McpServerStatus }[] }
@@ -314,7 +315,7 @@ export const INVOKE_CHANNELS = [
   'questions:respond',
   'memory:list', 'memory:add', 'memory:update', 'memory:delete', 'memory:get-profile', 'memory:set-profile',
   'skills:list', 'skills:get', 'skills:save', 'skills:delete', 'skills:import-files', 'skills:rescan',
-  'tools:list', 'tools:set-permission',
+  'tools:list', 'tools:set-permission', 'tools:set-preset',
   'mcp:list', 'mcp:save', 'mcp:delete', 'mcp:restart', 'mcp:tools', 'mcp:import',
   'providers:list', 'providers:save', 'providers:delete', 'providers:test', 'providers:models',
   'secrets:list', 'secrets:set', 'secrets:delete',

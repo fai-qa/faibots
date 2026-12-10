@@ -15,7 +15,7 @@
 import { createHash } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import type { CodexOptions, Input, ThreadEvent, ThreadItem, ThreadOptions, UserInput } from '@openai/codex-sdk'
-import type { PermissionMode } from '@shared/domain'
+import { activePermissionPreset, resolveToolAccess } from '@shared/permission-presets'
 import type { Store, ToolBridge } from '../contracts'
 import { DEFAULT_MODEL_ALIAS } from '../providers/catalog'
 import { codexEnv, findCodexBinary, withPathDirs } from '../providers/external'
@@ -105,12 +105,17 @@ function commandText(item: Extract<ThreadItem, { type: 'command_execution' }>): 
 
 export function createCodexEngine(deps: CodexEngineDeps): TurnEngine {
   const makeCodex = deps.codex ?? createScopedCodex
+  const bindingFor = (turn: EngineTurn) => {
+    const mode = activePermissionPreset(deps.store.settings.get(), turn.bot.id)
+    return chatBinding(turn) + (mode === 'configured' ? '' : ':tool-mode:' + mode)
+  }
 
   const attempt = async (turn: EngineTurn, resume: string | undefined): Promise<{ produced: boolean; error?: Error }> => {
     const { recorder, route } = turn
     const workspace = turn.toolContext.workspaceDir
     const bot = deps.store.bots.get(turn.bot.id) ?? turn.bot
-    const shellMode: PermissionMode | undefined = bot.toolPermissions['shell'] ?? deps.store.settings.get().toolPermissions['shell']
+    const shellMode = resolveToolAccess(deps.store.settings.get(), bot, 'shell', 'ask').mode
+    const binding = bindingFor(turn)
     const { text, newEntries, replayedEntries } = turnPrompt(turn, deps.store, !resume)
 
     const bridge = await deps.bridge.open(turn.toolContext)
@@ -262,13 +267,13 @@ export function createCodexEngine(deps: CodexEngineDeps): TurnEngine {
         case 'thread.started':
           if (threadId && event.thread_id !== threadId) previous = undefined
           threadId = event.thread_id
-          turn.saveContext({ engineSessionId: event.thread_id, engineBinding: chatBinding(turn) })
+          turn.saveContext({ engineSessionId: event.thread_id, engineBinding: binding })
           return
         case 'turn.started':
           // Codex has accepted the input, so the block it carried is delivered: only now remember it.
           started = true
           // A killed or cancelled process may have consumed tokens and emitted no final receipt.
-          turn.saveContext({ engineBinding: chatBinding(turn), systemHash: hash, codexUsageBaseline: undefined })
+          turn.saveContext({ engineBinding: binding, systemHash: hash, codexUsageBaseline: undefined })
           recorder.phase('thinking')
           return
         case 'item.started':
@@ -334,7 +339,7 @@ export function createCodexEngine(deps: CodexEngineDeps): TurnEngine {
       let resume = turn.context.engineSessionId
       // Older CLI threads retain their original host instructions. Replay faibots history
       // into a fresh scoped thread once, including when the old thread had no route binding.
-      if (resume && turn.context.engineBinding !== chatBinding(turn)) {
+      if (resume && turn.context.engineBinding !== bindingFor(turn)) {
         turn.saveContext({ engineSessionId: undefined, engineBinding: undefined, systemHash: undefined })
         resume = undefined
       }

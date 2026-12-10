@@ -1,12 +1,17 @@
 /* The window surrounding these surfaces is transparent on the Windows desktop. */
 html, body, #root { height: 100%; width: 100%; background: transparent; overflow: hidden; }
 #root { display: grid; align-items: center; }
-main { display: flex; align-items: center; justify-content: flex-end; gap: 6px; width: 100%; padding: 0 4px; }
+main { display: flex; align-items: center; justify-content: flex-end; gap: 6px; width: 100%; padding-left: 4px; }
+main[data-edge="left"] { flex-direction: row-reverse; padding-left: 0; padding-right: 4px; }
 .pill, .detail, .mini-chat { border: 1px solid var(--c-line-strong); box-shadow: var(--shadow-pop); }
 .pill { flex: 0 0 68px; display: flex; flex-direction: column; align-items: center; background: var(--c-elevated); border-radius: 24px; overflow: hidden; }
+main[data-edge="right"] .pill { border-right: 0; border-radius: 24px 0 0 24px; }
+main[data-edge="left"] .pill { border-left: 0; border-radius: 0 24px 24px 0; }
 button { cursor: pointer; }
 .activity:hover, .detail:hover, .actions button:hover { background-color: var(--c-hover); }
-.activity { display: flex; flex-direction: column; align-items: center; width: 100%; padding: 7px 0 8px; }
+.activity { display: flex; flex-direction: column; align-items: center; width: 100%; padding: 7px 0 8px; cursor: grab; touch-action: none; user-select: none; }
+.activity:active { cursor: grabbing; }
+.activity:focus-visible { outline-offset: -3px; }
 .identity, .specialist { max-width: 57px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .identity { font-size: 12px; line-height: 14px; font-weight: 650; }
 .specialist, .status, .next, .mini-message > span, .mini-message small, .mini-empty { color: var(--c-fg-2); }

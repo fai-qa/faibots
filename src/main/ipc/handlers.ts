@@ -216,6 +216,21 @@ export function buildHandlers(s: Services, getWindow: () => BrowserWindow | null
     // Tools
     'tools:list': ({ botId }) => s.tools.info(botId),
     'tools:set-permission': ({ toolName, botId, mode }) => s.tools.setPermission(toolName, mode, botId),
+    'tools:set-preset': ({ botId, preset }) => {
+      let patch: Partial<import('@shared/domain').AppSettings>
+      if (botId !== undefined) {
+        if (!s.store.bots.get(botId)) throw new Error('Bot not found')
+        const botPermissionPresets = { ...s.store.settings.get().botPermissionPresets }
+        if (preset) botPermissionPresets[botId] = preset
+        else delete botPermissionPresets[botId]
+        patch = { botPermissionPresets }
+      } else {
+        patch = { permissionPreset: preset ?? 'configured' }
+      }
+      const settings = s.store.settings.update(patch)
+      s.bus.emit('settings:changed', { settings })
+      return settings
+    },
 
     // MCP
     'mcp:list': () => s.mcp.list(),

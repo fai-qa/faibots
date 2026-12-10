@@ -86,7 +86,7 @@ describe('RecipeService', () => {
     } as unknown as BotRecipe)
     expect(bot.name).toBe('Mini')
     expect(bot.mcpServerIds).toEqual([])
-    expect(() => recipes.importRecipe({ format: 'something-else' } as unknown as BotRecipe)).toThrow(/not a faibots bot recipe/)
+    expect(() => recipes.importRecipe({ format: 'something-else' } as unknown as BotRecipe)).toThrow(/not a faibots bot file/)
   })
 
   it('leaves out connectors the user does not have', () => {
@@ -136,7 +136,7 @@ describe('RecipeService', () => {
     expect(restricted.mcpServerIds).toEqual([])
     expect(restricted.toolPermissions.execute).toBe('never')
     expect(() => recipes.importRecipe(recipe, { connectorNames: ['Missing'] })).toThrow(/available/)
-    expect(() => recipes.importRecipe(recipe, { permissionOverrides: { invented: 'ask' } })).toThrow(/Only recipe/)
+    expect(() => recipes.importRecipe(recipe, { permissionOverrides: { invented: 'ask' } })).toThrow(/Only permissions requested/)
     expect(() => recipes.importRecipe(recipe, { permissionOverrides: { execute: 'always' } } as never)).toThrow()
   })
 
@@ -245,7 +245,7 @@ describe('RecipeService', () => {
     const schedule = { kind: 'monthly', time: '10:00', dayOfMonth: 1, months: [1, 4, 7, 10], ...patch }
     const recipe = { format: 'faibots.bot-recipe', version: 2, profile: { name: 'Invalid calendar' },
       routines: [{ name: 'Month check', prompt: 'Read the selected notes', schedule }] }
-    expect(() => recipes.importRecipe(recipe, { includeRoutines: true })).toThrow(/not a faibots bot recipe/)
+    expect(() => recipes.importRecipe(recipe, { includeRoutines: true })).toThrow(/not a faibots bot file/)
     expect(store.bots.list()).toHaveLength(count)
   })
 
@@ -275,7 +275,7 @@ describe('RecipeService', () => {
   ])('rejects an unsupported or invalid portable schedule before creating a bot: %j', schedule => {
     const before = store.bots.list().length
     const input = { format: 'faibots.bot-recipe', version: 1, profile: { name: 'Invalid task' }, routines: [{ name: 'Task', prompt: 'Do work', schedule }] }
-    expect(() => recipes.importRecipe(input, { includeRoutines: true })).toThrow(/not a faibots bot recipe/)
+    expect(() => recipes.importRecipe(input, { includeRoutines: true })).toThrow(/not a faibots bot file/)
     expect(store.bots.list()).toHaveLength(before)
   })
 

@@ -129,8 +129,15 @@ function childEnv(server: McpServerConfig): Record<string, string> {
   return env
 }
 
-const expandedHeaders = (server: McpServerConfig) =>
-  Object.fromEntries(Object.entries(server.headers ?? {}).map(([k, v]) => [k, expandEnv(v)]))
+export function expandedHeaders(server: Pick<McpServerConfig, 'headers'>) {
+  return Object.fromEntries(Object.entries(server.headers ?? {}).map(([name, value]) => {
+    const resolved = expandEnv(value)
+    if (name.toLowerCase() === 'authorization' && /^Bearer\s*$/i.test(resolved)) {
+      throw new Error('The access token is missing. Configure the environment variable in the connection settings and restart faibots.')
+    }
+    return [name, resolved]
+  }))
+}
 
 /** The real connector: stdio child process, or Streamable HTTP with an SSE fallback. */
 export const defaultConnector = async (server: McpServerConfig, makeClient: () => Client, oauth?: { provider: OAuthClientProvider; fetch: typeof fetch }): Promise<{ client: Client; stderrTail?: () => string }> => {

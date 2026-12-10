@@ -17,6 +17,7 @@
 // Every turn that reaches a model is written to the turn log with what started it (user, group,
 // agent, routine) and its tokens. Automatic turns (agent, routine) first check the bot's daily run
 // limit, so a routine or a chatty bot cannot spend a whole allowance unattended.
+import { resolveToolAccess } from '@shared/permission-presets'
 
 import { createHash, randomUUID } from 'node:crypto'
 import { join } from 'node:path'
@@ -977,7 +978,7 @@ export class Orchestrator implements Runtime, CollabRuntime {
       }
       if (cancelAfterReview.length) {
         const cancel = turnTools.find(tool=>tool.name==='cancel_assignment')
-        const permission = store.bots.get(bot.id)?.toolPermissions.cancel_assignment ?? store.settings.get().toolPermissions.cancel_assignment ?? cancel?.defaultPermission
+        const permission = resolveToolAccess(store.settings.get(), store.bots.get(bot.id) ?? bot, 'cancel_assignment', cancel?.defaultPermission ?? 'ask').mode
         if (cancel && permission==='always' && !signal.aborted) {
           for (const id of cancelAfterReview) this.assignments.abort(id)
         } else recorder.event('Cancellation permission changed. Check the remaining assignments before continuing.')

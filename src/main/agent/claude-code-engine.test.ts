@@ -240,7 +240,26 @@ describe('Claude Code engine', () => {
     expect(options.maxTurns).toBe(50)
   })
 
+  it('blocks Claude native mutations in Explore only even with an earlier grant', async () => {
+    const decisions: Record<string, unknown> = {}
+    const dm = setup([async function* ({ options }) {
+      const hook = options.hooks!.PreToolUse![0]!.hooks[0]!
+      const signal = new AbortController().signal
+      for (const tool of ['Read', 'Write', 'Bash', 'Agent']) {
+        decisions[tool] = await hook({ hook_event_name: 'PreToolUse', tool_name: tool,
+          tool_input: { file_path: join(options.cwd!, 'draft.html') }, tool_use_id: tool, session_id: 's', transcript_path: '', cwd: options.cwd! } as never, tool, { signal })
+      }
+      yield init('s')
+      yield result('s')
+    }], { toolPermissions: { shell: 'always', write_file: 'always' } })
+    h.services.store.settings.update({ botPermissionPresets: { [bot.id]: 'explore' } })
+    await h.send(dm.id, 'Review this file')
+    for (const name of ['Write', 'Bash', 'Agent']) expect(decisions[name]).toMatchObject({ hookSpecificOutput: { permissionDecision: 'deny' } })
+    expect(decisions.Read).toMatchObject({ hookSpecificOutput: { permissionDecision: 'allow' } })
+  })
+
   it('lets the turn read its own attachment files, but not the rest of the shared attachment folder', async () => {
+
     const outputs: Record<string, unknown> = {}
     const store = '/data/attachments'
     const dm = setup([

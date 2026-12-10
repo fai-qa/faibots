@@ -130,7 +130,7 @@ function Palette() {
                 runItem(shown[active])
               }
             }}
-            placeholder="Jump to a bot, group or setting"
+            placeholder="Jump to a bot, group, module or setting"
             aria-label="Jump to"
             className="h-12 flex-1 bg-transparent text-[14px] text-fg outline-none placeholder:text-fg-4"
           />

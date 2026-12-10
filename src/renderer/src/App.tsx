@@ -7,6 +7,7 @@ import { boot } from './store/actions'
 import { useCurrentConversation } from './lib/hooks'
 import { useGlobalHotkeys } from './lib/hotkeys'
 import { useTheme } from './lib/theme'
+import { WindowTitleBar } from './components/window/WindowTitleBar'
 import { modKey } from './lib/format'
 import { Character } from './components/avatar/BotAvatar'
 import { ChatView } from './components/chat/ChatView'
@@ -41,6 +42,12 @@ function useWindowWidth(): number {
 }
 
 export function App() {
+  const desktop=window.faiWindowMenu
+  if (!desktop) return <AppContent />
+  return <div className="flex h-full min-h-0 flex-col"><WindowTitleBar api={desktop}/><div className="min-h-0 flex-1"><AppContent/></div></div>
+}
+
+function AppContent() {
   const status = useData((s) => s.status)
   const bootError = useData((s) => s.bootError)
   const theme = useData((s) => s.settings?.theme ?? 'system')

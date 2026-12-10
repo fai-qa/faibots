@@ -2,6 +2,7 @@
 // (no Electron preload). It behaves like the real backend closely enough to click through
 // every screen: bots stream replies with conv:delta, groups run rounds where some bots pass,
 // a bot asks another bot for help in an exchange, and risky tools wait for approval cards.
+import { resolveToolAccess } from '@shared/permission-presets'
 
 import {
   DEFAULT_GROUP_SETTINGS,
@@ -186,7 +187,7 @@ export function createMockBridge(): FaiBotsBridge {
 
   function permissionFor(bot: Bot, toolName: string): PermissionMode {
     const def = db.tools.find((t) => t.name === toolName)
-    return bot.toolPermissions[toolName] ?? db.settings.toolPermissions[toolName] ?? def?.defaultPermission ?? 'ask'
+    return resolveToolAccess(db.settings, bot, toolName, def?.defaultPermission ?? 'ask').mode
   }
 
   function rootOf(c: Conversation): Conversation | undefined {
@@ -294,12 +295,13 @@ export function createMockBridge(): FaiBotsBridge {
     for (const card of cards) {
       updateEntry(card, { approval: { ...card.approval!, ...(aborted ? { status: 'expired' } : { status: 'resolved', decision }) } })
     }
-    if (!aborted && (decision === 'always' || decision === 'never')) {
+    const current = resolveToolAccess(db.settings, bot, toolName, 'ask')
+    if (!aborted && ((decision === 'always' && !current.limit && current.mode !== 'never') || decision === 'never')) {
       bot.toolPermissions = { ...bot.toolPermissions, [toolName]: decision === 'always' ? 'always' : 'never' }
       emitBots()
     }
     if (aborted) throw new Stopped()
-    return decision
+    return permissionFor(bot, toolName) === 'never' ? 'deny' : decision
   }
 
   async function shellFlow(c: Conversation, bot: Bot, command: string, signal: AbortSignal): Promise<void> {
@@ -682,7 +684,9 @@ export function createMockBridge(): FaiBotsBridge {
       )
     return [...db.tools, ...mcpTools].map((t) => ({
       ...t,
-      effectivePermission: bot?.toolPermissions[t.name] ?? db.settings.toolPermissions[t.name] ?? t.defaultPermission
+      effectivePermission: resolveToolAccess(db.settings, bot, t.name, t.defaultPermission).mode,
+      autoAllowedInWorkspace: 'autoAllowedInWorkspace' in t && t.autoAllowedInWorkspace === true &&
+        !resolveToolAccess(db.settings, bot, t.name, t.defaultPermission).limit
     }))
   }
 
@@ -1221,6 +1225,17 @@ export function createMockBridge(): FaiBotsBridge {
 
     // Tools -----------------------------------------------------------------
     'tools:list': ({ botId }) => toolsFor(botId),
+    'tools:set-preset': ({ botId, preset }) => {
+      if (botId !== undefined) {
+        mustBot(botId)
+        const local = { ...db.settings.botPermissionPresets }
+        if (preset) local[botId] = preset
+        else delete local[botId]
+        db.settings.botPermissionPresets = local
+      } else db.settings.permissionPreset = preset ?? 'configured'
+      emit('settings:changed', { settings: db.settings })
+      return db.settings
+    },
     'tools:set-permission': ({ toolName, botId, mode }) => {
       if (botId) {
         const bot = mustBot(botId)

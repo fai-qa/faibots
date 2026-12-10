@@ -446,6 +446,11 @@ export interface SecretInfo {
 // ---------------------------------------------------------------------------
 
 export interface AppSettings {
+  /** Absent on older profiles, which show every workspace module. */
+  hiddenWorkspaceModules?: string[]
+  /** Optional limits over existing tool overrides. Older profiles use their configured permissions. */
+  permissionPreset?: import('./permission-presets').PermissionPreset
+  botPermissionPresets?: Record<Id, import('./permission-presets').PermissionPreset>
   theme: 'system' | 'light' | 'dark'
   /** Colour 1:1 bubbles with the bot's colour. */
   botColorInChat: boolean

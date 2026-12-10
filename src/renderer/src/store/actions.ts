@@ -16,7 +16,7 @@ import {
   upsertEntry,
   useData
 } from './data'
-import { navigate, toast, useUi, type Draft } from './ui'
+import { navigate, setDraft, toast, useUi, type Draft } from './ui'
 
 // ---------------------------------------------------------------------------
 // Boot and push events
@@ -178,12 +178,14 @@ export async function run<C extends InvokeChannel>(channel: C, req: InvokeMap[C]
 // Conversations
 // ---------------------------------------------------------------------------
 
-export async function openBot(botId: Id): Promise<void> {
+export async function openBot(botId: Id, initialDraft?: string): Promise<void> {
   const existing = findDm(useData.getState().conversations, botId)
-  if (existing) return navigate({ kind: 'conversation', id: existing.id })
-  const conv = await attempt('conv:open-dm', { botId }, "Couldn't open the chat.")
+  const conv = existing ?? await attempt('conv:open-dm', { botId }, "Couldn't open the chat.")
   if (!conv) return
-  upsertConversation(conv)
+  if (!existing) upsertConversation(conv)
+  if (initialDraft && !useUi.getState().drafts[conv.id]) {
+    setDraft(conv.id, { text: initialDraft, attachmentPaths: [] })
+  }
   navigate({ kind: 'conversation', id: conv.id })
 }
 

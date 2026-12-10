@@ -59,8 +59,8 @@ export function MarketplaceImportHost() {
     <p role="alert" className="text-[12.5px] text-danger-fg">{error}</p>
   </Dialog>
   if (!request) return null
-  return <Dialog title={request.kind === 'error' ? 'Could not open marketplace recipe' : 'Bot imported'} onClose={() => { if (!busy) void dismiss() }}
+  return <Dialog title={request.kind === 'error' ? 'Could not open marketplace bot' : 'Bot imported'} onClose={() => { if (!busy) void dismiss() }}
     footer={<><Button disabled={busy} onClick={() => void dismiss()}>Close</Button>{request.kind === 'complete' && <Button variant="primary" disabled={busy} onClick={() => { void openBot(request.botId); void dismiss() }}>Open bot</Button>}</>}>
-    <p role={request.kind === 'error' ? 'alert' : undefined} className="text-[12.5px] text-fg-2">{request.kind === 'error' ? request.message : `${request.name} was imported. Choose a model in Profile before chatting.`}</p>
+    <p role={request.kind === 'error' ? 'alert' : undefined} className="text-[12.5px] text-fg-2">{request.kind === 'error' ? request.message : `${request.name} is in your workspace. Open the bot to review its profile and send the first message.`}</p>
   </Dialog>
 }

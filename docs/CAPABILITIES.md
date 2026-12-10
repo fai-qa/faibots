@@ -19,31 +19,33 @@ The desktop preview supports inline CSS, JavaScript and embedded images. It is i
 
 The browser-only UI demonstration offers a static preview, clearly labelled. Interactive previews run in the desktop app. Publishing a snapshot to a conversation does not deploy a website or make it public, and illustrative scores are not measured business results.
 
-## Transfer a bot recipe
+<a id="transfer-a-bot-recipe"></a>
 
-In **Profile**, choose **Export recipe**. Profile memory, remembered facts and **Include routine definitions** are optional and off by default. Choose **Preview export**, review the included instructions, then **Save recipe**.
+## Share or import a bot
 
-Choose **Import recipe** to select a local recipe JSON file, up to 5 MB. The preview shows its profile, skills, optional memory and routines, local connector matches and tool permission changes. Select the memory and connectors you want and choose approval or denial for the listed tool overrides. Under **Optional routines**, **Import routine definitions (N)** is unchecked by default. Review the selected content, then **Create bot from recipe**. Choose the new bot’s model in **Profile**.
+In **Profile**, choose **Export bot**. Profile memory, remembered facts and **Include routine definitions** are optional and off by default. Choose **Preview export**, review the included instructions, then **Save bot file**.
+
+Choose **Import bot** to select a local faibots JSON file, up to 5 MB. The preview shows its profile, skills, optional memory and routines, local connector matches and tool permission changes. Select the memory and connectors you want and choose approval or denial for the listed tool overrides. Under **Optional routines**, **Import routine definitions (N)** is unchecked by default. Review the selected content, then **Create bot**. Choose the new bot’s model in **Profile**.
 
 Routine definitions contain tasks and schedules, interpreted in the receiving computer's local time. Imported routines and their webhooks are turned off. Review task paths, commands, model and tool access before enabling them. Routine IDs, webhook tokens, execution history and acceptance receipts are not transferred.
 
 For a monthly or quarterly task, choose a local time, a day of the month and the months in which it runs. Dates beyond the end of a shorter month run on its last day. Choose every month for a monthly task or pick the four months that match your quarter.
 
-Exports that include calendar routines use recipe format version 2. To share a file with faibots 1.0.2, export without routine definitions. Profiles containing calendar routines require a version of faibots with calendar scheduling.
+Bot files with monthly routines use format version 2. One-time routines use format version 3. To share a file with faibots 1.0.2, export without routine definitions. Profiles containing calendar routines require a version of faibots with calendar scheduling.
 
-Missing, disabled or ambiguous connectors are omitted. A local denial remains denied. Importing creates a new bot and does not run its instructions. Version 1 recipes remain supported.
+Missing, disabled or ambiguous connectors are omitted. A local denial remains denied. Importing creates a new bot and does not run its instructions. Existing version 1 bot files remain supported.
 
-Recipes exclude provider accounts, keys, connector commands and chat history. Instructions, selected memory and optional routine tasks are free text: review them for personal information before sharing the file. Exporting or importing definitions does not execute or schedule them automatically.
+Bot files exclude provider accounts, keys, connector commands and chat history. Instructions, selected memory and optional routine tasks are free text: review them for personal information before sharing the file. Exporting or importing definitions does not execute or schedule them automatically.
 
 ## Add a marketplace bot
 
-Open a bot in the website's **Marketplace**, review its instructions and skills, then choose **Add to faibots**. If your browser asks to open faibots, confirm the application choice. In the desktop app, review the recipe and choose **Create bot from recipe**. Select a model in the new bot's **Profile** before using it.
+Open a bot in the website's **Marketplace**, review its instructions and skills, then choose **Add to faibots**. If your browser asks to open faibots, confirm the application choice. In the desktop app, review the bot and choose **Create bot**. Choose **Create bot with sample draft** to place its sample in chat, edit it and send it yourself. Select a model in the new bot's **Profile** before using it.
 
-The catalogue contains original fai role recipes. Some recipes include optional routines that start disabled. Import creates a local bot for review and leaves provider accounts, memory and connector access unset. A marketplace link selects a recipe already bundled with the app and checks its version and digest. Downloaded marketplace JSON uses the same review and import flow.
+Each marketplace bot has a job, instructions and skills you can review. Some bots include optional routines that start disabled. Import creates a local bot for review and leaves provider accounts, memory and connector access unset. A marketplace link selects a bot already bundled with the app and checks its version and digest. Downloaded marketplace JSON uses the same review and import flow.
 
-If the browser does not open the app, expand **Add it another way** on the same detail page and choose **Download recipe JSON**. Open faibots, choose **Profile → Import recipe**, select the saved file, review it and choose **Create bot from recipe**. This also works with the portable preview or a development copy that has no registered website link handler. Keep the detail page open while installing an updated app. Open the installed app once after setup to register its website link handler, then return and try **Add to faibots** again; installation alone does not transfer a pending selection. Test profiles with an explicit data directory never register the handler.
+If the browser does not open the app, expand **Add it another way** on the same detail page and choose **Download bot file**. Open faibots, choose **Profile → Import bot**, select the saved file, review it and choose **Create bot**. This also works with the portable preview or a development copy that has no registered website link handler. Keep the detail page open while installing an updated app. Open the installed app once after setup to register its website link handler, then return and try **Add to faibots** again; installation alone does not transfer a pending selection. Test profiles with an explicit data directory never register the handler.
 
-The website may offer newer recipes than your installed app. Their app links show an error without creating a bot. Choose **Download recipe JSON** on the recipe's detail page and use **Profile → Import recipe** to add a version 1 recipe to an older app, or update faibots and reopen its app link. Cancelling the desktop review leaves your bots unchanged. Repeated delivery of a pending link reuses the same review.
+The website may offer newer bots than your installed app. Their app links show an error without creating a bot. Choose **Download bot file** on the bot’s detail page and use **Profile → Import bot** to add a compatible bot file to an older app, or update faibots and reopen its app link. Cancelling the desktop review leaves your bots unchanged. Repeated delivery of a pending link reuses the same review.
 
 ## Review skills and knowledge
 

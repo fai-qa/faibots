@@ -1,12 +1,13 @@
 // Real Windows companion, production main/preloads/renderer and loopback model in a disposable profile.
 const assert = require('node:assert/strict')
 const { spawnSync } = require('node:child_process')
-const { mkdirSync, mkdtempSync, writeFileSync } = require('node:fs')
+const { mkdirSync, mkdtempSync, readFileSync, writeFileSync } = require('node:fs')
 const { tmpdir } = require('node:os')
 const { dirname, join, resolve } = require('node:path')
 const { setTimeout: delay } = require('node:timers/promises')
 const { pathToFileURL } = require('node:url')
 const { startFixture } = require('./fixtures/desktop-metrics-model.cjs')
+const { moveCompanion } = require('./fixtures/companion-dock.cjs')
 const root = resolve(__dirname, '..')
 const result = 'Done. The weekly delivery summary is ready for your team.'
 const quitWorkflow = 'Queued workflow at quit'
@@ -26,6 +27,7 @@ async function until(check, label) {
 async function desktop() {
   const { app, BrowserWindow, nativeTheme, screen, shell } = require('electron')
   const profile = process.argv.at(-1)
+  const restore = process.argv.includes('--verify-dock')
   assert.equal(dirname(resolve(profile)), resolve(tmpdir()))
   assert(profile.startsWith(join(tmpdir(), 'faibots-companion-smoke-')) && process.argv.includes('--user-data-dir=' + profile))
   app.setPath('userData', profile)
@@ -55,7 +57,11 @@ async function desktop() {
       try {
         await until(() => run('Boolean(document.querySelector(\'textarea[aria-label="Message fai"]\'))'), 'initial chat')
         const provider = await invoke('providers:save', {kind:'openai-compatible',label:'Local demo',baseUrl:url,defaultModelId:'local-measure',enabled:true})
-        const specialist = await invoke('bots:create', {name:'Dispatch', model:{providerId:provider.id,modelId:'local-measure'}})
+        if (restore) {
+          const settings=await invoke('settings:get')
+          await invoke('settings:update',{background:{...settings.background,activityCompanion:true}})
+        }
+        const specialist = await invoke('bots:create', {name:restore?'Dock check':'Dispatch', model:{providerId:provider.id,modelId:'local-measure'}})
         const chat = await invoke('conv:open-dm', {botId:specialist.id})
         const send = nonce => invoke('conv:send', {conversationId:chat.id,text:'Prepare a delivery note for this week.',mentions:[],mentionsEveryone:false,attachmentPaths:[],clientNonce:nonce})
         main.show(); main.focus()
@@ -69,9 +75,15 @@ async function desktop() {
         assert(prefs.contextIsolation && prefs.sandbox && !prefs.nodeIntegration)
         assert(overlay.isAlwaysOnTop())
         const area = screen.getDisplayMatching(main.getBounds()).workArea, bounds = overlay.getBounds()
-        assert.equal(bounds.x + bounds.width, area.x + area.width - 8)
+        if (restore) {
+          assert.deepEqual(bounds,JSON.parse(readFileSync(join(profile,'dock-smoke.json'),'utf8')),'dock restored after full process relaunch')
+          assert.equal(await panel('document.querySelector("main").dataset.edge'),'left')
+          first.done();server.close();app.quit();return
+        }
+        assert.equal(bounds.x + bounds.width, area.x + area.width)
+        assert(await panel('Math.abs(document.querySelector(".pill").getBoundingClientRect().right-innerWidth)<1'),'visible capsule is flush right')
         assert.equal(bounds.y, area.y + Math.floor((area.height - bounds.height)/2))
-        assert(await panel('!window.faibots && !window.require && Object.keys(window.faiCompanion).sort().join() === "back,dismiss,full,newChat,open,respond,send,state,subscribe"'))
+        assert(await panel('!window.faibots && !window.require && Object.keys(window.faiCompanion).sort().join() === "back,dismiss,full,move,newChat,open,respond,send,state,subscribe"'))
         assert(await panel('!!document.querySelector(\'.fai-avatar[aria-label="fai"] .fai-avatar__vector\')'))
         assert(await panel('!!document.querySelector(\'[aria-label^="Open Dispatch"]\')'))
         assert(await run('window.faibots.invoke("companion:new-chat").then(()=>false,()=>true)'))
@@ -111,6 +123,7 @@ async function desktop() {
         await panel('document.querySelector(".add").click()')
         await until(() => run('!!document.querySelector(\'section[aria-label="New chat"]\')'), 'new chat action')
         main.hide()
+        await moveCompanion({overlay,main,area,panel,until,profile})
         first.done()
         await until(() => panel('document.body.textContent.includes("Waiting for your answer")'), 'held question')
         assert(!(await panel('document.body.textContent')).includes(secretQuestion))
@@ -247,9 +260,11 @@ else {
   const codexHome = join(profile,'disposable-codex')
   mkdirSync(codexHome)
   writeFileSync(join(codexHome,'config.toml'),'cli_auth_credentials_store = "ephemeral"\ncheck_for_update_on_startup = false\n')
-  const child = spawnSync(electron,[__filename,'--user-data-dir='+profile,profile],{stdio:'inherit',windowsHide:true,timeout:95_000, env:{...process.env,FAIBOTS_SMOKE_ELECTRON:electron,CODEX_HOME:codexHome}})
-  if (child.error) throw child.error
-  assert.equal(child.status,0,'Native companion evidence in '+profile)
+  for (const flags of [[],['--verify-dock']]) {
+    const child=spawnSync(electron,[__filename,'--user-data-dir='+profile,...flags,profile],{stdio:'inherit',windowsHide:true,timeout:95_000,env:{...process.env,FAIBOTS_SMOKE_ELECTRON:electron,CODEX_HOME:codexHome}})
+    if (child.error) throw child.error
+    assert.equal(child.status,0,'Native companion evidence in '+profile)
+  }
   const { DatabaseSync } = require('node:sqlite')
   const db = new DatabaseSync(join(profile,'faibots.db'),{readOnly:true})
   try {
