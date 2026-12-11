@@ -4,15 +4,15 @@ Your AI team. One conversation.
 
 faibots is an open-source (MIT) Windows x64 app. Use a supported AI provider or a local model, and give the work to a team of specialist bots in one conversation.
 
-[![Recorded in a faibots development build with a test model.](docs/media/faibots-demo-film.gif)](https://github.com/fai-qa/faibots/releases/latest)
+[![faibots 1.3.0 demo showing the Dashboard and a connected product launch workflow](docs/media/faibots-dashboard-workflows-v1-3.gif)](https://fai-qa.github.io/faibots/assets/proof/faibots-dashboard-workflows-v1-3.mp4)
 
 **New in 1.3.0** · Build a workflow on the canvas. Drag a line from a bot step, add an approval, then choose which app action runs after you approve. You can test a saved step with sample input and see its result before running the whole workflow. [Try it with a short delivery brief](docs/WORKSPACE.md#try-it-with-a-short-brief)
 
-**From a task to work you can use.**
+**Give your launch an AI team.**
 
-Recorded in a faibots development build with a test model.
+See the Dashboard and follow a launch brief through specialist bots, conditional routing and human approval. The demo was recorded in faibots 1.3.0 using a fictional launch.
 
-Download the latest release from the [Releases page](https://github.com/fai-qa/faibots/releases/latest). [Watch the 33-second film](https://fai-qa.github.io/faibots/assets/proof/faibots-demo-film.mp4)
+[Download faibots for Windows](https://github.com/fai-qa/faibots/releases/latest) · [Watch the full demo](https://fai-qa.github.io/faibots/assets/proof/faibots-dashboard-workflows-v1-3.mp4)
 
 The Windows installer is unsigned, so Windows SmartScreen may warn you: choose **More info**, then **Run anyway**. You can check your download against the release’s [SHA-256 checksums](https://github.com/fai-qa/faibots/releases/latest/download/SHA256SUMS.txt).
 
