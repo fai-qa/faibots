@@ -187,7 +187,7 @@ async function checkDesktop(window, app, mode, profile, diagnostics) {
     await waitEmpty()
     passed('reopen preserves the same bot and original skill contents without reimport')
     emit(protocolUrl, true)
-    await waitDialog('Review marketplace recipe')
+    await waitDialog('Review marketplace bot')
     assert.equal((await invoke('bots:list')).length, proof.count)
     await click('Cancel')
     await waitEmpty()
@@ -196,7 +196,7 @@ async function checkDesktop(window, app, mode, profile, diagnostics) {
     return
   }
 
-  await waitDialog('Review marketplace recipe')
+  await waitDialog('Review marketplace bot')
   const initialBots = await invoke('bots:list'), providers = await invoke('providers:list')
   assert.equal(initialBots.filter(bot => bot.isPrimary).length, 1)
   assert(!initialBots.some(bot => bot.name === entry.recipe.profile.name))
@@ -211,12 +211,12 @@ async function checkDesktop(window, app, mode, profile, diagnostics) {
   await click('Cancel')
   await waitEmpty()
   assert.equal((await invoke('bots:list')).length, initialBots.length)
-  await assert.rejects(invoke('marketplace:import', { token: first.token }), /Review this marketplace recipe/)
+  await assert.rejects(invoke('marketplace:import', { token: first.token }), /Review this marketplace bot/)
   passed('cancelling preview creates nothing and invalidates the cancelled token')
 
   emit(protocolUrl, true)
   emit(protocolUrl)
-  await waitDialog('Review marketplace recipe')
+  await waitDialog('Review marketplace bot')
   const retry = await invoke('marketplace:pending')
   assert.equal(retry.kind, 'recipe')
   assert.notEqual(retry.token, first.token)
@@ -225,14 +225,14 @@ async function checkDesktop(window, app, mode, profile, diagnostics) {
   assert.equal((await invoke('bots:list')).length, initialBots.length)
   passed('warm duplicate delivery opens a fresh review; stale cancellation cannot dismiss it')
 
-  await assert.rejects(invoke('marketplace:import', { token: retry.token, options: { permissionOverrides: { 'not-in-recipe': 'ask' } } }), /Only recipe tool permissions/)
+  await assert.rejects(invoke('marketplace:import', { token: retry.token, options: { permissionOverrides: { 'not-in-recipe': 'ask' } } }), /Only permissions requested by the bot/)
   assert.equal((await invoke('marketplace:pending')).token, retry.token)
   assert.equal((await invoke('bots:list')).length, initialBots.length)
   passed('failed import validation leaves the review retryable without partial bot creation')
 
   // Use the actual button, then duplicate the same IPC request to test both guards.
   const results = await evaluate(`(async () => {
-    const button = [...document.querySelectorAll('[role=dialog] button')].find(node => node.textContent.trim() === 'Create bot from recipe')
+    const button = [...document.querySelectorAll('[role=dialog] button')].find(node => node.textContent.trim() === 'Create bot')
     if (!button || button.disabled) throw new Error('The import button is unavailable')
     button.click(); button.click()
     return await Promise.all([
@@ -255,10 +255,10 @@ async function checkDesktop(window, app, mode, profile, diagnostics) {
   ]
   for (const url of invalid) {
     emit(url)
-    await waitDialog('Could not open marketplace recipe')
+    await waitDialog('Could not open marketplace bot')
     const rejected = await invoke('marketplace:pending')
     assert.equal(rejected.kind, 'error')
-    await assert.rejects(invoke('marketplace:import', { token: rejected.token }), /Review this marketplace recipe/)
+    await assert.rejects(invoke('marketplace:import', { token: rejected.token }), /Review this marketplace bot/)
     await click('Close')
     await waitEmpty()
     await assertStored(proof)

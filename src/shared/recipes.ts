@@ -14,6 +14,7 @@ export interface RecipeTransferOptions {
 
 export interface RecipePreview {
   recipe: BotRecipe
+  example?: { prompt: string; result?: string; deliverable?: string }
   memory: { profile: number; log: number }
   connectors: Array<{ name: string; status: 'available' | 'missing' | 'disabled' | 'ambiguous' }>
   permissions: Array<{ toolName: string; requested: PermissionMode; effective: PermissionMode; locked?: boolean }>

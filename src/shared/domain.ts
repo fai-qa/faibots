@@ -34,6 +34,12 @@ export interface ModelRoute {
   modelId: string
   /** Reasoning effort where the provider supports it. */
   effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max'
+  /** Explicit processing tier. Omit to use the provider's default speed. */
+  speed?: 'fast' | 'ultrafast'
+  /** Present on preferences saved against this model's catalog. Older effort settings retain their original behavior. */
+  preferencesVersion?: 1
+  /** Effective model and connection when these preferences were verified, for temporary catalog outages. */
+  preferencesContext?: { modelId: string; providerUpdatedAt: number }
 }
 
 export interface Bot {
@@ -187,6 +193,8 @@ export type ApprovalDecision = 'allow_once' | 'always' | 'deny' | 'never'
 export interface ApprovalInfo {
   approvalId: Id
   toolName: string
+  /** Connector display label captured when the request was made. */
+  toolLabel?: string
   /** What will happen, in plain words: "Run `npm test` in C:\\work". */
   summary: string
   /** Raw input for the details expander. */
@@ -424,6 +432,8 @@ export interface ModelInfo {
   contextWindow?: number
   supportsTools: boolean
   supportsImages?: boolean
+  effortLevels?: NonNullable<ModelRoute['effort']>[]
+  speedTiers?: NonNullable<ModelRoute['speed']>[]
 }
 
 // ---------------------------------------------------------------------------
@@ -446,6 +456,11 @@ export interface SecretInfo {
 // ---------------------------------------------------------------------------
 
 export interface AppSettings {
+  /** Absent on older profiles, which show every workspace module. */
+  hiddenWorkspaceModules?: string[]
+  /** Optional limits over existing tool overrides. Older profiles use their configured permissions. */
+  permissionPreset?: import('./permission-presets').PermissionPreset
+  botPermissionPresets?: Record<Id, import('./permission-presets').PermissionPreset>
   theme: 'system' | 'light' | 'dark'
   /** Colour 1:1 bubbles with the bot's colour. */
   botColorInChat: boolean

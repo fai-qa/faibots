@@ -15,9 +15,11 @@
 import { createHash } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import type { CodexOptions, Input, ThreadEvent, ThreadItem, ThreadOptions, UserInput } from '@openai/codex-sdk'
-import type { PermissionMode } from '@shared/domain'
-import type { Store, ToolBridge } from '../contracts'
+import { activePermissionPreset, resolveToolAccess } from '@shared/permission-presets'
+import type { Store, ToolBridge, ToolDefinition } from '../contracts'
+import { snapshotInput } from '../tools/action-executor'
 import { DEFAULT_MODEL_ALIAS } from '../providers/catalog'
+import { codexSpeedConfig } from '../providers/model-preferences'
 import { codexEnv, findCodexBinary, withPathDirs } from '../providers/external'
 import type { RuntimeProviders } from '../providers/provider-service'
 import { ProviderError } from '../providers/types'
@@ -28,6 +30,7 @@ import { contentText, statusFromText, turnPrompt } from './external-common'
 import { promptText } from './prompt'
 
 const BRIDGE_TOKEN_ENV = 'FAIBOTS_BRIDGE_TOKEN'
+const APPS_SERVER = 'fai_apps'
 /** send_to_agent can wait 10 minutes and approvals longer; Codex's default MCP timeout is 60 s. */
 const TOOL_TIMEOUT_SEC = 30 * 60
 // These app tools keep their native permission checks, even when invoked by the subscription CLI.
@@ -64,12 +67,43 @@ function artifactScope(turn: EngineTurn): string {
   ].filter(Boolean).join(' ')
 }
 
-const scopedInstructions = (turn: EngineTurn) => `${chatScope} ${artifactScope(turn)}`
+const scopedInstructions = (turn: EngineTurn, hasConnectors: boolean) => [
+  chatScope, artifactScope(turn), ...(hasConnectors ? [
+    'For a request about a connected app, use its admitted tools from the fai_apps server. These calls use the current bot’s grants and faibots approval cards.'
+  ] : [])
+].join(' ')
+
+/** Keep full MCP names within 64 characters, even for long or identical remote names. */
+function connectorCatalog(turn: EngineTurn): Map<string, ToolDefinition> {
+  const catalog = new Map<string, ToolDefinition>()
+  const ambiguous = new Set<string>()
+  for (const tool of turn.tools) {
+    const pin = turn.toolContext.mcpTools?.get(tool.name)
+    if (tool.source !== 'mcp' || !turn.toolContext.admittedTools?.has(tool.name) || !pin ||
+        !tool.serverId || !tool.remoteName || tool.serverId !== pin.serverId || tool.remoteName !== pin.remoteName ||
+        tool.destinationRevision !== pin.destinationRevision) continue
+    const stem = tool.remoteName.replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 31)
+    const suffix = createHash('sha256').update(JSON.stringify([pin.serverId, pin.remoteName, pin.destinationRevision])).digest('hex').slice(0, 12)
+    const alias = `${stem}_${suffix}`
+    if (catalog.has(alias)) ambiguous.add(alias)
+    catalog.set(alias, tool)
+  }
+  for (const alias of ambiguous) catalog.delete(alias)
+  return catalog
+}
 
 // Codex exec resume can retain the original developer instructions. Bind their exact
-// content so policy changes replay saved chat history into a freshly scoped thread.
-const chatBinding = (turn: EngineTurn) =>
-  `${sessionBinding('codex', turn.route)}:chat-scope-v3:${createHash('sha256').update(scopedInstructions(turn)).digest('hex')}`
+// content and connector contracts so a changed grant gets a freshly scoped thread.
+function chatBinding(turn: EngineTurn, connectors: ReadonlyMap<string, ToolDefinition>, shellMode: string, instructions: string): string {
+  const catalog = [...connectors.keys()].sort().map(alias => {
+    const tool = connectors.get(alias)!
+    return [alias, tool.name, tool.serverId, tool.remoteName, tool.description, snapshotInput(tool.inputSchema)]
+  })
+  const hash = createHash('sha256').update(JSON.stringify([
+    instructions, turn.toolContext.workspaceDir, shellMode, catalog
+  ])).digest('hex')
+  return `${sessionBinding('codex', turn.route)}:chat-scope-v3:${hash}`
+}
 
 /** The slice of the Codex SDK the engine uses (tests pass a fake). */
 export interface CodexLike {
@@ -105,22 +139,23 @@ function commandText(item: Extract<ThreadItem, { type: 'command_execution' }>): 
 
 export function createCodexEngine(deps: CodexEngineDeps): TurnEngine {
   const makeCodex = deps.codex ?? createScopedCodex
-
-  const attempt = async (turn: EngineTurn, resume: string | undefined): Promise<{ produced: boolean; error?: Error }> => {
+  const attempt = async (turn: EngineTurn, resume: string | undefined, scope: {
+    connectors: ReadonlyMap<string, ToolDefinition>; shellMode: string; binding: string; instructions: string
+  }): Promise<{ produced: boolean; error?: Error }> => {
+    const { connectors, shellMode, binding, instructions } = scope
     const { recorder, route } = turn
     const workspace = turn.toolContext.workspaceDir
-    const bot = deps.store.bots.get(turn.bot.id) ?? turn.bot
-    const shellMode: PermissionMode | undefined = bot.toolPermissions['shell'] ?? deps.store.settings.get().toolPermissions['shell']
     const { text, newEntries, replayedEntries } = turnPrompt(turn, deps.store, !resume)
 
-    const bridge = await deps.bridge.open(turn.toolContext)
+    const bridge = await deps.bridge.open(turn.toolContext, { tools: connectors, currentBot: () => deps.store.bots.get(turn.bot.id) })
+    const connectorConfig = bridge.connectorUrl ? `, ${APPS_SERVER} = { url = ${JSON.stringify(bridge.connectorUrl)}, bearer_token_env_var = "${BRIDGE_TOKEN_ENV}", tool_timeout_sec = ${TOOL_TIMEOUT_SEC}, default_tools_approval_mode = "approve" }` : ''
     const token = /^Bearer\s+(.+)$/i.exec(bridge.headers['Authorization'] ?? bridge.headers['authorization'] ?? '')?.[1] ?? ''
     const apiKey = deps.providers.apiKey(route.provider.id)
     // Use the same executable as the connection check, including an unpacked or explicit local copy.
     const found = findCodexBinary()
     const serverNames = (value = '') => value.split(',')
       .map((name) => name.trim())
-      .filter((name) => /^[a-zA-Z0-9_-]+$/.test(name) && name !== BRIDGE_SERVER)
+      .filter((name) => /^[a-zA-Z0-9_-]+$/.test(name) && name !== BRIDGE_SERVER && name !== APPS_SERVER)
     const disabledServers = serverNames(process.env['FAIBOTS_CODEX_DISABLED_SERVERS'])
     const disabledRuntimeServers = serverNames(process.env['FAIBOTS_CODEX_DISABLED_RUNTIME_SERVERS'])
     const codex = makeCodex({
@@ -129,7 +164,7 @@ export function createCodexEngine(deps: CodexEngineDeps): TurnEngine {
       ...(found && { codexPathOverride: found.path }),
       env: withPathDirs(codexEnv({ [BRIDGE_TOKEN_ENV]: token }), found?.pathDirs ?? []),
       configOverrides: [
-        `mcp_servers={ ${BRIDGE_SERVER} = { url = ${JSON.stringify(bridge.url)}, bearer_token_env_var = "${BRIDGE_TOKEN_ENV}", tool_timeout_sec = ${TOOL_TIMEOUT_SEC}, tools = ${DESKTOP_BRIDGE_TOOLS} } }`,
+        `mcp_servers={ ${BRIDGE_SERVER} = { url = ${JSON.stringify(bridge.url)}, bearer_token_env_var = "${BRIDGE_TOKEN_ENV}", tool_timeout_sec = ${TOOL_TIMEOUT_SEC}, tools = ${DESKTOP_BRIDGE_TOOLS} }${connectorConfig} }`,
         // Explicitly disabled integrations can be absent from the isolated configuration.
         ...[...new Set([...disabledServers, ...disabledRuntimeServers])].map((name) =>
           `mcp_servers.${name}={ enabled = false, url = "http://127.0.0.1:1/mcp" }`),
@@ -147,8 +182,9 @@ export function createCodexEngine(deps: CodexEngineDeps): TurnEngine {
         'features.multi_agent=false',
         'features.multi_agent_v2=false',
         ...(shellMode !== 'always' ? ['features.shell_tool=false'] : []),
-        `developer_instructions=${JSON.stringify(scopedInstructions(turn))}`,
+        `developer_instructions=${JSON.stringify(instructions)}`,
         'features.skill_mcp_dependency_install=false',
+        ...codexSpeedConfig(route.speed),
         'web_search="disabled"'
       ]
     })
@@ -220,7 +256,8 @@ export function createCodexEngine(deps: CodexEngineDeps): TurnEngine {
           }
           return
         case 'mcp_tool_call': {
-          const name = item.server === BRIDGE_SERVER ? item.tool : `mcp__${item.server}__${item.tool}`
+          const name = item.server === BRIDGE_SERVER ? item.tool :
+            (item.server === APPS_SERVER && connectors.get(item.tool)?.name) || `mcp__${item.server}__${item.tool}`
           if (stage === 'started') {
             const title = turn.activityFor(name, item.arguments)
             recorder.toolStart(item.id, name, title, item.arguments)
@@ -228,8 +265,11 @@ export function createCodexEngine(deps: CodexEngineDeps): TurnEngine {
             produced = true
           } else if (stage === 'completed') {
             const resultText = item.error ? item.error.message : contentText(item.result?.content)
-            const isError = item.status === 'failed' || !!item.error
-            recorder.toolEndText(item.id, statusFromText(isError, resultText, turn.signal.aborted), resultText)
+            const meta = item.server === APPS_SERVER ? item.result?._meta : undefined
+            const outcome = meta && typeof meta === 'object' && 'faibots/status' in meta ? meta['faibots/status'] : undefined
+            const isError = item.status === 'failed' || !!item.error || outcome === 'error'
+            const status = outcome === 'denied' || outcome === 'cancelled' ? outcome : statusFromText(isError, resultText, turn.signal.aborted)
+            recorder.toolEndText(item.id, status, resultText)
             recorder.phase('thinking')
           }
           return
@@ -262,13 +302,13 @@ export function createCodexEngine(deps: CodexEngineDeps): TurnEngine {
         case 'thread.started':
           if (threadId && event.thread_id !== threadId) previous = undefined
           threadId = event.thread_id
-          turn.saveContext({ engineSessionId: event.thread_id, engineBinding: chatBinding(turn) })
+          turn.saveContext({ engineSessionId: event.thread_id, engineBinding: binding })
           return
         case 'turn.started':
           // Codex has accepted the input, so the block it carried is delivered: only now remember it.
           started = true
           // A killed or cancelled process may have consumed tokens and emitted no final receipt.
-          turn.saveContext({ engineBinding: chatBinding(turn), systemHash: hash, codexUsageBaseline: undefined })
+          turn.saveContext({ engineBinding: binding, systemHash: hash, codexUsageBaseline: undefined })
           recorder.phase('thinking')
           return
         case 'item.started':
@@ -308,10 +348,15 @@ export function createCodexEngine(deps: CodexEngineDeps): TurnEngine {
     try {
       mkdirSync(workspace, { recursive: true })
       const thread = resume ? codex.resumeThread(resume, threadOptions) : codex.startThread(threadOptions)
-      turn.disclose?.(turn.tools.filter((t) => !t.name.startsWith('mcp__')).map(({ name }) => ({
-        name, exposedAs: `mcp__${BRIDGE_SERVER}__${name}`, hostApproval: desktopTools.includes(name) ? 'app' : 'cli-default'
-      })), [...replayedEntries, ...newEntries], [
-        'Connector tools are unavailable through the Codex bridge. The CLI may withhold tools under its default approval policy.',
+      turn.disclose?.([
+        ...turn.tools.filter((t) => !t.name.startsWith('mcp__')).map(({ name }) => ({
+          name, exposedAs: `mcp__${BRIDGE_SERVER}__${name}`, hostApproval: desktopTools.includes(name) ? 'app' as const : 'cli-default' as const
+        })),
+        ...(bridge.connectorUrl ? [...connectors].map(([alias, tool]) => ({
+          name: tool.name, exposedAs: `mcp__${APPS_SERVER}__${alias}`, hostApproval: 'app' as const
+        })) : [])
+      ], [...replayedEntries, ...newEntries], [
+        'Granted connector tools follow app permissions. The CLI may withhold tools under its own policy.',
         `Codex native shell: ${shellMode === 'always' ? threadOptions.sandboxMode : 'disabled'}. Requested faibots tools follow app permissions. The CLI skips your personal configuration and uses the faibots bridge. Admin-managed policy still applies. Project instruction discovery, host skill catalogs, web search, apps and plugins are disabled. Codex can supply global account instructions as user context. The full host tool list is unavailable.`
       ])
       const { events } = await thread.runStreamed(input, { signal: turn.signal })
@@ -331,17 +376,24 @@ export function createCodexEngine(deps: CodexEngineDeps): TurnEngine {
 
   return {
     async run(turn) {
+      const connectors = connectorCatalog(turn)
+      const settings = deps.store.settings.get()
+      const mode = activePermissionPreset(settings, turn.bot.id)
+      const shellMode = resolveToolAccess(settings, deps.store.bots.get(turn.bot.id) ?? turn.bot, 'shell', 'ask').mode
+      const instructions = scopedInstructions(turn, connectors.size > 0)
+      const binding = chatBinding(turn, connectors, shellMode, instructions) + (mode === 'configured' ? '' : ':tool-mode:' + mode)
+      const scope = { connectors, shellMode, binding, instructions }
       let resume = turn.context.engineSessionId
       // Older CLI threads retain their original host instructions. Replay faibots history
       // into a fresh scoped thread once, including when the old thread had no route binding.
-      if (resume && turn.context.engineBinding !== chatBinding(turn)) {
+      if (resume && turn.context.engineBinding !== binding) {
         turn.saveContext({ engineSessionId: undefined, engineBinding: undefined, systemHash: undefined })
         resume = undefined
       }
-      let result = await attempt(turn, resume)
+      let result = await attempt(turn, resume, scope)
       if (result.error && resume && !result.produced && !turn.signal.aborted && !isCodexSignInError(result.error.message)) {
         turn.saveContext({ engineSessionId: undefined, engineBinding: undefined, systemHash: undefined })
-        result = await attempt(turn, undefined)
+        result = await attempt(turn, undefined, scope)
       }
       if (result.error && !turn.signal.aborted) {
         if (isCodexSignInError(result.error.message)) throw new ProviderError(CODEX_SIGN_IN_MESSAGE)

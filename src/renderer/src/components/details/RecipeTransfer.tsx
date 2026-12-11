@@ -77,16 +77,16 @@ export function RecipeExportDialog({ bot, onClose }: { bot: Bot; onClose: () => 
     toast(`Exported ${bot.name}`, 'success'); onClose()
   }
   return <Dialog title={`Export ${bot.name}`} onClose={close}
-    description="Save a local recipe with this bot’s profile, instructions and skills."
+    description="Save this bot’s profile, instructions and skills to a file you can share."
     footer={<><Button onClick={close} disabled={busy}>Cancel</Button>{recipe
-      ? <Button variant="primary" icon={Download} onClick={download}>Save recipe</Button>
+      ? <Button variant="primary" icon={Download} onClick={download}>Save bot file</Button>
       : <Button variant="primary" onClick={() => void preview()} disabled={busy}>{busy ? 'Preparing…' : 'Preview export'}</Button>}</>}>
     <div className="space-y-4">
       <MemoryChoices options={options} disabled={busy} onChange={next => { setOptions(next); setRecipe(undefined) }} />
       <RoutineChoices options={options} disabled={busy} onChange={next => { setOptions(next); setRecipe(undefined) }} />
       <p className="text-[12.5px] text-fg-3">Keys, provider accounts, connector configuration, webhook tokens and run/chat history are excluded. Review free text for personal information, absolute file paths and machine-specific commands before sharing.</p>
       {error && <p role="alert" className="text-[12px] text-danger-fg">{error}</p>}
-      {recipe?.version === 2 && <p className="text-[12.5px] text-fg-3">This recipe includes calendar schedules. For faibots 1.0.2, clear Include routine definitions before exporting.</p>}
+      {recipe && recipe.version >= 2 && <p className="text-[12.5px] text-fg-3">This bot file includes calendar schedules. For faibots 1.0.2, clear Include routine definitions before exporting.</p>}
       {recipe && <><p className="text-[12.5px]">{recipe.skills.length} skills · {recipe.memory.length} memory entries · {recipe.mcpServers.length} named connectors · {recipe.routines?.length ?? 0} routine definitions</p><RecipeContents recipe={recipe} /></>}
     </div>
   </Dialog>
@@ -112,7 +112,7 @@ export function RecipeImportDialog({ onClose, onImported, marketplace, closing, 
     const request = ++generation.current
     setBusy(true); setError(''); setPreview(undefined); setOptions({})
     try {
-      if (file.size > MAX_RECIPE_BYTES) throw new Error('Recipes must be smaller than 5 MB.')
+      if (file.size > MAX_RECIPE_BYTES) throw new Error('Bot files must be 5 MB or smaller.')
       const input: unknown = JSON.parse(await file.text())
       const next = await invoke('bots:preview-recipe', { recipe: input })
       if (request !== generation.current) return
@@ -121,7 +121,7 @@ export function RecipeImportDialog({ onClose, onImported, marketplace, closing, 
     } catch (err) { if (request === generation.current) setError(errorMessage(err)) }
     finally { if (request === generation.current) { pending.current = false; setBusy(false) } }
   }
-  const importRecipe = async () => {
+  const importRecipe = async (withExample = false) => {
     if (!preview || pending.current || closing) return
     pending.current = true
     setBusy(true); setError('')
@@ -129,19 +129,29 @@ export function RecipeImportDialog({ onClose, onImported, marketplace, closing, 
       const bot = marketplace
         ? await invoke('marketplace:import', { token: marketplace.token, options })
         : await invoke('bots:import-recipe', { recipe: preview.recipe, options })
-      toast(`Imported ${bot.name}. Choose a model in Profile.`, 'success')
-      onImported?.(bot); onClose(); void openBot(bot.id)
+      toast(`Added ${bot.name} to your workspace.`, 'success')
+      onImported?.(bot); onClose()
+      if (withExample && preview.example) void openBot(bot.id, preview.example.prompt)
+      else void openBot(bot.id)
     } catch (err) { setError(errorMessage(err)); pending.current = false; setBusy(false) }
   }
-  return <Dialog title={marketplace ? "Review marketplace recipe" : "Import bot recipe"} onClose={close} width={600}
-    description="Preview a local recipe, then create a new bot. Importing does not run its instructions."
-    footer={<><Button onClick={close} disabled={busy}>Cancel</Button><Button icon={Upload} variant="primary" disabled={!preview || busy} onClick={() => void importRecipe()}>{busy ? 'Working…' : 'Create bot from recipe'}</Button></>}>
+  return <Dialog title={marketplace ? "Review marketplace bot" : "Import a bot"} onClose={close} width={600}
+    description="Review this bot’s instructions and access before adding it to your workspace. Its first task starts when you send a message."
+    footer={<><Button onClick={close} disabled={busy}>Cancel</Button><Button icon={Upload} variant="primary" disabled={!preview || busy} onClick={() => void importRecipe()}>{busy ? 'Working…' : 'Create bot'}</Button></>}>
     <div className="space-y-4">
-      {marketplace ? <p className="text-[12.5px] text-fg-3">{marketplace.entry.name} · by {marketplace.entry.creator} · version {marketplace.entry.version}. Bundled with this app. After import, choose a model in Profile before chatting.</p> : <Field label="Recipe file" hint="faibots recipe JSON, up to 5 MB."><input type="file" accept=".json,application/json" disabled={busy} onChange={e => void chooseFile(e.target.files?.[0])} className="block w-full text-[12.5px]" /></Field>}
+      {marketplace ? <p className="text-[12.5px] text-fg-3">{marketplace.entry.name} · by {marketplace.entry.creator} · version {marketplace.entry.version}. Bundled with this app. Open Profile to check or choose a model before chatting.</p> : <Field label="Bot file" hint="Choose a faibots bot file (.json), up to 5 MB."><input type="file" accept=".json,application/json" disabled={busy} onChange={e => void chooseFile(e.target.files?.[0])} className="block w-full text-[12.5px]" /></Field>}
       {error && <p role="alert" className="text-[12px] text-danger-fg">{error}</p>}
       {externalError && <p role="alert" className="text-[12px] text-danger-fg">{externalError}</p>}
       {preview && <>
         <div><h3 className="font-semibold">{preview.recipe.profile.name}</h3><p className="text-[12.5px] text-fg-3">{preview.recipe.skills.length} skills · {preview.memory.profile + preview.memory.log} optional memory entries</p></div>
+        {preview.example && <section className="space-y-2 rounded-xl border border-line-soft bg-pane p-4 text-ui" aria-label="Example task">
+          <h3 className="font-semibold">Try this task</h3>
+          <p className="text-xs font-medium text-fg-3">Sample input</p><p>{preview.example.prompt}</p>
+          <p className="text-xs font-medium text-fg-3">{preview.example.result ? 'Example result' : 'What you can make'}</p>
+          <p>{preview.example.result ?? preview.example.deliverable}</p>
+          <Button size="sm" disabled={busy} onClick={() => void importRecipe(true)}>Create bot with sample draft</Button>
+          <p className="text-xs text-fg-3">This example opens as a draft in the new chat. Edit it and send it when you’re ready.</p>
+        </section>}
         <MemoryChoices options={options} onChange={setOptions} counts={preview.memory} disabled={busy} />
         <RoutineChoices options={options} onChange={setOptions} count={preview.recipe.routines?.length ?? 0} disabled={busy} />
         <fieldset disabled={busy} className="space-y-2 rounded-lg border border-line-soft p-3 text-[12.5px]"><legend className="px-1 font-medium">Local connectors</legend>
@@ -151,8 +161,8 @@ export function RecipeImportDialog({ onClose, onImported, marketplace, closing, 
             <span className="min-w-0 break-words">{c.name} · {c.status}</span></label>)}
         </fieldset>
         <fieldset disabled={busy} className="space-y-2 rounded-lg border border-line-soft p-3 text-[12.5px]"><legend className="px-1 font-medium">Permission changes</legend>
-          {!preview.permissions.length && <p className="text-fg-3">No tool overrides in this recipe. Local permission defaults apply.</p>}
-          {preview.permissions.map(p => <Field key={p.toolName} label={`${p.toolName} · recipe: ${p.requested}`} hint={p.locked ? 'Denied by your local settings.' : undefined}><Select disabled={p.locked} value={options.permissionOverrides?.[p.toolName] ?? p.effective}
+          {!preview.permissions.length && <p className="text-fg-3">This bot uses your workspace’s tool permissions.</p>}
+          {preview.permissions.map(p => <Field key={p.toolName} label={`${p.toolName} · requested: ${p.requested}`} hint={p.locked ? 'Denied by your local settings.' : undefined}><Select disabled={p.locked} value={options.permissionOverrides?.[p.toolName] ?? p.effective}
             onChange={e => setOptions({ ...options, permissionOverrides: { ...options.permissionOverrides, [p.toolName]: e.target.value as 'ask' | 'never' } })}>
             <option value="ask">Ask for approval</option><option value="never">Never allow</option></Select></Field>)}
         </fieldset>

@@ -30,14 +30,14 @@ const connector: ToolDefinition = {
   execute: async () => ({ content: [] })
 }
 
-async function enumerateBridge(endpoint: { url: string; headers: Record<string, string> }) {
+async function enumerateBridge(endpoint: { url: string; headers: Record<string, string> }, server = 'faibots') {
   expect(new URL(endpoint.url).hostname).toBe('127.0.0.1')
   const client = new Client({ name: 'catalog-fixture', version: '1' })
   await client.connect(
     new StreamableHTTPClientTransport(new URL(endpoint.url), { requestInit: { headers: endpoint.headers } })
   )
   try {
-    return (await client.listTools()).tools.map((t) => 'mcp__faibots__' + t.name)
+    return (await client.listTools()).tools.map((t) => `mcp__${server}__${t.name}`)
   } finally {
     await client.close()
   }
@@ -77,7 +77,10 @@ it.each(['native', 'codex', 'claude-code'] as const)(
                 const thread = {
                   async runStreamed() {
                     offered = await enumerateBridge(endpoint)
+                    const connectorUrl = JSON.parse(/fai_apps = \{ url = ("[^"]+")/.exec(cfg)![1]!)
+                    offered.push(...await enumerateBridge({ ...endpoint, url: connectorUrl }, 'fai_apps'))
                     expect(cfg).toContain('list_bots = { approval_mode = "approve" }')
+                    expect(cfg).toContain('default_tools_approval_mode = "approve"')
                     const events = (async function* (): AsyncGenerator<ThreadEvent> {
                       yield {
                         type: 'item.completed',
@@ -189,7 +192,11 @@ it.each(['native', 'codex', 'claude-code'] as const)(
       })
       expect(receipt!.tools.map((t) => t.exposedAs).sort()).toEqual(offered.sort())
       expect(receipt!.tools.find((t) => t.name === 'list_bots')).toMatchObject({ permission: 'ask' })
-      expect(receipt!.tools.some((t) => t.name === connector.name)).toBe(engine !== 'codex')
+      const connection = receipt!.tools.filter((t) => t.name === connector.name)
+      expect(connection).toHaveLength(1)
+      if (engine === 'codex') expect(connection[0]).toMatchObject({
+        exposedAs: expect.stringMatching(/^mcp__fai_apps__note_[a-f0-9]{12}$/), hostApproval: 'app', permission: 'ask'
+      })
       expect(receipt!.tools.some((t) => t.name === 'send_to_agent')).toBe(false)
       expect(receipt!.tools.some((t) => t.name === 'read_project_result')).toBe(false)
       expect(receipt!.omissions).toContain('Turned off by permission: send_to_agent.')

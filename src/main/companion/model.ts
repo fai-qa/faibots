@@ -1,16 +1,6 @@
 import { ACTIVITY_FRESH_MS, type CompanionSnapshot } from '@shared/activity-companion'
 import type { BotLiveState, Entry } from '@shared/domain'
 
-export const COMPANION_WIDTH = 76
-export const COMPANION_HEIGHT = 144
-
-export function companionBounds(area: { x: number; y: number; width: number; height: number }, expanded = false, chat = false) {
-  const width = Math.min(area.width, chat ? 484 : expanded ? 294 : COMPANION_WIDTH)
-  const height = Math.min(area.height, chat ? 478 : COMPANION_HEIGHT)
-  const inset = Math.min(8, Math.max(0, area.width - width))
-  return { x: area.x + area.width - width - inset, y: area.y + Math.floor((area.height - height) / 2), width, height }
-}
-
 const toolLabels: Record<string, string> = {
   publish_dashboard_report: 'Publishing a report to Library',
   save_dashboard_card: 'Saving a dashboard card', list_dashboard_cards: 'Checking saved dashboard cards',

@@ -1,18 +1,34 @@
 # Connect your work apps
 
-Open **Settings → Apps & connections**. Discover apps is organized around the work you want to do. Your connections lists saved servers and their current status; a saved or enabled connection is not necessarily ready.
+Open **Marketplace → Apps** or **Settings → Apps & connections**. **Discover apps** lets you search by name or task. **Your connections** lists saved servers and their current status. Look for **Connection ready** and the discovered tool count before assigning a task to a bot.
+
+## Choose a direct connection
+
+These options connect through the service’s MCP server. Open an app’s card to see the endpoint, official setup guide and connection button.
+
+| Service | Setup in faibots 1.2 |
+| --- | --- |
+| Microsoft Learn | Choose **Connect and check tools**. The server searches public documentation without an account. [Microsoft guide](https://learn.microsoft.com/en-us/training/support/mcp) |
+| Notion and Linear | Choose **Set up browser sign-in**, then **Sign in to Notion** or **Sign in to Linear**. Review the access requested by your workspace. [Notion guide](https://developers.notion.com/guides/mcp/get-started-with-mcp) · [Linear guide](https://linear.app/docs/mcp) |
+| GitHub | Set the Windows environment variable `GITHUB_MCP_TOKEN` to a personal access token scoped to the repositories and permissions you need. Restart faibots and choose **Connect and check tools**. [GitHub guide](https://github.com/github/github-mcp-server#remote-github-mcp-server) |
+| Gmail, Drive, Sheets, Slides and Calendar | In your Google Cloud project, enable the relevant Workspace MCP service. Set `GOOGLE_WORKSPACE_ACCESS_TOKEN` to a current OAuth access token with the required scopes before starting faibots. Follow your organization’s process to renew it. [Google setup guide](https://developers.google.com/workspace/guides/configure-mcp-servers) |
+| Figma Desktop | Open a design file in the desktop app, enable the desktop MCP server in Dev Mode, and keep Figma open. Choose **Check Figma Desktop connection**. [Figma guide](https://developers.figma.com/docs/figma-mcp-server/local-server-installation/) |
+
+Open the bot’s **Connectors** tab to check its access. To choose servers individually, turn off **Every enabled connector** and select the ones the bot needs. With **Review actions** enabled, try “Use Microsoft Learn to look up Windows keyboard shortcuts and link the source.” Review the connector call in chat.
+
+## Install a plugin bundle
+
+Open **Marketplace → Plugins**, choose **Review bundle**, inspect the skills and connections, then choose **Install bundle**. **Review notes** adds a local skill. **Microsoft Learn research**, **Linear project brief** and **Notion meeting brief** also add a connection. For those bundles, select **Review activation → Activate connectors**. Use **Manage app connections** to finish sign-in for Linear or Notion. Microsoft Learn uses its public endpoint. Assign the skill in the bot’s **Skills** tab and grant the connection in **Connectors**.
 
 ## Composio browser sign-in
 
-1. Choose the app you want to use and read its setup guide. Google Sheets, Google Slides and Figma offer starter tasks that read the file or range you select.
+1. Choose an app showing **Via Composio**, such as Slack, or select the Composio option where it is offered.
 2. Select **Sign in to Composio**. Your browser opens the account authorization flow. Review its requested access before continuing.
 3. Return to faibots. The connection becomes ready after sign-in succeeds and its tools load. You can cancel a pending sign-in or retry after a failure.
 4. Copy the example request into a bot's chat. The bot must have access to this connector. Follow any separate authorization flow for the service you want to use.
 5. Review actions according to your tool permissions. Start with a read-only task using data you are comfortable sending to the connected service.
 
-The directory contains curated setup guides. It does not claim that your service accounts are already connected, that every Composio tool is available on your plan, or that every listed service has been tested with your account. A ready Composio connection proves transport and tool discovery, not authorization to all upstream apps.
-
-Composio is an external connection service. Its policies, availability and plan limits apply. The app does not bundle a shared Composio account or project API key. See [Composio Connect](https://docs.composio.dev/docs/composio-connect) for current service requirements.
+Composio is an external service. Your Composio account and plan determine available tools. Each upstream app has its own authorization. [Composio Connect](https://docs.composio.dev/docs/composio-connect)
 
 ## Your credentials and data
 
@@ -26,9 +42,13 @@ Prompts and selected context go to the model you choose. Connected services rece
 
 ## Browser and custom connections
 
-The Browser guide adds a pinned Microsoft Playwright MCP configuration. It starts disabled; review it under Your connections before turning it on. Node.js and the browser tool's dependencies are required. This is separate from faibots' generated HTML preview.
+Open **Marketplace → Apps → Browser**. Choose **Add Browser**, open **Review browser setup**, then choose **Connect and check browser tools**. Install Node.js and Google Chrome first. The initial connection downloads the pinned Microsoft Playwright MCP package through npm. A ready status shows how many tools it discovered. [Microsoft Playwright MCP guide](https://github.com/microsoft/playwright-mcp)
 
-Use **Advanced setup** for a team-provided MCP endpoint or local command. HTTP supports browser OAuth when the server implements compatible public-client discovery and registration. Servers with other authentication requirements can use headers. SSE and local command connections retain their existing setup paths.
+New connections open Chrome in an isolated session. Closing the browser session clears its cookies and sign-ins. Earlier saved presets keep their dedicated persistent profile. Both run separately from your personal Chrome tabs. A custom connection with the name “browser” stays available under **Your connections**.
+
+Choose a bot under **Bot access**. **Review bot access** opens its Connectors tab, where you can grant or remove Browser. Ask it to open a chosen page, take a page snapshot, click a filter and read the resulting rows. **Configured tools** asks by default and honors individual overrides. **Review actions** asks for every browser call. **Explore only** withholds browser tools, including snapshots. Denying a call leaves that action unexecuted.
+
+Use **Add MCP server** for a team-provided MCP endpoint, local command or imported configuration. A custom HTTPS MCP server can use browser OAuth when it supports compatible public-client discovery and registration. Servers with other authentication requirements can use headers. SSE and local command connections retain their existing setup paths.
 
 Custom header values are stored in local configuration. Prefer `${VARIABLE_NAME}` references and configure the variable on your own computer rather than pasting a credential. Connections added through the form start disabled. Imported configurations preserve their enabled setting; review their commands, endpoints and permissions before importing.
 

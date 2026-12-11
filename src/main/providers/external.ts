@@ -14,6 +14,7 @@ import type { AccountInfo, ModelInfo as ClaudeCodeModel, SDKUserMessage } from '
 import type { BillingRoute, ModelInfo } from '@shared/domain'
 import type { ProviderTestResult } from '@shared/ipc'
 import { readCodexAccount, readCodexModelCatalog, withCodexMetadata } from './codex-account'
+import { codexModelPreferences } from './model-preferences'
 
 const CLAUDE_CODE_DROPPED_ENV = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN']
 const CODEX_DROPPED_ENV = ['OPENAI_API_KEY', 'CODEX_API_KEY']
@@ -272,7 +273,7 @@ export async function probeCodex(opts: { hasStoredKey: boolean; timeoutMs?: numb
 /** Read only selectable model identities from the bundled CLI's account catalog. */
 export async function listCodexModels(): Promise<ModelInfo[]> {
   const bin = findCodexBinary()
-  if (!bin) return []
+  if (!bin) throw new Error('The Codex CLI is unavailable. Select its default model or retry after restoring the connection.')
   const env = withPathDirs(codexEnv(), bin.pathDirs)
   try {
     return await withCodexMetadata(bin.path, env, 12_000, readCodexModelCatalog)
@@ -284,11 +285,19 @@ export async function listCodexModels(): Promise<ModelInfo[]> {
       env, windowsHide: true, timeout: 12_000, maxBuffer: 6 * 1024 * 1024,
       encoding: 'utf8'
     })
-    const data = JSON.parse(stdout) as { models?: { slug?: string; display_name?: string; visibility?: string }[] }
-    return (data.models ?? []).flatMap((model) => model.visibility === 'list' && typeof model.slug === 'string' && model.slug
-      ? [{ id: model.slug, label: typeof model.display_name === 'string' ? model.display_name : model.slug, supportsTools: true }] : [])
+    const data = JSON.parse(stdout) as { models?: {
+      slug?: string; display_name?: string; visibility?: string
+      service_tiers?: unknown; supported_reasoning_levels?: Array<{ effort?: string }>
+    }[] }
+    if (!Array.isArray(data.models)) throw new Error('Missing Codex model catalog.')
+    return data.models.flatMap((model) => model.visibility === 'list' && typeof model.slug === 'string' && model.slug
+      ? [{
+        id: model.slug,
+        label: typeof model.display_name === 'string' ? model.display_name : model.slug,
+        supportsTools: true,
+        ...codexModelPreferences(model.supported_reasoning_levels?.map(row => row.effort), model.service_tiers)
+      }] : [])
   } catch {
-    // Older or offline CLIs can still use a manually selected model or their configured default.
-    return []
+    throw new Error('The Codex model list is unavailable. Retry or use the configured default model.')
   }
 }

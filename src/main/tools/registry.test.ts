@@ -99,6 +99,21 @@ describe('ToolRegistry', () => {
     expect(() => registry.register(echo('mcp__x__y', 'always'))).toThrow(/reserved/)
   })
 
+  it('reviews workspace writes, keeps read exceptions and respects existing denials', async () => {
+    const workspace = { autoAllowedInWorkspace: true, autoAllow: () => true }
+    registry.register(echo('write_file', 'ask', workspace))
+    registry.register(echo('read_file', 'ask', workspace))
+    store.settings.update({ permissionPreset: 'review', botPermissionPresets: { [bot.id]: 'configured' } })
+    const allowed = await registry.forTurn(ctx())
+    expect(allowed.find(t => t.name === 'write_file')).toMatchObject({ effectivePermission: 'ask', autoAllowedInWorkspace: false })
+    expect((await registry.execute('read_file', { text: 'read' }, ctx())).content[0]).toMatchObject({ text: 'echo: read' })
+    const pending = registry.execute('write_file', { text: 'save' }, ctx())
+    await answer('allow_once')
+    expect((await pending).content[0]).toMatchObject({ text: 'echo: save' })
+    expect(lastApproval().approval?.toolName).toBe('write_file')
+    expect(await registry.execute('off', { text: 'deny' }, ctx())).toMatchObject({ outcome: 'denied' })
+  })
+
   it('resolves permission: bot override > global > tool default', async () => {
     const effective = async () => Object.fromEntries((await registry.info(bot.id)).map((t) => [t.name, t.effectivePermission]))
     expect(await effective()).toMatchObject({ free: 'always', careful: 'ask', off: 'never' })
@@ -117,6 +132,24 @@ describe('ToolRegistry', () => {
   })
 
   describe('connector revoked during a turn', () => {
+    it('caps existing grants and future connector tools without changing stored overrides', async () => {
+      mcpTools = [conn('one', 'mcp__one__publish', 'A')]
+      grant(['one'])
+      registry.setPermission('mcp__one__publish', 'always', bot.id)
+      const view = await turnCtx()
+      store.settings.update({ permissionPreset: 'review' })
+      const pending = registry.execute('mcp__one__publish', { text: 'x' }, view)
+      for (let i = 0; i < 50 && !lastApproval(); i++) await new Promise(done => setTimeout(done, 1))
+      expect(lastApproval().approval?.status).toBe('pending')
+      store.settings.update({ botPermissionPresets: { [bot.id]: 'explore' } })
+      await answer('allow_once')
+      expect(await pending).toMatchObject({ outcome: 'denied', isError: true })
+      expect(await registry.forTurn(view)).not.toContainEqual(expect.objectContaining({ name: 'mcp__one__publish' }))
+      expect(store.bots.get(bot.id)?.toolPermissions['mcp__one__publish']).toBe('always')
+      store.settings.update({ permissionPreset: 'configured', botPermissionPresets: {} })
+      expect(ran(await registry.execute('mcp__one__publish', { text: 'x' }, view))).toBe('ran A')
+    })
+
     const conn = (serverId: string, name: string, label: string, mode: ToolDefinition['defaultPermission'] = 'always'): ToolDefinition => ({
       ...echo(name, mode, { execute: async () => textResult(`ran ${label}`) }), source: 'mcp', serverId, remoteName: 'ping'
     })

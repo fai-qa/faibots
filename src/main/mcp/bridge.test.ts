@@ -1,9 +1,9 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import type { Bot, Conversation } from '@shared/domain'
-import type { ToolBridge, ToolContext, ToolRegistry } from '../contracts'
+import type { ApprovalService, ToolBridge, ToolContext, ToolDefinition, ToolRegistry } from '../contracts'
 import { defineTool, textResult } from '../tools/define'
 import { createToolRegistry } from '../tools/registry'
 import { openStore, type PlatformStore } from '../store'
@@ -14,6 +14,8 @@ import { createToolBridge } from './bridge'
 describe('ToolBridge', () => {
   let store: PlatformStore
   let registry: ToolRegistry
+  let approvals: ApprovalService
+  let connectors: ToolDefinition[]
   let bridge: ToolBridge
   let bot: Bot
   let conversation: Conversation
@@ -29,13 +31,15 @@ describe('ToolBridge', () => {
     store = openStore(':memory:', { homeDir: '/tmp' })
     const bus = fakeBus()
     calls = []
+    approvals = createApprovalService({ store, bus })
+    connectors = [{ ...whoami('mcp__ext__thing'), source: 'mcp', serverId: 'ext', remoteName: 'read_note', defaultPermission: 'ask' }]
     registry = createToolRegistry({
       store,
       bus,
-      approvals: createApprovalService({ store, bus }),
+      approvals,
       secrets: { redact: (t) => t },
       mcp: {
-        toolsForBot: async () => [{ ...whoami('mcp__ext__thing'), source: 'mcp' }],
+        toolsForBot: async (bot) => connectors.filter(tool => bot.mcpServerIds === 'all' || bot.mcpServerIds.includes(tool.serverId!)),
         allTools: async () => []
       }
     })
@@ -95,6 +99,71 @@ describe('ToolBridge', () => {
     await expect(connect(endpoint.url, {})).rejects.toThrow()
     endpoint.close()
     await expect(connect(endpoint.url, endpoint.headers)).rejects.toThrow()
+  })
+
+  const openConnector = () => {
+    const tool = connectors[0]!
+    const ctx = { ...turn(), admittedTools: new Set([tool.name, 'whoami']),
+      mcpTools: new Map([[tool.name, { serverId: tool.serverId!, remoteName: tool.remoteName! }]]) }
+    return bridge.open(ctx, { tools: new Map([['read_note', tool]]), currentBot: () => store.bots.get(bot.id) })
+  }
+
+  it('isolates the granted connector alias and applies the real approval to its pinned identity', async () => {
+    const endpoint = await openConnector()
+    const app = await connect(endpoint.connectorUrl!, endpoint.headers)
+    const base = await connect(endpoint.url, endpoint.headers)
+    expect((await base.listTools()).tools.map(t => t.name)).toEqual(['whoami'])
+    expect((await app.listTools()).tools.map(t => t.name)).toEqual(['read_note'])
+    for (const name of ['whoami', connectors[0]!.name]) expect((await app.callTool({ name })).isError).toBe(true)
+    expect((await base.callTool({ name: 'read_note' })).isError).toBe(true)
+    const request = { name: 'read_note', arguments: { text: 'fixture' } }
+    const allow = app.callTool(request)
+    await vi.waitFor(() => expect(store.entries.pendingApprovals()).toHaveLength(1))
+    const card = store.entries.pendingApprovals()[0]!
+    expect(card).toMatchObject({ conversationId: conversation.id, approval: { toolName: connectors[0]!.name } })
+    expect(calls).toEqual([])
+    approvals.resolve(card.approval!.approvalId, 'allow_once')
+    expect((await allow).isError).toBeFalsy()
+    expect(calls).toHaveLength(1)
+    const revoked = app.callTool(request)
+    await vi.waitFor(() => expect(store.entries.pendingApprovals()).toHaveLength(1))
+    store.bots.update(bot.id, { mcpServerIds: [] })
+    expect((await app.listTools()).tools).toEqual([])
+    approvals.resolve(store.entries.pendingApprovals()[0]!.approval!.approvalId, 'allow_once')
+    expect((await revoked).isError).toBe(true)
+    expect(calls).toHaveLength(1)
+    await app.close()
+    await base.close()
+  })
+
+  it('rejects late grants, permission changes, identity replacements and tokens from another turn', async () => {
+    const endpoint = await openConnector()
+    const app = await connect(endpoint.connectorUrl!, endpoint.headers)
+    const original = connectors[0]!
+    connectors.push({ ...original, name: 'mcp__other__new', serverId: 'other' })
+    expect((await app.listTools()).tools.map(t => t.name)).toEqual(['read_note'])
+    registry.setPermission(original.name, 'never', bot.id)
+    expect((await app.listTools()).tools).toEqual([])
+    registry.setPermission(original.name, 'always', bot.id)
+    connectors[0] = { ...original, serverId: 'other' }
+    expect((await app.listTools()).tools).toEqual([])
+    expect((await app.callTool({ name: 'read_note' })).isError).toBe(true)
+    const other = await bridge.open(turn())
+    await expect(connect(endpoint.connectorUrl!, other.headers)).rejects.toThrow()
+    expect(calls).toEqual([])
+    await app.close()
+  })
+
+  it('expires an outstanding connector approval when its turn endpoint closes', async () => {
+    const endpoint = await openConnector()
+    const app = await connect(endpoint.connectorUrl!, endpoint.headers)
+    const pending = app.callTool({ name: 'read_note', arguments: { text: 'fixture' } })
+    await vi.waitFor(() => expect(store.entries.pendingApprovals()).toHaveLength(1))
+    endpoint.close()
+    expect((await pending).isError).toBe(true)
+    expect(store.entries.pendingApprovals()).toEqual([])
+    expect(calls).toEqual([])
+    await app.close()
   })
 
   it('keeps concurrent turns apart', async () => {

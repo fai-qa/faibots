@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { createInterface } from 'node:readline'
 import type { ModelInfo } from '@shared/domain'
 import type { ProviderTestResult } from '@shared/ipc'
+import { codexModelPreferences } from './model-preferences'
 
 type RecordValue = Record<string, unknown>
 type Request = (method: string, params?: RecordValue) => Promise<unknown>
@@ -110,7 +111,16 @@ export async function readCodexModelCatalog(request: Request): Promise<ModelInfo
     for (const row of page.data) {
       const model = object(row)
       const id = label(model?.model) ?? label(model?.id)
-      if (id && id !== 'default' && model?.hidden !== true) models.set(id, { id, label: label(model?.displayName) ?? id, supportsTools: true })
+      if (!id || id === 'default' || model?.hidden === true) continue
+      const efforts = Array.isArray(model?.supportedReasoningEfforts)
+        ? model.supportedReasoningEfforts.map(option => object(option)?.reasoningEffort)
+        : []
+      models.set(id, {
+        id,
+        label: label(model?.displayName) ?? id,
+        supportsTools: true,
+        ...codexModelPreferences(efforts, model?.serviceTiers)
+      })
     }
     cursor = label(page.nextCursor)
     if (cursor && seen.has(cursor)) break

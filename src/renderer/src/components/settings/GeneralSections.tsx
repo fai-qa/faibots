@@ -109,8 +109,7 @@ export function PermissionsSection() {
   return (
     <div className="max-w-[680px]">
       <p className="mb-4 text-[12.5px] text-fg-3">
-        <span className="font-medium text-fg-2">Ask</span> posts an approval card in the chat. <span className="font-medium text-fg-2">Always allow</span> and{' '}
-        <span className="font-medium text-fg-2">Never allow</span> on a card are saved for that bot only.
+        Approval requests appear in the chat where the bot is working.
       </p>
       <ToolPermissionList overrides={s.toolPermissions} />
     </div>

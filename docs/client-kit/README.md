@@ -2,6 +2,8 @@
 
 Use the fictional [weekly deliveries](weekly-deliveries.csv) to turn eight source rows into a four-week client report. The CSV route runs on your computer and works before you connect a model.
 
+For a chart that follows your weekly file, save a local copy of the CSV and choose **Dashboard → Import CSV → Link a CSV file**. Follow the same mapping and filter steps below. After editing and saving the file, choose **Refresh** to see the updated chart immediately. The dashboard also checks the file once a minute while visible. A report you already shared keeps its original figures.
+
 1. Open **Dashboard → Import CSV**. Choose the file. Use **Week** for the category, **Planned** and **Delivered** for the values, and **Sum** to group matching rows.
 2. Add a filter for **Market** equal to **Doha**. Check the preview shows four of eight rows and both value columns. Title the chart **Doha deliveries** and select **Publish to dashboard**.
 3. Open **Chart values** and compare the four pairs: **40 / 38**, **48 / 46**, **52 / 54**, **60 / 58**. Planned totals 200. Delivered totals 196. The attainment is **98%**. Weeks 1, 2 and 4 each fell two deliveries short.

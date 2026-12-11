@@ -130,7 +130,7 @@ jobs:
           if-no-files-found: error
           archive: false
 
-  upgrade-from-1-0-2:
+  upgrade-from-1-1-0:
     needs: installer
     runs-on: windows-latest
     timeout-minutes: 20
@@ -176,13 +176,13 @@ jobs:
               if ($hash -ne $env:ASAR_SHA256) { throw 'The portable app archive differs from the installer payload.' }
             } finally { $app.Dispose() }
           } finally { $archive.Dispose() }
-          $old = Join-Path $dir 'faibots-Setup-1.0.2.exe'
-          $previousHash = '7984a78b4344e187f9a87cc493c2de9dce7262a8f27eb1b5be8282c0d15b719f'
-          Invoke-WebRequest -Uri 'https://github.com/fai-qa/faibots/releases/download/v1.0.2/faibots-Setup-1.0.2.exe' -OutFile $old -TimeoutSec 300
+          $old = Join-Path $dir 'faibots-Setup-1.1.0.exe'
+          $previousHash = 'c0ea99b490f669e1a02706417d127da434862a253b8a09eb485d9a28c32f3972'
+          Invoke-WebRequest -Uri 'https://github.com/fai-qa/faibots/releases/download/v1.1.0/faibots-Setup-1.1.0.exe' -OutFile $old -TimeoutSec 300
           $arguments = @{
             PreviousInstaller = $old
             PreviousSha256 = $previousHash
-            PreviousVersion = '1.0.2'
+            PreviousVersion = '1.1.0'
             CurrentInstaller = $candidate
             CurrentSha256 = $env:INSTALLER_SHA256
             CurrentVersion = $version

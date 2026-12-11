@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { BotLiveState, Entry } from '@shared/domain'
-import { CompanionActivity, companionBounds, companionSnapshot, shortReply } from './model'
+import { CompanionActivity, companionSnapshot, shortReply } from './model'
 
 const now = 1_000_000
 const state = (id: string, phase: BotLiveState['phase'], updatedAt = now): BotLiveState => ({
@@ -13,12 +13,6 @@ const tool = (callId: string, toolName: string, status: 'running' | 'done') => (
 }) as Entry
 
 describe('desktop activity companion', () => {
-  it('uses the work area including negative monitor coordinates and small screens', () => {
-    expect(companionBounds({ x:-1400, y:60, width:1400, height:900 })).toEqual({ x:-84, y:438, width:76, height:144 })
-    expect(companionBounds({ x:50, y:20, width:35, height:80 }, true)).toEqual({ x:50, y:20, width:35, height:80 })
-    expect(companionBounds({ x:100, y:40, width:800, height:600 }, true).x).toBe(598)
-  })
-
   it('deduplicates activity and expires stale work, preserving held input gates', () => {
     const hold = { ...state('review', 'waiting', now - 120_000), activity: 'Waiting for your answer' }
     const { snapshot, targets, expiresAt } = companionSnapshot([state('fai','thinking'), state('fai','thinking'), hold,

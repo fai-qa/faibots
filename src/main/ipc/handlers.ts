@@ -5,6 +5,7 @@ import { calendarHistory } from '../routines/calendar-history'
 import { workflowHandlers } from '../workflows/service'
 import { contentLibraryHandlers } from '../content-library/files'
 import { reportHandlers } from '../dashboard/reports'
+import { linkedCsvHandlers } from '../dashboard/linked-csv'
 import { dashboardHandlers } from '../dashboard/dashboard'
 import { taskMetadataHandlers } from '../activity/task-metadata'
 import { listActivity } from '../activity/activity'
@@ -13,6 +14,7 @@ import { MAX_GROUP_BOTS } from '@shared/domain'
 import type { InvokeChannel, InvokeMap } from '@shared/ipc'
 import type { Services } from '../contracts'
 import { assertRemovableBot } from '../store/bots'
+import { selectedModelRoute } from '../providers/model-preferences'
 import { createSnapshotService } from '../attachments/snapshots'
 import { encryptionAvailable, pickFiles } from '../platform/electron'
 import { revisionText } from '../attachments/project-reads'
@@ -34,6 +36,8 @@ type HandlerTable = { [C in InvokeChannel]: Handler<C> }
 
 export function buildHandlers(s: Services, getWindow: () => BrowserWindow | null): HandlerTable {
   const emitBots = () => s.bus.emit('bots:changed', { bots: s.store.bots.list() })
+  const pendingModelChanges = new Map<string, symbol>()
+  let defaultModelChange = 0
 
   // The journey repositories live on the concrete PlatformStore (added in M1a); the base
   // Store contract does not declare them, so narrow once for the journey channels below.
@@ -42,6 +46,12 @@ export function buildHandlers(s: Services, getWindow: () => BrowserWindow | null
   return {
     ...workflowHandlers(s, store),
     ...dashboardHandlers(store.db, s.bus),
+    ...linkedCsvHandlers(store.db, s.bus, async () => {
+      const win = getWindow()
+      if (!win || win.isDestroyed()) throw new Error('Open faibots to choose a CSV file.')
+      const files = await pickFiles(win, { title: 'Link a local CSV file', filters: [{ name: 'CSV files', extensions: ['csv'] }], single: true })
+      return files[0]
+    }),
     ...reportHandlers(store.db, s.bus),
     ...contentLibraryHandlers(store.db),
     'preview:html-open': (request) => {
@@ -105,12 +115,24 @@ export function buildHandlers(s: Services, getWindow: () => BrowserWindow | null
 
     // Bots
     'bots:list': () => s.store.bots.list(),
-    'bots:create': (req) => {
-      const bot = s.store.bots.create(req)
+    'bots:create': async (req) => {
+      const model = req.model && await selectedModelRoute(req.model, store.providers.get(req.model.providerId), id => s.providers.models(id))
+      const bot = s.store.bots.create({ ...req, model })
       emitBots()
       return bot
     },
-    'bots:update': ({ id, patch }) => {
+    'bots:update': async ({ id, patch }) => {
+      if (patch.model) {
+        const choice = Symbol()
+        pendingModelChanges.set(id, choice)
+        try {
+          const model = await selectedModelRoute(patch.model, store.providers.get(patch.model.providerId), providerId => s.providers.models(providerId))
+          if (pendingModelChanges.get(id) !== choice) throw new Error('A newer model selection replaced this choice.')
+          patch = { ...patch, model }
+        } finally {
+          if (pendingModelChanges.get(id) === choice) pendingModelChanges.delete(id)
+        }
+      }
       const bot = s.store.bots.update(id, patch)
       emitBots()
       return bot
@@ -216,6 +238,21 @@ export function buildHandlers(s: Services, getWindow: () => BrowserWindow | null
     // Tools
     'tools:list': ({ botId }) => s.tools.info(botId),
     'tools:set-permission': ({ toolName, botId, mode }) => s.tools.setPermission(toolName, mode, botId),
+    'tools:set-preset': ({ botId, preset }) => {
+      let patch: Partial<import('@shared/domain').AppSettings>
+      if (botId !== undefined) {
+        if (!s.store.bots.get(botId)) throw new Error('Bot not found')
+        const botPermissionPresets = { ...s.store.settings.get().botPermissionPresets }
+        if (preset) botPermissionPresets[botId] = preset
+        else delete botPermissionPresets[botId]
+        patch = { botPermissionPresets }
+      } else {
+        patch = { permissionPreset: preset ?? 'configured' }
+      }
+      const settings = s.store.settings.update(patch)
+      s.bus.emit('settings:changed', { settings })
+      return settings
+    },
 
     // MCP
     'mcp:list': () => s.mcp.list(),
@@ -270,7 +307,16 @@ export function buildHandlers(s: Services, getWindow: () => BrowserWindow | null
 
     // Settings
     'settings:get': () => s.store.settings.get(),
-    'settings:update': (patch) => {
+    'settings:update': async (patch) => {
+      if (patch.defaultModel !== undefined) {
+        const choice = ++defaultModelChange
+        if (patch.defaultModel) {
+          const route = patch.defaultModel
+          const model = await selectedModelRoute(route, store.providers.get(route.providerId), id => s.providers.models(id))
+          if (choice !== defaultModelChange) throw new Error('A newer default model replaced this choice.')
+          patch = { ...patch, defaultModel: model }
+        }
+      }
       const settings = s.store.settings.update(patch)
       s.bus.emit('settings:changed', { settings })
       return settings

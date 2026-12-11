@@ -8,6 +8,7 @@ import { projectResultOrigin, readProjectResult } from '../store/project-result-
 import { workBriefs, WorkRefusal } from '../store/work-briefs'
 import type { PlatformStore } from '../store'
 import { defineTool, errorResult, textResult } from '../tools/define'
+import { resolveToolAccess } from '@shared/permission-presets'
 
 /** Only the original fai chat can create or change its work; specialists can still give direct answers. */
 export function workBriefTools(store: PlatformStore, bus: EventBus, authority?: Pick<Services,'dataDir'|'attachments'>) {
@@ -99,7 +100,7 @@ export function workBriefTools(store: PlatformStore, bus: EventBus, authority?: 
         if (input.action === 'wait') {
           if (!input.revision) throw new WorkRefusal('Include the current revision.')
           if (input.waitFor?.kind === 'first_match' && input.waitFor.remaining === 'cancel') {
-            const permission = store.bots.get(ctx.bot.id)?.toolPermissions.cancel_assignment ?? store.settings.get().toolPermissions.cancel_assignment ?? 'always'
+            const permission = resolveToolAccess(store.settings.get(), store.bots.get(ctx.bot.id) ?? ctx.bot, 'cancel_assignment', 'always').mode
             if (permission !== 'always' || !ctx.admittedTools?.has('cancel_assignment'))
               throw new WorkRefusal('This chat requires a separate decision to cancel an assignment. Keep remaining workers running and request cancellation separately.')
           }

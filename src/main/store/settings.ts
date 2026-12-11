@@ -1,5 +1,6 @@
 import { join } from 'node:path'
 import type { AppSettings } from '@shared/domain'
+import { PERMISSION_PRESETS } from '@shared/permission-presets'
 import type { SettingsRepo } from '../contracts'
 import { parseJson, type Db } from './db'
 
@@ -25,6 +26,14 @@ export const DEFAULT_WEBHOOK_PORT = 47821
 const THEMES: AppSettings['theme'][] = ['system', 'light', 'dark']
 
 function validate(s: AppSettings): void {
+  if (s.permissionPreset !== undefined && !PERMISSION_PRESETS.includes(s.permissionPreset))
+    throw new Error('Unknown permission mode')
+  if (s.botPermissionPresets !== undefined && (!s.botPermissionPresets || typeof s.botPermissionPresets !== 'object' ||
+      Array.isArray(s.botPermissionPresets) || Object.values(s.botPermissionPresets).some(mode => !PERMISSION_PRESETS.includes(mode))))
+    throw new Error('Unknown bot permission mode')
+  if (s.hiddenWorkspaceModules !== undefined && (!Array.isArray(s.hiddenWorkspaceModules) || s.hiddenWorkspaceModules.length > 100 ||
+      s.hiddenWorkspaceModules.some(name => typeof name !== 'string' || !/^[a-z][a-z0-9-]{0,63}$/.test(name))))
+    throw new Error('Invalid workspace module list')
   if (!THEMES.includes(s.theme)) throw new Error(`Unknown theme "${s.theme}"`)
   if (!(s.compactAt >= 0.1 && s.compactAt <= 0.95)) throw new Error('compactAt must be between 0.1 and 0.95')
   if (!s.workspaceRoot.trim()) throw new Error('Workspace folder cannot be empty')

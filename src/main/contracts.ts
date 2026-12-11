@@ -355,11 +355,10 @@ export interface ToolContext {
   workspaceDir: string
   /** Host-only publication of a workspace HTML snapshot in this turn’s conversation. */
   publishHtmlPreview?(source: import('@shared/html-preview').HtmlArtifactSource): boolean
-  /** Turn-start identity of each connector tool the model was offered: model-facing name -> server and the tool's own name there.
-   * Names can be renumbered when grants change, so execute resolves connectors by this identity. Absent for older callers. */
-  /** Built-in names admitted to this dispatch; the bridge also rechecks current permissions. */
+  /** Names admitted to this dispatch; the bridge also rechecks current permissions. */
   admittedTools?: ReadonlySet<string>
-  mcpTools?: ReadonlyMap<string, { serverId: Id; remoteName: string }>
+  /** Turn-start model name to stable connector identity. Absent for older callers. */
+  mcpTools?: ReadonlyMap<string, { serverId: Id; remoteName: string; destinationRevision?: string }>
 }
 
 export interface ToolDefinition {
@@ -372,6 +371,8 @@ export interface ToolDefinition {
   serverId?: Id
   /** MCP tools: the tool's own name on its server. With serverId it is the stable identity (the model-facing name can be renumbered by dedupe). */
   remoteName?: string
+  /** Opaque host-owned revision of the destination behind this connector ID. */
+  destinationRevision?: string
   /** Adapter-owned lookup or guaranteed idempotent replay using ctx.actionId.
    * Never infer support. Undefined means unresolved and must not call execute again.
    * Change version when the remote target/account or recovery semantics change. */
@@ -410,7 +411,7 @@ export interface ApprovalService {
    * Post an approval card into the conversation and wait for the user's decision.
    * Resolves 'deny' if the signal aborts.
    */
-  request(input: { ctx: ToolContext; toolName: string; summary: string; toolInput: unknown }): Promise<ApprovalDecision>
+  request(input: { ctx: ToolContext; toolName: string; toolLabel?: string; summary: string; toolInput: unknown }): Promise<ApprovalDecision>
   resolve(approvalId: Id, decision: ApprovalDecision): void
   /**
    * Hear when a card is posted ('pending') and when it is answered or expires. The runtime uses it
@@ -455,7 +456,11 @@ export interface McpHost {
  */
 export interface ToolBridge {
   /** Open a scoped endpoint for one turn; tools run with this context. */
-  open(ctx: Omit<ToolContext, 'callId'>): Promise<{ url: string; headers: Record<string, string>; close(): void }>
+  open(ctx: Omit<ToolContext, 'callId'>, connectors?: {
+    /** Codex-only aliases for the tools admitted when the turn started. */
+    tools: ReadonlyMap<string, ToolDefinition>
+    currentBot(): Bot | undefined
+  }): Promise<{ url: string; connectorUrl?: string; headers: Record<string, string>; close(): void }>
   shutdown(): Promise<void>
 }
 

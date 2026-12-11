@@ -1,5 +1,5 @@
 import { FileOutput, FileSpreadsheet, ListFilter, ArrowDown, ArrowRight, ArrowUp, CalendarClock, ChartColumn, Columns2, Maximize2, MessageSquare, Pencil, Plus, Trash2 } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { DashboardCard, DashboardContent, LayoutAction } from '@shared/dashboard'
 import type { ActivityRecord } from '@shared/activity'
 import { errorMessage, invoke } from '../../lib/bridge'
@@ -91,9 +91,23 @@ export function SavedContent({ content, title }: { content: Exclude<DashboardCon
   </div>
 }
 
-function CardSource({ card }: { card: DashboardCard }) {
+function CardSource({ card, importCsv, retry, checking }: {
+  card: DashboardCard; importCsv: () => void; retry: () => void; checking: boolean
+}) {
   const bot = useData(s => card.origin ? s.botMap.get(card.origin.botId) : undefined)
   const chat = useData(s => card.origin ? s.conversations.find(c => c.id === card.origin!.conversationId) : undefined)
+  if (card.linkedSource) {
+    const source = card.linkedSource
+    return <div className="space-y-2 border-t border-line-soft pt-2 text-[12px]">
+      <p className="break-words text-fg-2">{source.filename} · Last refreshed {formatFull(source.lastSuccessfulAt)}</p>
+      {source.error && <div className="space-y-1" role="alert">
+        <p className="break-words text-danger-fg">{source.error}</p>
+        <p className="text-fg-2">Showing the last successful import. Restore the file or its columns, then try again.</p>
+        <div className="flex flex-wrap gap-3"><button className={linkClass} disabled={checking} onClick={retry}>Retry source</button>
+          <button className={linkClass} onClick={importCsv}>Import a different file</button></div>
+      </div>}
+    </div>
+  }
   if (!card.origin) return <p className="text-[11.5px] text-fg-2">Added by you · {formatFull(card.updatedAt)}</p>
   const ask = () => {
     if (!chat || !bot) return
@@ -116,7 +130,68 @@ export function DashboardPage() {
   const recent = useAsync(() => loadActivity ? invoke('activity:list', { limit: 4 }) : Promise.resolve({ records: [] }), [loadActivity, live.version])
   const schedule = useAsync(() => loadSchedule ? invoke('routines:list', {}) : Promise.resolve([]), [loadSchedule, live.version])
   const usage = useAsync(() => loadUsage ? invoke('usage:summary', { days: 7 }) : Promise.resolve(undefined), [loadUsage, live.version])
-  const refresh = () => { layout.refresh(); live.refresh() }
+  const [refreshing, setRefreshing] = useState(false)
+  const [refreshResult, setRefreshResult] = useState('')
+  const checkingFiles = useRef(false)
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
+  async function refresh(manual = true, cardId?: string) {
+    if (checkingFiles.current) return
+    if (manual && !cardId) live.refresh()
+    const linked = board.data?.filter(card => card.linkedSource && (!cardId || card.id === cardId)) ?? []
+    if (!linked.length) {
+      setRefreshResult('')
+      layout.refresh()
+      return
+    }
+    checkingFiles.current = true
+    setRefreshing(true)
+    setRefreshResult('')
+    let updated = 0
+    let unchanged = 0
+    let stale = 0
+    const failed: string[] = []
+    try {
+      for (const card of linked) {
+        if (!mounted.current || (!manual && document.visibilityState !== 'visible')) break
+        try {
+          const result = await invoke('dashboard:refresh-linked', { id: card.id, updatedAt: card.updatedAt })
+          if (result.status === 'updated') updated++
+          else if (result.status === 'unchanged') unchanged++
+          else if (result.status === 'stale') stale++
+          else failed.push(card.title)
+        } catch (err) {
+          failed.push(card.title + ' (' + errorMessage(err) + ')')
+        }
+      }
+      const count = (value: number) => value + (value === 1 ? ' linked chart' : ' linked charts')
+      if (mounted.current && (manual || failed.length)) setRefreshResult([
+        updated > 0 && `Updated ${count(updated)}.`,
+        unchanged > 0 && `${count(unchanged)} already up to date.`,
+        stale > 0 && `${count(stale)} changed during refresh. Refresh again to read the latest version.`,
+        failed.length > 0 && 'Couldn’t refresh ' + failed.join(', ') + '. Showing the last saved values.'
+      ].filter(Boolean).join(' '))
+    } finally {
+      checkingFiles.current = false
+      if (mounted.current) {
+        setRefreshing(false)
+        layout.refresh()
+      }
+    }
+  }
+  const latestRefresh = useRef(refresh)
+  const hasLinkedFiles = board.data?.some(card => card.linkedSource) ?? false
+  useEffect(() => { latestRefresh.current = refresh })
+  useEffect(() => {
+    if (!hasLinkedFiles) return
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') void latestRefresh.current(false)
+    }, 60_000)
+    return () => clearInterval(timer)
+  }, [hasLinkedFiles])
   const botMap = useData(s => s.botMap)
   const bots = useData(s => s.bots).filter(bot => !bot.hidden)
   const [category, setCategory] = useState<DashboardContent['kind'] | 'all'>('all')
@@ -141,7 +216,8 @@ export function DashboardPage() {
     finally { setChanging(false) }
   }
   function cardBody(card: DashboardCard) {
-    if (card.content.kind !== 'live') return <><SavedContent content={card.content} title={card.title} /><CardSource card={card} /></>
+    if (card.content.kind !== 'live') return <><SavedContent content={card.content} title={card.title} />
+      <CardSource card={card} importCsv={() => setImporting(true)} retry={() => void refresh(true, card.id)} checking={refreshing} /></>
     switch (card.content.feed) {
       case 'attention': case 'activity': {
         const alert = card.content.feed === 'attention'
@@ -165,18 +241,20 @@ export function DashboardPage() {
         {!bots.length && <p className="text-[13px] text-fg-2">No visible bots.</p>}</div>
     }
   }
-  return <InsightPage title="Dashboard" refresh={refresh} controls={<>
+  return <InsightPage title="Dashboard" refresh={() => void refresh()} refreshing={refreshing}
+    refreshHint="Reread linked CSV files, refresh live workspace data and reload saved cards." controls={<>
     <Button size="sm" icon={Pencil} aria-pressed={edit} onClick={() => setEdit(!edit)}>{edit ? 'Finish editing' : 'Edit layout'}</Button>
     <Button size="sm" icon={Plus} onClick={() => setAdding(true)}>Add card</Button>
     <Button size="sm" icon={MessageSquare} variant="primary" disabled={!bots.length} onClick={() => setAsking(true)}>Create with a bot</Button>
   </>}>
     <div className="flex flex-wrap items-center gap-2">
       <Button size="sm" icon={FileSpreadsheet} onClick={() => setImporting(true)}>Import CSV</Button>
-      <Button size="sm" icon={FileOutput} disabled={!board.data?.some(card => card.content.kind !== 'live' && matches(card)) || !!board.error}
+      <Button size="sm" icon={FileOutput} disabled={refreshing || !board.data?.some(card => card.content.kind !== 'live' && matches(card)) || !!board.error}
         onClick={() => setReportCards(board.data?.filter(card => card.content.kind !== 'live' && matches(card)) ?? [])}
         >Publish report</Button>
       <button className={linkClass+' ml-auto'} onClick={() => navigate({kind:'library'})}>Open Library <ArrowRight size={13} className="inline" /></button>
     </div>
+    {refreshResult && <p role="status" className="text-[12.5px] text-fg-2">{refreshResult}</p>}
     {board.data && !board.error && !board.data.some(card => card.content.kind !== 'live') && <DashboardStarter pick={setStarter} />}
     <QueryResult keepLast query={board}>{cards => cards.length ? <>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line pb-3">
@@ -189,11 +267,11 @@ export function DashboardPage() {
       {cards.map((card, i) => matches(card) && <article key={card.id} aria-label={card.title} className={panel + (card.wide ? ' @2xl:col-span-2' : '')}>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           <h2 className="min-w-0 break-words text-[16px] font-semibold">{card.title}</h2>
-          {card.content.kind === 'live' && <span className="text-[11px] text-fg-2">Live workspace data</span>}
+          <span className="text-[11px] text-fg-2">{card.linkedSource ? 'Linked CSV' : card.content.kind === 'live' ? 'Live workspace data' : 'Saved snapshot'}</span>
         </div>
         <div className="space-y-3">{cardBody(card)}</div>
         {edit && <div className="mt-4 flex flex-wrap gap-1 border-t border-line-soft pt-2">
-          {!card.origin && <IconButton icon={Pencil} label={`Edit ${card.title}`} onClick={() => setEditingCard(card)} />}
+          {!card.origin && !card.linkedSource && <IconButton icon={Pencil} label={`Edit ${card.title}`} onClick={() => setEditingCard(card)} />}
           <IconButton icon={ArrowUp} label={`Move ${card.title} earlier`} disabled={changing || i === 0} onClick={() => void change(card, 'earlier')} />
           <IconButton icon={ArrowDown} label={`Move ${card.title} later`} disabled={changing || i === cards.length - 1} onClick={() => void change(card, 'later')} />
           <IconButton icon={card.wide ? Columns2 : Maximize2} label={`Make ${card.title} ${card.wide ? 'narrower' : 'wider'}`} disabled={changing} onClick={() => void change(card, card.wide ? 'narrower' : 'wider')} />

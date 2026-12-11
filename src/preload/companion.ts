@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import type { CompanionBridge, CompanionSnapshot } from '../shared/activity-companion'
 
 const api: CompanionBridge = {
+  move: action => ipcRenderer.invoke('companion:move', action),
   state: () => ipcRenderer.invoke('companion:state'),
   subscribe(listener) {
     const receive = (_event: IpcRendererEvent, value: CompanionSnapshot) => listener(value)

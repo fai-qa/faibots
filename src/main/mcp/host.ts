@@ -2,7 +2,8 @@
 // their tools), tool lists are cached and refreshed on list_changed, and a server that crashes
 // is restarted with backoff. Bots see tools as mcp__<server>__<tool>.
 
-import { createHash, randomUUID } from 'node:crypto'
+import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto'
+import { browserActionSummary } from './browser-action'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
@@ -41,6 +42,7 @@ type ServerTool = Pick<Tool, 'name' | 'description' | 'inputSchema' | 'title'>
 
 interface Conn {
   status: McpServerStatus
+  destinationRevision?: string
   client?: Client
   tools: ServerTool[]
   instructions?: string
@@ -61,13 +63,17 @@ const sanitize = (s: string) => s.replace(/[^a-zA-Z0-9_-]/g, '_')
 /** Stable permission identity: neither display-name collisions nor grant order can reassign it.
  * Old name-only overrides intentionally do not migrate: their connector authority is ambiguous.
  * Keep a readable tool prefix and a 128-bit fingerprint of the server id + original tool name. */
-export function mcpToolName(serverId: Id, toolName: string): string {
-  const identity = createHash('sha256').update(JSON.stringify([serverId, toolName])).digest('hex').slice(0, 32)
+export function mcpToolName(serverId: Id, toolName: string, revision?: string): string {
+  const parts = revision ? [serverId, toolName, revision] : [serverId, toolName]
+  const identity = createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 32)
   return `mcp__${sanitize(toolName).slice(0, 20)}__${identity}`
 }
 
+type Authority = { key: string; revision?: string }
+type StoredConfig = Partial<McpServerConfig> & { toolAuthority?: Authority }
+
 function toConfig(r: Row): McpServerConfig {
-  const data = parseJson<Partial<McpServerConfig>>(r['data'], {})
+  const { toolAuthority: _private, ...data } = parseJson<StoredConfig>(r['data'], {})
   return {
     transport: 'stdio',
     enabled: true,
@@ -113,9 +119,14 @@ function validate(input: McpServerInput): McpServerInput {
   }
 }
 
-/** Fields that change how we connect; editing anything else does not need a restart. */
-const connectionKey = (s: McpServerConfig) =>
-  JSON.stringify([s.transport, s.command, s.args, s.env, s.cwd, s.url, s.headers, s.enabled, s.authMode])
+/** Only transport fields define a destination. Display edits and toggles retain its permission identity. */
+function destinationKey(s: McpServerConfig, expand = (value: string) => value): string {
+  const pairs = (obj: Record<string, string> = {}) => Object.keys(obj).sort().map(key => [key, expand(obj[key]!)])
+  const address = s.transport === 'stdio'
+    ? [expand(s.command ?? ''), (s.args ?? []).map(arg => expand(arg)), expand(s.cwd ?? ''), pairs(s.env)]
+    : [expand(s.url ?? ''), pairs(s.headers), s.authMode ?? 'none']
+  return JSON.stringify([s.transport, ...address])
+}
 
 function childEnv(server: McpServerConfig): Record<string, string> {
   const env: Record<string, string> = { ...getDefaultEnvironment() }
@@ -129,8 +140,15 @@ function childEnv(server: McpServerConfig): Record<string, string> {
   return env
 }
 
-const expandedHeaders = (server: McpServerConfig) =>
-  Object.fromEntries(Object.entries(server.headers ?? {}).map(([k, v]) => [k, expandEnv(v)]))
+export function expandedHeaders(server: Pick<McpServerConfig, 'headers'>) {
+  return Object.fromEntries(Object.entries(server.headers ?? {}).map(([name, value]) => {
+    const resolved = expandEnv(value)
+    if (name.toLowerCase() === 'authorization' && /^Bearer\s*$/i.test(resolved)) {
+      throw new Error('The access token is missing. Configure the environment variable in the connection settings and restart faibots.')
+    }
+    return [name, resolved]
+  }))
+}
 
 /** The real connector: stdio child process, or Streamable HTTP with an SSE fallback. */
 export const defaultConnector = async (server: McpServerConfig, makeClient: () => Client, oauth?: { provider: OAuthClientProvider; fetch: typeof fetch }): Promise<{ client: Client; stderrTail?: () => string }> => {
@@ -268,6 +286,20 @@ export function createMcpHost(deps: {
     const row = db.prepare('select * from mcp_servers where id = ?').get(id)
     return row ? toConfig(row) : undefined
   }
+  const storedAuthority = (id: Id): Authority | undefined => {
+    const row = db.prepare('select data from mcp_servers where id = ?').get(id)
+    return row && parseJson<StoredConfig>(row['data'], {}).toolAuthority
+  }
+  const revisionFor = (server: McpServerConfig): string | undefined => {
+    const authority = storedAuthority(server.id)
+    if (!/\$\{(?:env:)?[A-Za-z_]/.test(destinationKey(server))) return authority?.revision
+    // Templates can silently change the destination or account after an environment edit.
+    // A private per-server key keeps the resolved values out of tool names and receipts.
+    const key = authority?.key ?? randomBytes(32).toString('hex')
+    if (!authority) db.prepare("update mcp_servers set data=json_set(data,'$.toolAuthority',json(?)) where id=?")
+      .run(JSON.stringify({ key }), server.id)
+    return createHmac('sha256', Buffer.from(key, 'hex')).update(authority?.revision ?? '').update(destinationKey(server, expandEnv)).digest('hex')
+  }
   const conn = (id: Id): Conn => {
     let c = conns.get(id)
     if (!c) {
@@ -355,6 +387,7 @@ export function createMcpHost(deps: {
         }
         const timeoutSec = server.startupTimeoutSec ?? DEFAULT_STARTUP_SEC
         const opening = (async () => {
+          c.destinationRevision = revisionFor(server)
           const opened = await connector(server, makeClient)
           stderrTail = opened.stderrTail
           return { client: opened.client, tools: await listAllTools(opened.client) }
@@ -399,8 +432,10 @@ export function createMcpHost(deps: {
 
   /** Start if needed; skips servers that failed moments ago unless forced. */
   const ensure = async (id: Id, force = false): Promise<Conn> => {
-    if (!get(id)?.enabled) throw new Error('This app connection is turned off.')
+    const server = get(id)
+    if (!server?.enabled) throw new Error('This app connection is turned off.')
     const c = conn(id)
+    if ((c.client || c.starting) && c.destinationRevision !== revisionFor(server)) await stop(id)
     if (c.status.state === 'ready' && c.client) return c
     if (!force && c.status.state === 'error' && c.failedAt && Date.now() - c.failedAt < FAILURE_COOLDOWN_MS) {
       throw new Error(c.status.message)
@@ -412,29 +447,41 @@ export function createMcpHost(deps: {
   const serversForBot = (bot: Bot) =>
     all().filter((s) => s.enabled && (bot.mcpServerIds === 'all' || bot.mcpServerIds.includes(s.id)))
 
-  const definitions = (server: McpServerConfig, c: Conn): ToolDefinition[] =>
+  const definitions = (server: McpServerConfig, c: Conn, revision: string | undefined): ToolDefinition[] =>
     c.tools
       .filter((t) => !server.disabledTools.includes(t.name))
       .map((tool): ToolDefinition => ({
-        name: mcpToolName(server.id, tool.name),
+        name: mcpToolName(server.id, tool.name, revision),
         description: (tool.description || tool.title || `${tool.name} from ${server.name}`).slice(0, 4000),
         inputSchema: (tool.inputSchema as Record<string, unknown>) ?? { type: 'object' },
         source: 'mcp',
         serverId: server.id,
         remoteName: tool.name,
+        destinationRevision: revision,
         defaultPermission: 'ask',
         activityLabel: `Using ${server.name}`,
         summarize: (input) => {
+          const browserAction = browserActionSummary(tool.name, input)
+          if (browserAction) return browserAction
           const args = JSON.stringify(input ?? {})
           return `Use ${tool.name} on ${server.name}${args === '{}' ? '' : ` with ${args.length > 500 ? `${args.slice(0, 500)}…` : args}`}`
         },
         async execute(input, ctx) {
+          const stillGranted = () => {
+            const current = get(server.id)
+            return !!current?.enabled && !current.disabledTools.includes(tool.name) && revision === revisionFor(current)
+          }
+          const changed = () => ({
+            ...errorResult('This connector changed before the call ran. Start a new turn to use its current tools.'), outcome: 'denied' as const
+          })
+          if (!stillGranted()) return changed()
           let live: Conn
           try {
             live = await ensure(server.id)
           } catch (err) {
             return errorResult(`${server.name} is not available: ${err instanceof Error ? err.message : String(err)}`)
           }
+          if (live.destinationRevision !== revision || !stillGranted()) return changed()
           try {
             const result = await live.client!.callTool(
               { name: tool.name, arguments: (input ?? {}) as Record<string, unknown> },
@@ -464,7 +511,11 @@ export function createMcpHost(deps: {
     const lists = await Promise.all(
       servers.map(async (server) => {
         try {
-          return definitions(server, await ensure(server.id))
+          const revision = revisionFor(server)
+          const connection = await ensure(server.id)
+          const current = get(server.id)
+          if (!current?.enabled || revision !== revisionFor(current) || revision !== connection.destinationRevision) return []
+          return definitions(current, connection, revision)
         } catch {
           return [] // its status already says why
         }
@@ -480,7 +531,7 @@ export function createMcpHost(deps: {
     const clash = all().find((s) => s.name.toLowerCase() === clean.name.toLowerCase() && s.id !== input.id)
     if (clash) throw new Error(`A connector named "${clean.name}" already exists`)
     const now = Date.now()
-    const { id: _ignored, ...fields } = clean as McpServerInput & { id?: Id }
+    const { id: _ignored, toolAuthority: _untrusted, ...fields } = clean as McpServerInput & { id?: Id; toolAuthority?: unknown }
     const config: McpServerConfig = {
       ...fields,
       id: existing?.id ?? randomUUID(),
@@ -488,6 +539,10 @@ export function createMcpHost(deps: {
       updatedAt: now
     }
     const { id, name, createdAt, updatedAt, ...data } = config
+    const changedDestination = !!existing && destinationKey(existing) !== destinationKey(config)
+    const authority = existing && storedAuthority(id)
+    const toolAuthority: Authority = { key: authority?.key ?? randomBytes(32).toString('hex'),
+      revision: changedDestination ? randomUUID() : authority?.revision }
     if (existing && (existing.url !== config.url || existing.authMode !== config.authMode)) {
       authorizations.delete(id)
       oauth?.forget(id)
@@ -498,8 +553,8 @@ export function createMcpHost(deps: {
     db.prepare(
       `insert into mcp_servers (id, name, data, created_at, updated_at) values (?, ?, ?, ?, ?)
        on conflict (id) do update set name = excluded.name, data = excluded.data, updated_at = excluded.updated_at`
-    ).run(id, name, JSON.stringify(data), createdAt, updatedAt)
-    if (existing && connectionKey(existing) !== connectionKey(config)) void stop(id) // reconnects on next use
+    ).run(id, name, JSON.stringify({ ...data, toolAuthority }), createdAt, updatedAt)
+    if (changedDestination || (existing && existing.enabled !== config.enabled)) void stop(id) // reconnects on next use
     changed()
     return config
   }

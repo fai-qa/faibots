@@ -11,6 +11,7 @@ export interface PluginManifest {
     command?: string
     args?: string[]
     url?: string
+    authMode?: 'oauth'
   }>
   skills: Array<{ name: string; description: string; body: string }>
 }

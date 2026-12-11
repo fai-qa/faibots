@@ -7,6 +7,7 @@ const { tmpdir } = require('node:os')
 const { join, resolve } = require('node:path')
 const { setTimeout: delay } = require('node:timers/promises')
 const { pathToFileURL } = require('node:url')
+const { personalizeForCoding, approvePreviewSteps } = require('./fixtures/workspace-personalization.cjs')
 
 const root = resolve(__dirname, '..')
 const modelId = 'html-preview-fixture'
@@ -171,9 +172,11 @@ function runDesktop() {
         await until(() => evaluate("!document.querySelector('[role=dialog]')"), 'preview close')
         assert.equal(await evaluate("document.querySelectorAll('iframe').length"), 0)
         // The real tool pipeline writes a file, publishes immutable bytes, then revises it.
+        await personalizeForCoding(win, chief.id, profile)
         for (const version of ['first', 'second']) {
           await invoke('conv:send', { conversationId: conversation.id, text: `Build the ${version} file snapshot.`, clientNonce: 'html-file-' + version,
             mentions: [], mentionsEveryone: false, attachmentPaths: [] })
+          await approvePreviewSteps(win.webContents, conversation.id)
           await until(async () => (await invoke('conv:entries', { conversationId: conversation.id })).entries.filter(entry => entry.toolCall?.htmlPreview).length === (version === 'first' ? 1 : 2), version + ' file snapshot')
           await until(async () => (await invoke('conv:entries', { conversationId: conversation.id })).entries.filter(entry => entry.kind === 'message' && entry.author.kind === 'bot' && !entry.isStreaming && entry.text.includes('file snapshot is ready')).length === (version === 'first' ? 1 : 2), version + ' completed file turn')
         }
@@ -195,6 +198,7 @@ function runDesktop() {
         await evaluate("document.querySelector('[role=dialog] button[aria-label=Close]').click()")
         writeFileSync(join(profile, 'html-preview-proof.json'), JSON.stringify({ probe, nativeUrl, hostUrl, interactive: true,
           writtenFilePreview: true, immutableRevisions: true, rendererReopen: true,
+          sidebarPinsPersist: true, keyboardUnpinAndJump: true, restoreDefaultPins: true, reviewedWorkspaceWritesAndPreviews: true, perBotMode: true,
           noExternalWindow: true, iframeNavigationBlocked: true, codeView: true, mobileWidth, desktopWidth,
           exactDownload: true, closed: true, restartAfterBlockedNavigation: true, fixture: true }, null, 2))
         console.log('Native HTML preview: interaction, isolation, blocked network/navigation, width, code, download and close passed.')
@@ -218,7 +222,7 @@ async function runSmoke() {
   try {
     writeFileSync(join(profile, 'fixture.html'), source.html)
     const code = await new Promise((done, fail) => {
-      const child = spawn(electron, [__filename, profile, source.base], { stdio: 'inherit', timeout: 75_000, windowsHide: true })
+      const child = spawn(electron, [__filename, profile, source.base], { stdio: 'inherit', timeout: 95_000, windowsHide: true })
       child.once('error', fail)
       child.once('close', done)
     })

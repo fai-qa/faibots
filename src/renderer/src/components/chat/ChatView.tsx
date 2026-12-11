@@ -17,6 +17,7 @@ import { WhoSaidWhat } from './WhoSaidWhat'
 import { SpecialistHandoff } from './SpecialistHandoff'
 import { isMockBridge } from '../../lib/bridge'
 import { ShareConversation } from './ShareConversation'
+import { ChatModelPicker } from '../details/BotModelChooser'
 
 export function ChatView({ conv }: { conv: Conversation }) {
   const botMap = useData((s) => s.botMap)
@@ -146,6 +147,7 @@ function ChatHeader({ conv, onWho, onShare }: { conv: Conversation; onWho?: () =
           )}
         </div>
       </div>
+      {conv.kind !== 'exchange' && <ChatModelPicker key={conv.id} members={members} group={conv.kind === 'group'} />}
       {onWho && (
         <button type="button" onClick={onWho} className="rounded-md px-2 py-1 text-[13px] text-fg-3 hover:bg-hover hover:text-fg">
           Who said what

@@ -1,6 +1,8 @@
 // MCP connectors: list with live status, per-tool toggles, custom instructions, import.
 
 import clsx from 'clsx'
+import { directAppFor } from '@shared/direct-apps'
+import { AppBrandIcon } from '../ui/AppBrandIcon'
 import { ChevronDown, ChevronRight, Download, Pencil, Plug, Plus, RefreshCw, Trash } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { McpServerConfig } from '@shared/domain'
@@ -55,11 +57,11 @@ export function ConnectorsSection() {
   return (
     <div className="max-w-[760px]">
       <div role="group" aria-label="Connection views" className="mb-6 flex flex-wrap gap-1 border-b border-line-soft pb-2">
-        {([{ id: 'discover', label: 'Discover apps' }, { id: 'connected', label: `Your connections (${rows.length})` }, { id: 'advanced', label: 'Advanced setup' }] as const).map((tab) => <button type="button" key={tab.id} aria-pressed={view === tab.id} onClick={() => setView(tab.id)} className={clsx('min-h-10 rounded-lg px-3 text-[12.5px]', view === tab.id ? 'bg-active font-semibold text-fg' : 'text-fg-3 hover:bg-hover hover:text-fg')}>{tab.label}</button>)}
+        {([{ id: 'discover', label: 'Discover apps' }, { id: 'connected', label: `Your connections (${rows.length})` }, { id: 'advanced', label: 'Add MCP server' }] as const).map((tab) => <button type="button" key={tab.id} aria-pressed={view === tab.id} onClick={() => setView(tab.id)} className={clsx('min-h-10 rounded-lg px-3 text-[12.5px]', view === tab.id ? 'bg-active font-semibold text-fg' : 'text-fg-3 hover:bg-hover hover:text-fg')}>{tab.label}</button>)}
       </div>
       {view === 'discover' && <AppsDirectory onManage={() => setView('connected')} />}
       {view === 'advanced' && <section aria-label="Advanced connection setup" className="space-y-4">
-      <div><h3 className="text-[16px] font-semibold">Bring a custom connection</h3><p className="mt-2 text-[13px] leading-relaxed text-fg-3">For a connection your team provides, use its MCP server details or import configuration from another app on this computer. Review its command, address and permissions before enabling it.</p></div>
+      <div><h3 className="text-[16px] font-semibold">Connect an MCP server</h3><p className="mt-2 text-[13px] leading-relaxed text-fg-3">For a connection your team provides, use its MCP server details or import configuration from another app on this computer. Review its command, address and permissions before enabling it.</p></div>
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <Button variant="primary" icon={Plus} onClick={() => setEditing('new')}>
           Add connector
@@ -75,7 +77,7 @@ export function ConnectorsSection() {
       {view === 'connected' && <>
       {rows.length === 0 ? (
         <EmptyState icon={Plug} title="No connectors yet">
-          Start with an app from Discover, or use Advanced setup for a custom connection.
+          Start with an app from Discover, or use Add MCP server for a custom connection.
         </EmptyState>
       ) : (
         <ul className="space-y-2">
@@ -95,6 +97,7 @@ function ServerRow({ row, onEdit }: { row: McpRow; onEdit: () => void }) {
   const [open, setOpen] = useState(false)
   const info = statusInfo(status, server.enabled)
   const target = safeConnectionLabel(server)
+  const brand = directAppFor(server)
 
   const remove = async () => {
     const ok = await confirmDialog({ title: `Remove ${server.name}?`, body: 'Bots lose its tools. You can add it again later.', confirmLabel: 'Remove', danger: true })
@@ -104,6 +107,7 @@ function ServerRow({ row, onEdit }: { row: McpRow; onEdit: () => void }) {
   return (
     <li className="rounded-xl border border-line-soft">
       <div className="flex items-center gap-3 px-4 py-3">
+        {brand && <AppBrandIcon id={brand.id} size={22} />}
         <StatusDot tone={info.tone} pulse={status.state === 'starting'} />
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">

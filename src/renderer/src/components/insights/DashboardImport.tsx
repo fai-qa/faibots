@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from 'react'
 import type { DashboardCard } from '@shared/dashboard'
+import weeklyDeliveries from '../../../../../docs/client-kit/weekly-deliveries.csv?raw'
 import { errorMessage, invoke } from '../../lib/bridge'
 import { Button } from '../ui/Button'
 import { Dialog } from '../ui/Dialog'
@@ -20,6 +21,8 @@ const showNumber = (value: number | null) => value === null ? '—' : String(val
 export function DashboardImport({ onClose, onPublished }: DashboardImportProps) {
   const [source, setSource] = useState('')
   const [filename, setFilename] = useState('')
+  const [fileToken, setFileToken] = useState<string>()
+  const [sample, setSample] = useState(false)
   const [table, setTable] = useState<CsvTable | null>(null)
   const [mapping, setMapping] = useState<ImportMapping | null>(null)
   const [title, setTitle] = useState('')
@@ -40,20 +43,34 @@ export function DashboardImport({ onClose, onPublished }: DashboardImportProps) 
     catch (err) { return { issue: errorMessage(err) } }
   }, [table, mapping])
 
-  function openSource(text: string, file = '') {
+  function openSource(text: string, file = '', useSample = false) {
     setError('')
     try {
       const parsed = parseCsv(text)
       const defaults = initialMapping(parsed, decimalMark)
+      if (useSample) defaults.filters = [{ column: parsed.headers.indexOf('Market'), operation: 'equal', value: 'Doha' }]
       setMapping(defaults)
       setTable(parsed)
-      filterKeys.current = []
-      if (!title.trim()) setTitle((file.replace(/\.csv$/i, '') || 'Values by ' + parsed.headers[defaults.category]).slice(0, 100))
+      filterKeys.current = defaults.filters.map(() => ++nextFilterKey.current)
+      if (useSample) setTitle('Sample weekly deliveries')
+      else if (!title.trim() || title === 'Sample weekly deliveries') setTitle((file.replace(/\.csv$/i, '') || 'Values by ' + parsed.headers[defaults.category]).slice(0, 100))
     } catch (err) { setError(errorMessage(err)) }
+  }
+
+  function loadSample() {
+    readingId.current++
+    setFileToken(undefined)
+    setReading(false)
+    setSample(true)
+    setSource(weeklyDeliveries)
+    setFilename('weekly-deliveries.csv')
+    openSource(weeklyDeliveries, 'weekly-deliveries.csv', true)
   }
 
   async function readFile(file: File) {
     const id = ++readingId.current
+    setFileToken(undefined)
+    setSample(false)
     setError('')
     setSource('')
     setFilename(file.name)
@@ -69,6 +86,25 @@ export function DashboardImport({ onClose, onPublished }: DashboardImportProps) 
       openSource(text, file.name)
     } catch (err) { if (id === readingId.current) setError(errorMessage(err)) }
     finally { if (id === readingId.current) setReading(false) }
+  }
+
+  async function chooseLinkedFile() {
+    const id = ++readingId.current
+    setError('')
+    setReading(true)
+    try {
+      const file = await invoke('dashboard:choose-csv', undefined)
+      if (!file || id !== readingId.current) return
+      setFileToken(file.token)
+      setFilename(file.filename)
+      setSample(false)
+      setSource(file.text)
+      openSource(file.text, file.filename)
+    } catch (err) {
+      if (id === readingId.current) setError(errorMessage(err))
+    } finally {
+      if (id === readingId.current) setReading(false)
+    }
   }
   function update(patch: Partial<ImportMapping>) {
     setError('')
@@ -89,9 +125,16 @@ export function DashboardImport({ onClose, onPublished }: DashboardImportProps) 
     setError('')
     let saved: DashboardCard
     try {
-      const content = { ...preview.data.chart, ...(unit.trim() ? { unit: unit.trim() } : {}),
-        importInfo: importProvenance(table, mapping, preview.data.matched, filename, includeFilterValues) }
-      saved = await invoke('dashboard:add', { title: title.trim(), content })
+      if (fileToken) {
+        saved = await invoke('dashboard:add-linked', {
+          token: fileToken, title: title.trim(), mapping, includeFilterValues,
+          ...(unit.trim() && { unit: unit.trim() })
+        })
+      } else {
+        const content = { ...preview.data.chart, ...(unit.trim() ? { unit: unit.trim() } : {}),
+          importInfo: importProvenance(table, mapping, preview.data.matched, sourceLabel, includeFilterValues) }
+        saved = await invoke('dashboard:add', { title: title.trim(), content })
+      }
     } catch (err) {
       saving.current = false
       setBusy(false)
@@ -102,7 +145,13 @@ export function DashboardImport({ onClose, onPublished }: DashboardImportProps) 
     onClose()
   }
   const columnOptions = table?.headers.map((name, i) => <option key={i} value={i}>{name}</option>)
-  const provenance = table && mapping && preview.data ? importProvenance(table, mapping, preview.data.matched, filename, includeFilterValues) : undefined
+  const sourceLabel = sample ? 'Sample data · ' + filename : filename
+  const provenance = table && mapping && preview.data ? importProvenance(table, mapping, preview.data.matched, sourceLabel, includeFilterValues) : undefined
+  const totals = preview.data
+  const planned = totals?.totals[totals.names.indexOf('Planned')]
+  const delivered = totals?.totals[totals.names.indexOf('Delivered')]
+  const attainment = sample && mapping?.aggregation === 'sum' && planned != null && planned > 0 && delivered != null
+    ? new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 1 }).format(delivered / planned) : undefined
   const numberFormat = <Field label="Source number format"><Select value={decimalMark} disabled={busy || reading} onChange={e => {
     const mark = e.target.value as DecimalMark
     setDecimalMark(mark)
@@ -114,12 +163,21 @@ export function DashboardImport({ onClose, onPublished }: DashboardImportProps) 
       <Button size="sm" onClick={close} disabled={busy}>Cancel</Button>
       {table ? <Button size="sm" variant="primary" disabled={busy || !preview.data || !title.trim()} onClick={() => void publish()}>
         {busy ? 'Publishing…' : 'Publish to dashboard'}
-      </Button> : <Button size="sm" variant="primary" disabled={reading || !source.trim()} onClick={() => openSource(source, filename)}>Preview CSV</Button>}
+      </Button> : <Button size="sm" variant="primary" disabled={reading || !source.trim()} onClick={() => openSource(source, filename, sample)}>Preview CSV</Button>}
     </>}>
     {table && mapping ? <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="min-w-0 break-words text-sm text-fg-2">{filename || 'Pasted CSV'} · {table.rows.length.toLocaleString()} data rows · {table.headers.length} columns</p>
-        <Button size="sm" disabled={busy} onClick={() => { setTable(null); setMapping(null); setError('') }}>Edit CSV</Button>
+        <p className="min-w-0 break-words text-sm text-fg-2">{sourceLabel || 'Pasted CSV'} · {table.rows.length.toLocaleString()} data rows · {table.headers.length} columns</p>
+        <Button size="sm" disabled={busy} onClick={() => {
+          if (fileToken) {
+            setFileToken(undefined)
+            setFilename('')
+            setSource('')
+          }
+          setTable(null)
+          setMapping(null)
+          setError('')
+        }}>{fileToken ? 'Change file' : 'Edit CSV'}</Button>
       </div>
       <details className="text-sm text-fg-2">
         <summary className="cursor-pointer font-medium">Preview source rows</summary>
@@ -180,6 +238,7 @@ export function DashboardImport({ onClose, onPublished }: DashboardImportProps) 
       {preview.data && <section aria-label="Import preview" className="space-y-2">
         <h3 className="text-sm font-medium text-fg">Chart preview</h3>
         <p aria-live="polite" className="text-xs text-fg-3">{preview.data.matched.toLocaleString()} of {table.rows.length.toLocaleString()} rows · {preview.data.grouped.length} categories · {preview.data.missing} missing values</p>
+        {attainment && <p className="text-sm text-fg">Delivery attainment: <strong>{attainment}</strong> · {delivered} delivered of {planned} planned</p>}
         <div className="max-h-64 overflow-auto rounded-control border border-line-soft">
           <table className="w-full text-sm text-fg">
             <caption className="sr-only">Aggregated chart data</caption>
@@ -202,11 +261,23 @@ export function DashboardImport({ onClose, onPublished }: DashboardImportProps) 
             Include filter columns and values in saved source details
           </label>}
         </details>}
-        <p className="text-xs text-fg-3">Publishing saves the chart and its source details. Source rows stay in this dialog.</p>
+        <p className="text-xs text-fg-3">{fileToken
+          ? 'This chart rereads the file once a minute while the dashboard is visible, or when you click Refresh. Published reports keep their saved values.'
+          : 'Publishing saves the chart and its source details. Source rows stay in this dialog.'}</p>
       </section>}
       {preview.issue && <p role="status" className="text-sm text-danger-fg">{preview.issue}</p>}
     </div> : <div className="space-y-4">
-      <Field label="Choose CSV file" hint="UTF-8 CSV with a header, up to 1 MiB and 10,000 data rows.">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line-soft p-3">
+        <div><h3 className="text-sm font-medium text-fg">Weekly deliveries sample</h3>
+          <p className="text-xs text-fg-3">Try eight fictional delivery records. The preview starts with Doha selected.</p></div>
+        <Button size="sm" onClick={loadSample}>Load sample data</Button>
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line-soft p-3">
+        <div className="min-w-0 flex-1"><h3 className="text-sm font-medium text-fg">Linked CSV</h3>
+          <p className="text-xs text-fg-3">Reread a local file once a minute while the dashboard is visible. You can also refresh it manually.</p></div>
+        <Button size="sm" disabled={reading} onClick={() => void chooseLinkedFile()}>Link a CSV file</Button>
+      </div>
+      <Field label="Choose CSV file" hint="For a one-time snapshot. UTF-8 CSV with a header, up to 1 MiB and 10,000 data rows.">
         <input type="file" accept=".csv,text/csv" className="block w-full text-sm text-fg-2" onChange={e => {
           const file = e.target.files?.[0]
           e.target.value = ''
@@ -217,6 +288,8 @@ export function DashboardImport({ onClose, onPublished }: DashboardImportProps) 
       <Field label="Paste CSV" hint="Quote fields that contain commas, quotes or line breaks. Arabic and Persian digits are also supported.">
         <TextArea rows={8} mono value={source} placeholder={'Week,Planned,Delivered\nWeek 1,40,38\nWeek 2,48,46'} onChange={e => {
           readingId.current++
+          setFileToken(undefined)
+          setSample(false)
           setReading(false)
           setFilename('')
           setSource(e.target.value)

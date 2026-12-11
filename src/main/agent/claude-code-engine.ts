@@ -26,6 +26,7 @@ import type {
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
 import type { PermissionMode } from '@shared/domain'
+import { activePermissionPreset, resolveToolAccess } from '@shared/permission-presets'
 import type { ApprovalService, SecretVault, Store, ToolBridge, ToolContext, ToolDefinition, ToolRegistry } from '../contracts'
 import { DEFAULT_MODEL_ALIAS } from '../providers/catalog'
 import { claudeCodeEnv, claudeCodePathOption } from '../providers/external'
@@ -205,8 +206,15 @@ function gate(turn: EngineTurn, deps: ClaudeCodeEngineDeps, readableFiles: strin
     if (toolName === 'AskUserQuestion') return deny('Ask your question in your reply instead; the user answers in the chat.')
     const permission = PERMISSION_OF[toolName] ?? toolName
     const bot = deps.store.bots.get(turn.bot.id) ?? turn.bot
-    const mode: PermissionMode =
-      bot.toolPermissions[permission] ?? deps.store.settings.get().toolPermissions[permission] ?? defaults.get(permission) ?? 'ask'
+    const access = () => {
+      const settings = deps.store.settings.get()
+      const currentBot = deps.store.bots.get(bot.id) ?? bot
+      // TodoWrite updates Claude's own checklist. If its SDK requests permission, honor the
+      // configured choice or ask as before. Action presets only constrain external effects.
+      if (toolName === 'TodoWrite') return { mode: currentBot.toolPermissions.TodoWrite ?? settings.toolPermissions.TodoWrite ?? 'ask', limit: undefined }
+      return resolveToolAccess(settings, currentBot, permission, defaults.get(permission) ?? 'ask')
+    }
+    const { mode, limit } = access()
     if (mode === 'never') return deny(`${toolName} is turned off for you. Do not try it again; tell the user if you need it.`)
     if (toolName === 'WebFetch') {
       const blocked = await privateTargetReason(str(input['url']))
@@ -214,7 +222,7 @@ function gate(turn: EngineTurn, deps: ClaudeCodeEngineDeps, readableFiles: strin
       if (unavailable()) return deny('The selected project result is unavailable.')
     }
     if (mode === 'always') return { allow: true }
-    if (FILE_PERMISSIONS.has(permission)) {
+    if (!limit && FILE_PERMISSIONS.has(permission)) {
       const workspace = turn.toolContext.workspaceDir
       const path = inputPath(input, workspace) ?? (toolName === 'Glob' || toolName === 'Grep' ? workspace : undefined)
       const free = READ_PERMISSIONS.has(permission) ? [workspace, ...readableFiles] : [workspace]
@@ -228,7 +236,9 @@ function gate(turn: EngineTurn, deps: ClaudeCodeEngineDeps, readableFiles: strin
       toolInput: JSON.parse(deps.secrets.redact(JSON.stringify(input)))
     })
     if (unavailable()) return deny('The selected project result is unavailable.')
-    if (decision === 'always' || decision === 'never') {
+    const current = access()
+    if (current.mode === 'never') return deny('The permission changed before this action ran.')
+    if ((decision === 'always' && !limit && !current.limit) || decision === 'never') {
       try {
         deps.tools.setPermission(permission, decision, bot.id)
       } catch (err) {
@@ -261,7 +271,14 @@ function permissionGate(turn: EngineTurn, deps: ClaudeCodeEngineDeps, readableFi
 function permissionHook(turn: EngineTurn, deps: ClaudeCodeEngineDeps, readableFiles: string[]): HookCallback {
   const check = gate(turn, deps, readableFiles)
   return async (input, toolUseID, options) => {
-    if (input.hook_event_name !== 'PreToolUse' || isOwnTool(input.tool_name) || !(input.tool_name in PERMISSION_OF)) return {}
+    if (input.hook_event_name !== 'PreToolUse' || isOwnTool(input.tool_name)) return {}
+    if (!(input.tool_name in PERMISSION_OF)) {
+      const settings = deps.store.settings.get()
+      if (input.tool_name === 'TodoWrite') {
+        const bot = deps.store.bots.get(turn.bot.id) ?? turn.bot
+        if (!(bot.toolPermissions.TodoWrite ?? settings.toolPermissions.TodoWrite)) return {}
+      } else if (activePermissionPreset(settings, turn.bot.id) === 'configured') return {}
+    }
     const args = (input.tool_input && typeof input.tool_input === 'object' ? input.tool_input : {}) as Record<string, unknown>
     const decision = await check(input.tool_name, args, toolUseID ?? input.tool_use_id, options.signal)
     return {
@@ -331,6 +348,7 @@ export function createClaudeCodeEngine(deps: ClaudeCodeEngineDeps): TurnEngine {
       env: claudeCodeEnv(),
       ...claudeCodePathOption(),
       settingSources: [],
+      settings: { fastMode: turn.route.speed === 'fast' },
       permissionMode: 'default',
       ...(modelId && modelId !== DEFAULT_MODEL_ALIAS && { model: modelId }),
       ...(turn.route.effort && { effort: turn.route.effort })

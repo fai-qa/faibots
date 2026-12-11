@@ -9,6 +9,7 @@ import { createNotifier } from './platform/notifier'
 import { createActivityCompanion } from './companion/window'
 import { companionChat } from './companion/chat'
 import { createTrayController, HIDDEN_ARG, setOpenAtLogin, type TrayController } from './platform/tray'
+import { installWindowsTitleBar, titleBarColors } from './platform/title-bar'
 import { resolveDefaultUserData } from './platform/user-data'
 import { createPlatformServices } from './platform-services'
 import { deliverWorkReplies } from './agent/work-brief-tools'
@@ -61,6 +62,7 @@ const marketplace = createMarketplaceHandoff({
 
 function createWindow(): BrowserWindow {
   marketplace.rendererUnavailable()
+  const windowTheme = () => services?.store.settings.get().theme ?? 'system'
   const win = new BrowserWindow({
     width: 1280,
     height: 820,
@@ -68,6 +70,7 @@ function createWindow(): BrowserWindow {
     minHeight: 600,
     show: false,
     title: 'faibots',
+    ...(process.platform === 'win32' && {titleBarStyle:'hidden',titleBarOverlay:titleBarColors(windowTheme())}),
     backgroundColor: '#0f1012',
     webPreferences: {
       preload: join(__dirname, '../preload/index.cjs'),
@@ -79,6 +82,7 @@ function createWindow(): BrowserWindow {
   })
 
   installMeetingCapture(win)
+  if (process.platform === 'win32') installWindowsTitleBar(win,windowTheme,quitApp)
   installHtmlPreviewWindow(win)
   win.webContents.on('did-start-loading', () => marketplace.rendererUnavailable())
   win.once('ready-to-show', () => {
@@ -146,6 +150,7 @@ function explicitProfile(): string | undefined {
 
 /** Tray, sign-in item, routine timer and webhook server follow the settings. */
 function applyBackgroundSettings(s: Services, settings: AppSettings): void {
+  if (process.platform === 'win32' && mainWindow && !mainWindow.isDestroyed()) mainWindow.setTitleBarOverlay(titleBarColors(settings.theme))
   companion?.configure(settings)
   tray?.setVisible(settings.background.keepRunning)
   tray?.refresh()

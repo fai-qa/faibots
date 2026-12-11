@@ -2,6 +2,7 @@ import { createRoot } from 'react-dom/client'
 import { useEffect, useRef, useState } from 'react'
 import { ChevronRight, Plus, X } from 'lucide-react'
 import { MiniChat } from './MiniChat'
+import { useDockDrag } from './useDockDrag'
 import type { CompanionBridge, CompanionItem, CompanionSnapshot } from '@shared/activity-companion'
 import { FaiAvatar } from '../components/avatar/fai/FaiAvatar'
 import { useTheme } from '../lib/theme'
@@ -17,6 +18,7 @@ function Companion() {
   useTheme(snapshot.theme ?? 'system')
   const [chosen, choose] = useState('')
   const launcher = useRef<HTMLButtonElement>(null)
+  const drag = useDockDrag(api)
   const previouslyOpen = useRef(false)
   useEffect(() => {
     if (!snapshot.chat && previouslyOpen.current) launcher.current?.focus()
@@ -36,14 +38,17 @@ function Companion() {
   const advance = () => choose(snapshot.items[(snapshot.items.indexOf(item) + 1) % snapshot.items.length]!.key)
   const wide = snapshot.items.some(i => i.detail || i.phase === 'finished')
   const description = item.detail ?? item.preview ?? (item.phase === 'finished' ? 'Reply ready' : label)
-  return <main aria-label="fai activity companion" className={wide ? 'expanded' : undefined}>
+  return <main aria-label="fai activity companion" data-edge={snapshot.dock?.side ?? 'right'} className={wide ? 'expanded' : undefined}>
     {snapshot.chat && <MiniChat key={snapshot.chat.key} chat={snapshot.chat} api={api}/>}
     {!snapshot.chat && wide && <button className="detail" onClick={open} aria-label={`${item.name}, ${description}. Open chat`}>
       <span className="heading">{item.name}{item.phase === 'finished' && !!item.unread && <span className="count" aria-label={`${item.unread} unread messages`}>{item.unread > 99 ? '99+' : item.unread}</span>}</span>
       <span className="excerpt" aria-live="polite">{description}</span>
     </button>}
-    <div className="pill">
-    <button ref={launcher} className="activity" onClick={open} aria-expanded={!!snapshot.chat} aria-label={snapshot.chat ? 'Back to fai launcher' : `Open ${item.name}'s chat, ${label.toLowerCase()}`} title={`${item.name} · ${label}\nOpen compact chat`}>
+    <div className="pill" style={{transform:'translateY('+(snapshot.dock?.offset ?? 0)+'px)'}}>
+    <button ref={launcher} className="activity" {...drag.handlers} onClick={e=>{if (!drag.ignoreClick(e.detail)) open()}}
+      aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown Alt+Home"
+      aria-description="Drag to move fai. Alt and arrow keys move it between edges or up and down. Alt and Home centers its height."
+      aria-expanded={!!snapshot.chat} aria-label={snapshot.chat ? 'Back to fai launcher' : `Open ${item.name}'s chat, ${label.toLowerCase()}`} title={`${item.name} · ${label}\nOpen compact chat · Drag to move\nAlt + arrows to reposition`}>
       <FaiAvatar size={44} state={item.phase === 'finished' || item.phase === 'recent' ? 'idle' : item.phase} title="fai" />
       <span className="identity">fai</span>
       {!wide && item.name.toLowerCase() !== 'fai' && <span className="specialist" title={item.name}>{item.name}</span>}

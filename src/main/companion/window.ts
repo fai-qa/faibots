@@ -1,8 +1,10 @@
-import { BrowserWindow, ipcMain, screen, type IpcMainInvokeEvent } from 'electron'
+import { app, BrowserWindow, ipcMain, screen, type IpcMainInvokeEvent, type Point, type Rectangle } from 'electron'
 import { join } from 'node:path'
 import type { AppSettings, BotLiveState } from '@shared/domain'
 import type { EventMap } from '@shared/ipc'
-import { CompanionActivity, companionBounds, companionSnapshot } from './model'
+import type { CompanionDockView, CompanionMove } from '@shared/activity-companion'
+import { CompanionActivity, companionSnapshot } from './model'
+import { centered, dockAt, dockLayout, readDock, writeDock, type DockSetting } from './dock'
 import type { CompanionChatService } from './chat'
 
 interface CompanionOptions {
@@ -26,24 +28,39 @@ export function createActivityCompanion(opts: CompanionOptions) {
   let releaseTimer: ReturnType<typeof setTimeout> | undefined
   let current = companionSnapshot([], opts.name, Date.now())
   let displayId: number | undefined
+  const dockPath = join(app.getPath('userData'), 'companion-dock.json')
+  let dock = readDock(dockPath)
+  let dockView: CompanionDockView = {side:'right',offset:0}
+  let pointerOnHandle = false
+  let drag: {start:Point; bounds:Rectangle; centerY:number} | undefined
   let delivered = ''
   const activity = new CompanionActivity()
   let expanded = false
   let opened: { key: string; botId: string; conversationId: string } | undefined
   const dismissed = new Set<string>()
 
-  function reposition() {
-    if (!win || win.isDestroyed()) return
+  function currentDisplay() {
+    const displays = screen.getAllDisplays()
+    const pinned = displays.find(item => item.id === dock?.displayId)
+    if (pinned) return pinned
     const main = opts.main()
-    const display = main && !main.isDestroyed() && main.isVisible() && !main.isMinimized()
+    return main && !main.isDestroyed() && main.isVisible() && !main.isMinimized()
       ? screen.getDisplayMatching(main.getBounds())
-      : screen.getAllDisplays().find(item => item.id === displayId) ?? screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
+      : displays.find(item => item.id === displayId) ?? screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
+  }
+  function reposition() {
+    if (!win || win.isDestroyed() || drag) return
+    const display = currentDisplay()
     displayId = display.id
-    const bounds = companionBounds(display.workArea, expanded, !!opened), before = win.getBounds()
+    const {bounds,view} = dockLayout(display.workArea, expanded, !!opened, dock ?? centered)
+    dockView = view
+    const before = win.getBounds()
     if (before.x !== bounds.x || before.y !== bounds.y || before.width !== bounds.width || before.height !== bounds.height) win.setBounds(bounds)
   }
 
   function destroyWindow() {
+    drag = undefined
+    pointerOnHandle = false
     clearTimeout(timer); timer = undefined
     clearTimeout(releaseTimer); releaseTimer = undefined
     ready = false; delivered = ''; opened = undefined
@@ -55,10 +72,11 @@ export function createActivityCompanion(opts: CompanionOptions) {
   function visible() {
     if (!enabled || disposed || !current.snapshot.items.length || !win || !ready) return
     clearTimeout(releaseTimer); releaseTimer = undefined
+    if (!win.isVisible()) reposition()
+    current.snapshot.dock = dockView
     const next = JSON.stringify(current.snapshot)
     if (delivered !== next) { delivered = next; win.webContents.send('companion:changed', current.snapshot) }
     if (!win.isVisible()) {
-      reposition()
       win.showInactive()
       win.setAlwaysOnTop(true, 'pop-up-menu')
     }
@@ -108,6 +126,7 @@ export function createActivityCompanion(opts: CompanionOptions) {
     clearTimeout(expiryTimer)
     if (current.expiresAt !== undefined) expiryTimer = setTimeout(refresh, Math.max(1, current.expiresAt - Date.now()))
     if (!current.snapshot.items.length) {
+      drag = undefined
       clearTimeout(timer); timer = undefined
       if (win) {
         if (ready && delivered) win.webContents.send('companion:changed', { items: [] })
@@ -126,6 +145,53 @@ export function createActivityCompanion(opts: CompanionOptions) {
         !event.senderFrame || event.senderFrame !== event.sender.mainFrame) throw new Error('Activity companion unavailable.')
   }
   ipcMain.handle('companion:state', event => { own(event); ready = true; refresh(); return current.snapshot })
+  function remember(next: DockSetting) {
+    dock = next
+    reposition(); visible()
+    writeDock(dockPath,next)
+  }
+  ipcMain.handle('companion:move', (event, action: CompanionMove) => {
+    own(event)
+    if (!win?.isVisible() || !current.snapshot.items.length || !action || typeof action !== 'object') return
+    if (action.type === 'enter') {
+      // A mouse press on an inactive draggable surface must not activate its native window.
+      pointerOnHandle = true
+      if (!win.isFocused()) win.setFocusable(false)
+      return
+    }
+    if (action.type === 'leave') {
+      pointerOnHandle = false
+      if (!drag) win.setFocusable(true)
+      return
+    }
+    if (action.type === 'cancel') { drag=undefined; win.setFocusable(true); reposition(); visible(); return }
+    if (action.type === 'start' || action.type === 'move' || action.type === 'finish') {
+      const {x,y} = action
+      if (!Number.isSafeInteger(x) || !Number.isSafeInteger(y) || Math.abs(x)>1_000_000 || Math.abs(y)>1_000_000) throw Error('Invalid desktop position.')
+      if (action.type === 'start') {
+        const bounds = win.getBounds()
+        drag = {start:{x,y},bounds,centerY:bounds.y+bounds.height/2+dockView.offset}
+        return
+      }
+      if (!drag) return
+      const dx = x-drag.start.x, dy = y-drag.start.y
+      if (action.type === 'move') {
+        win.setPosition(drag.bounds.x+dx,drag.bounds.y+dy)
+        return
+      }
+      const centerY = drag.centerY+dy
+      drag=undefined
+      if (!pointerOnHandle) win.setFocusable(true)
+      const display = screen.getDisplayNearestPoint({x,y})
+      remember(dockAt(display.workArea,display.id,x,centerY))
+      return
+    }
+    if (!['left','right','up','down','center'].includes(action.type)) throw Error('Unknown companion move.')
+    drag=undefined
+    const previous = dock ?? centered
+    remember({ displayId:currentDisplay().id, side:action.type==='left'||action.type==='right' ? action.type : previous.side,
+      fraction:action.type==='center' ? .5 : Math.min(1,Math.max(0,previous.fraction+(action.type==='up' ? -.1 : action.type==='down' ? .1 : 0))) })
+  })
   function target(key: unknown, selected = false) {
     refresh()
     const conversationId = typeof key === 'string' && current.targets.get(key)
@@ -138,9 +204,9 @@ export function createActivityCompanion(opts: CompanionOptions) {
     own(event)
     opened = target(key)
     activity.recent = opened
-    refresh(); reposition(); win?.focus()
+    refresh(); reposition(); visible(); win?.setFocusable(true); win?.focus()
   })
-  ipcMain.handle('companion:back', event => { own(event); opened = undefined; refresh(); reposition() })
+  ipcMain.handle('companion:back', event => { own(event); opened = undefined; reposition(); refresh() })
   ipcMain.handle('companion:dismiss', (event,key: unknown) => {
     own(event)
     const item = target(key)
@@ -164,8 +230,10 @@ export function createActivityCompanion(opts: CompanionOptions) {
     refresh()
   })
   ipcMain.handle('companion:new-chat', event => { own(event); refresh(); if (current.snapshot.items.length) opts.open(null) })
-  screen.on('display-metrics-changed', reposition)
-  screen.on('display-removed', reposition)
+  function displaysChanged() { drag=undefined; reposition(); visible() }
+  screen.on('display-metrics-changed', displaysChanged)
+  screen.on('display-removed', displaysChanged)
+  screen.on('display-added', displaysChanged)
 
   return {
     reposition,
@@ -219,9 +287,10 @@ export function createActivityCompanion(opts: CompanionOptions) {
     destroyWindow,
     dispose() {
       disposed = true; clearTimeout(timer); clearTimeout(expiryTimer); destroyWindow()
-      for (const name of ['state','open','back','dismiss','full','send','respond','new-chat']) ipcMain.removeHandler('companion:'+name)
-      screen.removeListener('display-metrics-changed', reposition)
-      screen.removeListener('display-removed', reposition)
+      for (const name of ['state','move','open','back','dismiss','full','send','respond','new-chat']) ipcMain.removeHandler('companion:'+name)
+      screen.removeListener('display-metrics-changed', displaysChanged)
+      screen.removeListener('display-removed', displaysChanged)
+      screen.removeListener('display-added', displaysChanged)
     }
   }
 }

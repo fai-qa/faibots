@@ -22,6 +22,7 @@ import {
   type ListedModel
 } from './models'
 import { ProviderError, type ModelAdapter } from './types'
+import { ModelCatalogUnavailable } from './model-preferences'
 
 const MODEL_CACHE_MS = 10 * 60_000
 
@@ -29,6 +30,7 @@ export interface ResolvedRoute {
   provider: ProviderConfig
   modelId: string
   effort?: ModelRoute['effort']
+  speed?: ModelRoute['speed']
   engine: EngineKind
 }
 
@@ -38,6 +40,8 @@ export interface RuntimeProviders extends ProviderService {
   resolve(route: ModelRoute): ResolvedRoute
   /** A native-engine adapter (anthropic, openai, google, xai, openai-compatible). */
   adapterFor(provider: ProviderConfig): ModelAdapter
+  /** A background lookup can reuse a brief failure cooldown. User-triggered requests can retry immediately. */
+  models(id: string, options?: { background: boolean }): Promise<ModelInfo[]>
   /** Listed details of one model (context window…), from a cached list; undefined when unknown. */
   modelInfo(providerId: string, modelId: string): Promise<ListedModel | undefined>
   /** The stored key of a provider (main process only; never sent to the renderer or logged). */
@@ -72,6 +76,13 @@ export function createProviderService(deps: ProviderServiceDeps): RuntimeProvide
     codex: (hasStoredKey: boolean) => probeCodex({ hasStoredKey })
   }
   const cache = new Map<string, { at: number; models: ListedModel[] }>()
+  const failedCatalogs = new Map<string, { retryAt: number; error: ModelCatalogUnavailable }>()
+  const catalogRevision = new Map<string, symbol>()
+  const invalidateCatalog = (id: string) => {
+    catalogRevision.set(id, Symbol())
+    cache.delete(id)
+    failedCatalogs.delete(id)
+  }
 
   const changed = () => deps.bus.emit('providers:changed', { at: Date.now() })
 
@@ -128,10 +139,23 @@ export function createProviderService(deps: ProviderServiceDeps): RuntimeProvide
     }
   }
 
-  const cachedModels = async (provider: ProviderConfig): Promise<ListedModel[]> => {
+  const cachedModels = async (provider: ProviderConfig, background: boolean): Promise<ListedModel[]> => {
     const hit = cache.get(provider.id)
     if (hit && Date.now() - hit.at < MODEL_CACHE_MS) return hit.models
-    const models = await fetchModels(provider)
+    const failed = failedCatalogs.get(provider.id)
+    if (background && failed && Date.now() < failed.retryAt) throw failed.error
+    const revision = catalogRevision.get(provider.id)
+    let models: ListedModel[]
+    try {
+      models = await fetchModels(provider)
+    } catch (cause) {
+      if (revision !== catalogRevision.get(provider.id)) throw new ProviderError('The model provider changed. Open its model list again.')
+      const error = new ModelCatalogUnavailable(cause instanceof Error ? cause.message : 'The provider model list is unavailable.')
+      failedCatalogs.set(provider.id, { retryAt: Date.now() + 60_000, error })
+      throw error
+    }
+    if (revision !== catalogRevision.get(provider.id)) throw new ProviderError('The model provider changed. Open its model list again.')
+    failedCatalogs.delete(provider.id)
     cache.set(provider.id, { at: Date.now(), models })
     return models
   }
@@ -161,7 +185,7 @@ export function createProviderService(deps: ProviderServiceDeps): RuntimeProvide
         { ...base, hasApiKey: newKey === undefined ? (existing?.hasApiKey ?? false) : !!newKey },
         newKey === undefined ? undefined : provider => deps.secrets.setProviderKey(provider.id, newKey || null)
       )
-      cache.delete(saved.id)
+      invalidateCatalog(saved.id)
       changed()
       return saved
     },
@@ -169,7 +193,7 @@ export function createProviderService(deps: ProviderServiceDeps): RuntimeProvide
     delete(id) {
       deps.secrets.setProviderKey(id, null)
       deps.store.providers.delete(id)
-      cache.delete(id)
+      invalidateCatalog(id)
       changed()
     },
 
@@ -181,13 +205,16 @@ export function createProviderService(deps: ProviderServiceDeps): RuntimeProvide
         return { ok: false, message: (err as Error).message, billing: 'unknown' }
       }
       const billing = billingRoute(provider)
+      const revision = catalogRevision.get(provider.id)
       if (provider.kind === 'claude-code') {
         const status = await probes.claudeCode()
-        if (status.models.length) cache.set(provider.id, { at: Date.now(), models: claudeCodeModelList(status.models) })
+        if (status.models.length && revision === catalogRevision.get(provider.id)) {
+          cache.set(provider.id, { at: Date.now(), models: claudeCodeModelList(status.models) })
+        }
         return { ok: status.ok, message: status.message, billing: status.ok ? status.billing : 'unknown' }
       }
       if (provider.kind === 'codex') {
-        cache.delete(provider.id)
+        invalidateCatalog(provider.id)
         if (provider.hasApiKey && !keyOf(provider)) return { ok: false, message: 'The saved Codex API key is unavailable. Edit this provider to restore it.', billing: 'unknown' }
         if (provider.baseUrl && !provider.hasApiKey) return { ok: false, message: 'This Codex provider uses a custom endpoint. Its account and billing route are unknown.', billing: 'unknown' }
         return probes.codex(provider.hasApiKey)
@@ -197,7 +224,7 @@ export function createProviderService(deps: ProviderServiceDeps): RuntimeProvide
       }
       try {
         const models = await fetchModels(provider)
-        cache.set(provider.id, { at: Date.now(), models })
+        if (revision === catalogRevision.get(provider.id)) cache.set(provider.id, { at: Date.now(), models })
         const where = billing === 'local' ? 'Runs on your own machine or network.' : billing === 'api-key' ? 'Billed per token to this API key.' : ''
         return { ok: true, message: `Connected. ${models.length} model${models.length === 1 ? '' : 's'} available. ${where}`.trim(), billing }
       } catch (err) {
@@ -205,9 +232,9 @@ export function createProviderService(deps: ProviderServiceDeps): RuntimeProvide
       }
     },
 
-    async models(id) {
+    async models(id, options) {
       const provider = getProvider(id)
-      return (await cachedModels(provider)).map(strip)
+      return (await cachedModels(provider, options?.background ?? false)).map(strip)
     },
 
     resolve(route) {
@@ -219,7 +246,11 @@ export function createProviderService(deps: ProviderServiceDeps): RuntimeProvide
       const modelId = resolveModelId(provider, route.modelId)
       if (!modelId) throw new ProviderError(`Choose a model for ${provider.label} (in the bot's Profile or the provider's settings).`)
       if (info.needsApiKey && !keyOf(provider)) throw new ProviderError(`${provider.label} has no API key. Add one in Settings → Models.`)
-      return { provider, modelId, ...(route.effort && { effort: route.effort }), engine: info.engine }
+      return {
+        provider, modelId, engine: info.engine,
+        ...(route.effort && { effort: route.effort }),
+        ...(route.speed && { speed: route.speed })
+      }
     },
 
     adapterFor(provider) {
@@ -243,12 +274,11 @@ export function createProviderService(deps: ProviderServiceDeps): RuntimeProvide
       const provider = deps.store.providers.get(providerId)
       if (!provider || provider.kind === 'claude-code' || provider.kind === 'codex') return undefined
       try {
-        return (await cachedModels(provider)).find((m) => m.id === modelId)
+        return (await cachedModels(provider, true)).find((m) => m.id === modelId)
       } catch (err) {
         console.warn(`[providers] could not list models of ${provider.label}:`, err instanceof Error ? err.message : String(err))
-        // Remember the failure briefly so every turn does not wait on a dead endpoint.
-        cache.set(provider.id, { at: Date.now() - MODEL_CACHE_MS + 60_000, models: [] })
-        return undefined
+        // Older metadata is still useful for context sizing. It cannot validate a new preference.
+        return cache.get(providerId)?.models.find(model => model.id === modelId)
       }
     },
 

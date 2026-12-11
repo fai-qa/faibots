@@ -78,6 +78,20 @@ describe('Claude Code engine', () => {
 
   const entries = (conversationId: string): Entry[] => h.services.store.entries.page(conversationId, { limit: 100 }).entries
 
+  it('passes only the selected speed and effort to Claude Code and resets them on the next query', async () => {
+    const reply: Script = async function* () { yield init('model-session'); yield result('model-session') }
+    const dm = setup([reply, reply])
+    h.providers.models = async () => [{ id: 'opus', label: 'Opus', supportsTools: true, effortLevels: ['high'], speedTiers: ['fast'] }]
+    const route = { providerId: bot.model.providerId, modelId: 'opus' }
+    h.services.store.bots.update(bot.id, { model: { ...route, preferencesVersion: 1, speed: 'fast', effort: 'high' } })
+    await h.send(dm.id, 'Use my selection')
+    expect(fake.calls[0]?.options).toMatchObject({ model: 'opus', effort: 'high', settings: { fastMode: true } })
+    h.services.store.bots.update(bot.id, { model: route })
+    await h.send(dm.id, 'Back to the default')
+    expect(fake.calls[1]?.options).toMatchObject({ resume: 'model-session', settings: { fastMode: false } })
+    expect(fake.calls[1]?.options).not.toHaveProperty('effort')
+  })
+
   it('runs a turn on the user’s Claude Code login, in the bot’s workspace, and keeps the session', async () => {
     const dm = setup([
       async function* () {
@@ -240,7 +254,60 @@ describe('Claude Code engine', () => {
     expect(options.maxTurns).toBe(50)
   })
 
+  it.each(['review', 'explore'] as const)('keeps Claude’s internal checklist under SDK handling in %s and enforces exact overrides', async preset => {
+    const decisions: Record<string, unknown> = {}
+    const requests: string[] = []
+    const dm = setup([async function* ({ options }) {
+      const hook = options.hooks!.PreToolUse![0]!.hooks[0]!
+      const signal = new AbortController().signal
+      const call = (tool: string, id: string) => hook({ hook_event_name: 'PreToolUse', tool_name: tool,
+        tool_input: { todos: [] }, tool_use_id: id, session_id: 's', transcript_path: '', cwd: options.cwd! } as never, id, { signal })
+      decisions.default = await call('TodoWrite', 'default')
+      decisions.unknown = await call('TodoWriteAndPublish', 'unknown')
+      h.services.tools.setPermission('TodoWrite', 'never')
+      decisions.never = await call('TodoWrite', 'never')
+      decisions.callbackNever = await options.canUseTool!('TodoWrite', { todos: [] }, { toolUseID: 'cli-never', requestId: 'r1', signal })
+      h.services.tools.setPermission('TodoWrite', 'ask', bot.id)
+      decisions.ask = await call('TodoWrite', 'ask')
+      decisions.callbackAsk = await options.canUseTool!('TodoWrite', { todos: [] }, { toolUseID: 'cli-ask', requestId: 'r2', signal })
+      yield init('s')
+      yield result('s')
+    }])
+    h.services.approvals.subscribe(event => {
+      if (event.state === 'pending') {
+        requests.push(event.toolName)
+        h.services.approvals.resolve(event.approvalId, 'deny')
+      }
+    })
+    h.services.store.settings.update({ permissionPreset: preset })
+    await h.send(dm.id, 'Plan the review')
+    expect(decisions.default).toEqual({})
+    for (const key of ['unknown', 'never', 'ask']) expect(decisions[key]).toMatchObject({ hookSpecificOutput: { permissionDecision: 'deny' } })
+    expect(decisions.callbackNever).toMatchObject({ behavior: 'deny' })
+    expect(decisions.callbackAsk).toMatchObject({ behavior: 'deny' })
+    expect(requests).toEqual([...(preset === 'review' ? ['TodoWriteAndPublish'] : []), 'TodoWrite', 'TodoWrite'])
+  })
+
+  it('blocks Claude native mutations in Explore only even with an earlier grant', async () => {
+    const decisions: Record<string, unknown> = {}
+    const dm = setup([async function* ({ options }) {
+      const hook = options.hooks!.PreToolUse![0]!.hooks[0]!
+      const signal = new AbortController().signal
+      for (const tool of ['Read', 'Write', 'Bash', 'Agent']) {
+        decisions[tool] = await hook({ hook_event_name: 'PreToolUse', tool_name: tool,
+          tool_input: { file_path: join(options.cwd!, 'draft.html') }, tool_use_id: tool, session_id: 's', transcript_path: '', cwd: options.cwd! } as never, tool, { signal })
+      }
+      yield init('s')
+      yield result('s')
+    }], { toolPermissions: { shell: 'always', write_file: 'always' } })
+    h.services.store.settings.update({ botPermissionPresets: { [bot.id]: 'explore' } })
+    await h.send(dm.id, 'Review this file')
+    for (const name of ['Write', 'Bash', 'Agent']) expect(decisions[name]).toMatchObject({ hookSpecificOutput: { permissionDecision: 'deny' } })
+    expect(decisions.Read).toMatchObject({ hookSpecificOutput: { permissionDecision: 'allow' } })
+  })
+
   it('lets the turn read its own attachment files, but not the rest of the shared attachment folder', async () => {
+
     const outputs: Record<string, unknown> = {}
     const store = '/data/attachments'
     const dm = setup([

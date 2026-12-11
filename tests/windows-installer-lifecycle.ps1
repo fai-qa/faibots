@@ -316,7 +316,7 @@ if ($currentAsar -eq $previousAsar) { throw 'Upgrade did not replace the previou
 if ($CurrentAsarSha256 -and $currentAsar -ne $CurrentAsarSha256) {
     throw 'The installed application archive differs from the tested release payload.'
 }
-$workspaceTrial = $CurrentVersion -eq '1.1.0'
+$workspaceTrial = $CurrentVersion -and ([version]$CurrentVersion -ge [version]'1.1.0')
 $firstMode = if ($workspaceTrial) { 'workspace-seed' } else { 'verify' }
 $secondMode = if ($workspaceTrial) { 'workspace-reopen' } else { 'verify' }
 $updated = Invoke-InstalledApp $firstMode $seed.bot $seed.chat

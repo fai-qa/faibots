@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { INVOKE_CHANNELS, type InvokeMap } from '@shared/ipc'
+import type { ModelInfo } from '@shared/domain'
 import type { BrowserWindow } from 'electron'
 import type { Services } from '../contracts'
 import { createAttachmentStore } from '../attachments/attachments'
@@ -29,6 +30,42 @@ function testWindow(): BrowserWindow {
 }
 
 describe('IPC handlers', () => {
+  it('preserves the newest model choice when an older catalog check finishes later', async () => {
+    const store = openStore(':memory:', { homeDir: tmpdir() })
+    try {
+      const provider = store.providers.save({ kind: 'claude-code', label: 'Claude', enabled: true, hasApiKey: false, defaultModelId: 'old' })
+      const bot = store.bots.create({ name: 'Reviewer' })
+      let finish!: (rows: ModelInfo[]) => void
+      const catalog = new Promise<ModelInfo[]>(resolve => { finish = resolve })
+      const handlers = buildHandlers({ store, bus: { emit: vi.fn() }, providers: { models: () => catalog } } as unknown as Services, () => null)
+      const update = handlers['bots:update']
+      const oldChoice = update({ id: bot.id, patch: { model: { providerId: provider.id, modelId: 'old', speed: 'fast' } } })
+      const newRoute = { providerId: provider.id, modelId: 'new' }
+      await update({ id: bot.id, patch: { model: newRoute } })
+      finish([{ id: 'old', label: 'Old', supportsTools: true, speedTiers: ['fast'] }])
+      await expect(oldChoice).rejects.toThrow('newer model selection')
+      await expect(update({ id: bot.id, patch: { model: { ...newRoute, speed: 'fast' } } })).rejects.toThrow('speed')
+      expect(store.bots.get(bot.id)?.model).toEqual(newRoute)
+    } finally {
+      store.close()
+    }
+  })
+  it('validates optional workspace defaults before future bots can inherit a confirmation', async () => {
+    const store = openStore(':memory:', { homeDir: tmpdir() })
+    try {
+      const provider = store.providers.save({ kind: 'codex', label: 'Fixture', enabled: true, defaultModelId: 'one', hasApiKey: false })
+      const models = vi.fn(async () => [{ id: 'one', label: 'One', supportsTools: true, speedTiers: ['fast'] }])
+      const handlers = buildHandlers({ store, providers: { models }, bus: { emit: vi.fn() } } as unknown as Services, () => null)
+      const forged = { providerId: provider.id, modelId: '', speed: 'ultrafast' as const, preferencesVersion: 1 as const }
+      await expect(handlers['settings:update']({ defaultModel: forged })).rejects.toThrow('speed')
+      expect(store.settings.get().defaultModel).toBeNull()
+      await handlers['settings:update']({ defaultModel: { ...forged, speed: 'fast' } })
+      expect(store.settings.get().defaultModel).toMatchObject({ speed: 'fast', preferencesContext: { modelId: 'one', providerUpdatedAt: provider.updatedAt } })
+    } finally {
+      store.close()
+    }
+  })
+
   it('cover exactly the allowlisted invoke channels, and register only those', () => {
     const store = openStore(':memory:', { homeDir: tmpdir() })
     try {

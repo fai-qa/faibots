@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import type { Bot, Entry } from '@shared/domain'
-import type { ToolBridge } from '../contracts'
+import type { ToolBridge, ToolDefinition } from '../contracts'
 import { createToolBridge } from '../mcp/bridge'
 import { createCodexEngine, type CodexLike } from './codex-engine'
 import { createHarness, type Harness } from './testing/fakes'
@@ -166,6 +166,41 @@ describe('Codex engine', () => {
   const resumedOk: ThreadEvent[] = [{ type: 'turn.started' }, agentMessage('m', 'ok')]
   const UPDATED = /^Updated instructions \(these replace any earlier instructions\)/
   const ctx = (id: string) => h.services.store.botContext.get(id, bot.id)
+
+  it('retains a thread for reordered grants and rotates after a connector contract or identity change', async () => {
+    const dm = setup([done('first'), resumedOk, done('revised'), done('replacement'), done('removed')], {}, undefined, true)
+    const remoteName = 'lookup.notes with.a.very.long.name.which.should.fit.in.the.actual.model.tool.limit'
+    const first: ToolDefinition = { name: 'mcp__first', source: 'mcp', remoteName, serverId: 'one', description: 'Find a note',
+      inputSchema: { type: 'object', properties: { term: { type: 'string' } } }, defaultPermission: 'ask',
+      activityLabel: 'Finding a note', execute: async () => ({ content: [] }) }
+    const second = { ...first, name: 'mcp__second', serverId: 'two' }
+    let grants = [first, second]
+    h.services.mcp.toolsForBot = async () => grants
+    await h.send(dm.id, 'one')
+    const binding = ctx(dm.id).engineBinding
+    const cards = h.services.store.db.prepare('SELECT payload FROM turn_context_receipts').all()
+    const catalog = JSON.parse(String(cards[0]!.payload)).tools.filter((t: {name: string}) => t.name.startsWith('mcp__'))
+    expect(catalog).toHaveLength(2)
+    expect(new Set(catalog.map((t: {exposedAs: string}) => t.exposedAs)).size).toBe(2)
+    for (const t of catalog) {
+      expect(t.exposedAs).toMatch(/^mcp__fai_apps__[a-zA-Z0-9_-]+$/)
+      expect(t.exposedAs.length).toBeLessThanOrEqual(64)
+    }
+    grants = [second, { ...first, inputSchema: { properties: { term: { type: 'string' } }, type: 'object' } }]
+    await h.send(dm.id, 'two')
+    expect(fake.runs[1]!.resumed).toBe('first')
+    expect(ctx(dm.id).engineBinding).toBe(binding)
+    grants = [{ ...first, inputSchema: { type: 'object', required: ['term'] } }, second]
+    await h.send(dm.id, 'three')
+    expect(fake.runs[2]!.resumed).toBeUndefined()
+    grants = [{ ...grants[0]!, serverId: 'replacement' }, second]
+    await h.send(dm.id, 'four')
+    expect(fake.runs[3]!.resumed).toBeUndefined()
+    grants = []
+    await h.send(dm.id, 'five')
+    expect(fake.runs[4]!.resumed).toBeUndefined()
+    expect(fake.runs[4]!.options.configOverrides?.[0]).not.toContain('fai_apps')
+  })
 
   it('omits a workflow task from ordinary resumed and fresh Codex prompts', async () => {
     const dm=setup([done('ordinary'),done('workflow'),resumedOk,done('replacement')])
@@ -391,6 +426,18 @@ describe('Codex engine', () => {
     expect(fake.runs[1]!.resumed).toBe('t1')
   })
 
+  it('starts a fresh read-only Codex thread when a workspace mode caps an existing shell grant', async () => {
+    const dm = setup([done('workspace-write'), done('reviewed')], { toolPermissions: { shell: 'always' } })
+    await h.send(dm.id, 'First draft')
+    expect(fake.runs[0]!.threadOptions?.sandboxMode).toBe('workspace-write')
+    h.services.store.settings.update({ permissionPreset: 'review' })
+    await h.send(dm.id, 'Review the revision')
+    expect(fake.runs[1]!.resumed).toBeUndefined()
+    expect(fake.runs[1]!.threadOptions?.sandboxMode).toBe('read-only')
+    expect(fake.runs[1]!.options.configOverrides).toContain('features.shell_tool=false')
+    expect(h.services.store.bots.get(bot.id)?.toolPermissions.shell).toBe('always')
+  })
+
   it('uses a read-only sandbox when the bot may never run commands, and a stored key when there is one', async () => {
     const dm = setup([[agentMessage('m', 'ok')]], { toolPermissions: { shell: 'never' } }, 'sk-codex-key')
     await h.send(dm.id, 'look around')
@@ -487,6 +534,46 @@ describe('Codex engine', () => {
     expect(entries(dm.id).filter(entry => entry.kind === 'approval').map(entry => entry.approval))
       .toEqual(['list_dir', 'edit_file'].map(toolName => expect.objectContaining({ toolName, status: 'resolved', decision })))
     expect(h.services.store.bots.get(bot.id)?.toolPermissions).toEqual(permissions)
+  })
+
+  it('maps connector call cards and declined results back to the exact registry tool', async () => {
+    const registryName = 'mcp__test_search'
+    const execute = vi.fn(async () => ({ content: [{ type: 'text' as const, text: 'Fixture result' }] }))
+    const dm = setup([async function* () {
+      const { options } = fake.runs[0]!
+      const config = options.configOverrides!.find(value => value.startsWith('mcp_servers='))!
+      const url = /fai_apps = \{ url = "([^"]+)"/.exec(config)![1]!
+      const client = new Client({ name: 'connector-test', version: '1' })
+      await client.connect(new StreamableHTTPClientTransport(new URL(url), {
+        requestInit: { headers: { Authorization: `Bearer ${options.env!.FAIBOTS_BRIDGE_TOKEN}` } }
+      }))
+      try {
+        const [tool] = (await client.listTools()).tools
+        for (const decision of ['allow_once', 'deny'] as const) {
+          const item = { id: decision, type: 'mcp_tool_call' as const, server: 'fai_apps', tool: tool!.name, arguments: {} }
+          yield { type: 'item.started', item: { ...item, status: 'in_progress' } }
+          const pending = client.callTool({ name: tool!.name, arguments: {} })
+          await vi.waitFor(() => expect(h.services.store.entries.pendingApprovals()).toHaveLength(1))
+          const card = h.services.store.entries.pendingApprovals()[0]!.approval!
+          expect(card.toolName).toBe(registryName)
+          h.services.approvals.resolve(card.approvalId, decision)
+          const result = await pending
+          yield { type: 'item.completed', item: { ...item, status: 'completed', result: {
+            content: [{ type: 'text', text: JSON.stringify(result.content) }], structured_content: null, _meta: result._meta
+          } } }
+        }
+      } finally { await client.close() }
+      yield agentMessage('m', 'Finished')
+    }], {}, undefined, true)
+    h.services.mcp.toolsForBot = async () => [{ name: registryName, remoteName: 'search', serverId: 'fixture',
+      source: 'mcp', description: 'Search notes', inputSchema: { type: 'object' }, activityLabel: 'Searching notes',
+      defaultPermission: 'ask', execute }]
+    await h.send(dm.id, 'Search the fixture')
+    expect(execute).toHaveBeenCalledTimes(1)
+    expect(entries(dm.id).filter(entry => entry.kind === 'tool-call').map(entry => entry.toolCall)).toMatchObject([
+      { toolName: registryName, title: 'Searching notes', status: 'done' },
+      { toolName: registryName, title: 'Searching notes', status: 'denied' }
+    ])
   })
 
   it('lets Codex write in its workspace only when shell is set to Always', async () => {

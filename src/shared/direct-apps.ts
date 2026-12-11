@@ -1,0 +1,49 @@
+import type { McpServerConfig } from './domain'
+
+export interface DirectApp {
+  id: string
+  name: string
+  endpoint: string
+  guide: string
+  setup: string
+  oauth?: boolean
+  tokenVariable?: string
+}
+
+const googleGuide = 'https://developers.google.com/workspace/guides/configure-mcp-servers'
+function google(id: string, name: string, service: string): DirectApp {
+  return { id, name, endpoint: `https://${service}mcp.googleapis.com/mcp/v1`, guide: googleGuide,
+    tokenVariable: 'GOOGLE_WORKSPACE_ACCESS_TOKEN',
+    setup: 'For a configured Google Cloud project, enable this Workspace MCP service and supply a current, scoped OAuth access token in GOOGLE_WORKSPACE_ACCESS_TOKEN before starting faibots. Refresh expired tokens through your organization’s sign-in process.' }
+}
+
+export const DIRECT_APPS: readonly DirectApp[] = [
+  { id: 'notion', name: 'Notion', endpoint: 'https://mcp.notion.com/mcp', oauth: true,
+    guide: 'https://developers.notion.com/guides/mcp/get-started-with-mcp', setup: 'Sign in to Notion and choose the workspace you want this bot team to use.' },
+  { id: 'linear', name: 'Linear', endpoint: 'https://mcp.linear.app/mcp', oauth: true,
+    guide: 'https://linear.app/docs/mcp', setup: 'Sign in with Linear and review the workspace access on the consent screen.' },
+  { id: 'github', name: 'GitHub', endpoint: 'https://api.githubcopilot.com/mcp/', tokenVariable: 'GITHUB_MCP_TOKEN',
+    guide: 'https://github.com/github/github-mcp-server#remote-github-mcp-server', setup: 'Set GITHUB_MCP_TOKEN to a scoped GitHub personal access token before starting faibots. Choose only the repositories and permissions you need.' },
+  { id: 'figma', name: 'Figma Desktop', endpoint: 'http://127.0.0.1:3845/mcp',
+    guide: 'https://developers.figma.com/docs/figma-mcp-server/local-server-installation/', setup: 'Open a design file in Figma Desktop. Turn on the desktop MCP server in Dev Mode and keep Figma open.' },
+  { id: 'microsoft-learn', name: 'Microsoft Learn', endpoint: 'https://learn.microsoft.com/api/mcp',
+    guide: 'https://learn.microsoft.com/en-us/training/support/mcp', setup: 'Search Microsoft’s public technical documentation. No account is needed.' },
+  google('gmail', 'Gmail', 'gmail'), google('google-drive', 'Google Drive', 'drive'),
+  google('google-sheets', 'Google Sheets', 'sheets'), google('google-slides', 'Google Slides', 'slides'),
+  google('google-calendar', 'Google Calendar', 'calendar')
+]
+
+export function directConfig(app: DirectApp): Omit<McpServerConfig, 'id' | 'createdAt' | 'updatedAt'> {
+  return { name: app.name, url: app.endpoint, transport: 'http', authMode: app.oauth ? 'oauth' : 'none',
+    ...(app.tokenVariable && { headers: { Authorization: 'Bearer ${' + app.tokenVariable + '}' } }),
+    enabled: false, disabledTools: [], customInstructions: '' }
+}
+
+/** Brand identity comes from the whole reviewed endpoint, never from a user-supplied server name. */
+export function directAppFor(server: Pick<McpServerConfig, 'transport' | 'url'>): DirectApp | undefined {
+  if (server.transport !== 'http' || !server.url) return
+  try {
+    const address = new URL(server.url).href.replace(/\/$/, '')
+    return DIRECT_APPS.find(app => app.endpoint.replace(/\/$/, '') === address)
+  } catch { return undefined }
+}

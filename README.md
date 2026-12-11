@@ -6,7 +6,7 @@ faibots is an open-source (MIT) Windows x64 app. Use a supported AI provider or 
 
 [![Recorded in a faibots development build with a test model.](docs/media/faibots-demo-film.gif)](https://github.com/fai-qa/faibots/releases/latest)
 
-**New in 1.1** · Build a reusable workflow with a review step, ask a bot to pin a chart to your dashboard, and track the next run on your calendar. [Try the workspace walkthrough](docs/WORKSPACE.md)
+**New in 1.2** · Start from a specialist’s sample task, connect a work app directly, and choose which actions need your approval. Pin the modules you use and dock fai on either screen edge. [Try the 1.2 workspace guide](docs/WORKSPACE.md#start-with-a-marketplace-bot)
 
 **From a task to work you can use.**
 
@@ -60,11 +60,11 @@ Connect Codex with an eligible ChatGPT account, use a supported API provider, or
 | **Open the output** | Build a self-contained webpage, interactive app or visual report. Interact with it inside faibots, inspect the code and save the HTML. |
 | **Keep project context** | Organize selected sources in a Library and save reviewed results as Pages in the project's Space. |
 | **Choose access** | Connect MCP tools, set permissions and review actions that require approval. |
-| **Bring your work apps** | Browse apps by category, follow a setup guide and use your own Composio sign-in. Authorize each service you need separately. |
+| **Bring your work apps** | Connect supported apps directly through MCP, use Composio where offered, or add your team’s own server. |
 | **Share a useful answer** | Ask for a summary, select completed messages, edit the text and copy or save Markdown. Nothing is published automatically. |
-| **Reuse what works** | Add reviewed marketplace recipes, keep instructions as skills and run repeat tasks as routines. Scheduled routines need the app to stay open. |
+| **Reuse what works** | Add reviewed marketplace bots, keep instructions as skills and run repeat tasks as routines. Scheduled routines need the app to stay open. |
 
-The [capability guide](docs/CAPABILITIES.md) also covers recipe import and export, skill reviews, activity, meeting notes, local plugin bundles and screen capture. Availability depends on your model, enabled tools and permissions.
+The [capability guide](docs/CAPABILITIES.md) also covers sharing and importing bots, skill reviews, activity, meeting notes, local plugin bundles and screen capture. Availability depends on your model, enabled tools and permissions.
 
 ## Meet fai
 
@@ -109,15 +109,15 @@ Tools and connectors can access additional information according to their permis
 
 ## Add a bot from the marketplace
 
-Browse the [marketplace](https://fai-qa.github.io/faibots/#marketplace), choose a role and review its instructions. Select **Add to faibots** to open the installed app, review the import and choose **Create bot from recipe**. Assign a model in the new bot's **Profile** before chatting.
+Browse the [marketplace](https://fai-qa.github.io/faibots/#marketplace), choose a role and review its instructions. Select **Add to faibots** to open the installed app, choose **Create bot**, or **Create bot with sample draft** to edit its example in chat. Open its **Profile** to review the model before chatting.
 
-The catalogue contains original fai recipes for different roles and working methods. Imports create local bots; they do not run a task or connect an account. If a recipe is newer than your installed app, or the browser cannot open the app, choose **Download recipe JSON** on its detail page, then **Profile → Import recipe** in faibots. Review it and choose **Create bot from recipe**. This also supports the portable app. See the [marketplace guide](docs/CAPABILITIES.md#add-a-marketplace-bot).
+Choose a bot for the work you have. Business User turns notes into a decision brief, Vibe Coder builds a small feature, and Product Strategist compares ideas before you invest. Imports create local bots; they do not run a task or connect an account. If a bot is newer than your installed app, or the browser cannot open the app, choose **Download bot file** on its detail page, then **Profile → Import bot** in faibots. Review it and choose **Create bot**. This also supports the portable app. See the [marketplace guide](docs/CAPABILITIES.md#add-a-marketplace-bot).
 
 ## Connect your work apps
 
-Open **Settings → Apps & connections → Discover apps**. Search by app or task, or choose a category such as Communication, Documents or Planning. Each guide explains what the app adds and gives you a starter request.
+Open **Marketplace → Apps** or **Settings → Apps & connections → Discover apps**. For a first connection, select **Microsoft Learn → Connect and check tools** to search public documentation. For a reusable set of tools and instructions, open **Marketplace → Plugins** and review an included bundle.
 
-The Composio option uses **your own account** through browser sign-in. A ready connection means faibots can reach Composio; Gmail, Slack, Drive and other services still need their own authorization. Availability, permissions and plan limits come from Composio and the services you connect. Custom MCP connections and imports remain available under **Advanced setup**. See the [connection guide](docs/CONNECTIONS.md).
+Notion and Linear offer browser sign-in. GitHub and Google Workspace require scoped tokens for their direct connections. Figma Desktop uses its local server. Composio users authorize each upstream service separately. Use **Add MCP server** for your own connector. [Connection guide](docs/CONNECTIONS.md)
 
 The download contains application code and provider clients, **not the developer's Codex subscription, API keys, chats or account profile**. Connect your own model account after installing. OAuth credentials are stored in the local encrypted vault; custom MCP header values are local configuration, so prefer environment-variable references for secrets. A release check scans packaged files for credential formats and profile files before publication.
 

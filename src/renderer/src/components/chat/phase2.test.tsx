@@ -127,6 +127,18 @@ describe('approval card', () => {
     expect(html).not.toContain('exact command shown here')
   })
 
+  it('shows the browser connection and proposed action without a shell placeholder or internal ID', () => {
+    const entry = approvalEntry({ element: 'Apply filter' }, 'Click “Apply filter”')
+    entry.approval!.toolName = 'mcp__browser_click__0123456789abcdef0123456789abcdef'
+    entry.approval!.toolLabel = 'Using Browser'
+    const html = renderToStaticMarkup(<ApprovalCard entry={entry} conversationBotIds={['b-fai']} />)
+    expect(html).toContain('Using Browser')
+    expect(html).toContain('Apply filter')
+    expect(html).toContain('Allow once')
+    expect(html).not.toContain('browser_click')
+    expect(html).not.toContain(APPROVAL_EMPTY_COMMAND)
+  })
+
   it('shows the approval description as words, without markdown backticks', () => {
     const html = renderToStaticMarkup(
       <ApprovalCard entry={approvalEntry({ command: 'npm test', cwd: 'C:\\work' }, 'Run `npm test` in `C:\\work`')} conversationBotIds={['b-fai']} />

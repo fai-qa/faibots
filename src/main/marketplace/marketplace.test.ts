@@ -48,11 +48,27 @@ describe('desktop marketplace browsing', () => {
     const { handoff, recipes } = fixture()
     const list = handoff.listRecipes()
     expect(list).toHaveLength(catalog.size)
-    expect(list[0]).toEqual({ id: first.id, name: first.name, description: first.recipe.profile.description, label: first.recipe.profile.label })
+    expect(list[0]).toEqual({ id: first.id, name: first.name, description: bundledCatalog.descriptions['research-brief'], label: first.recipe.profile.label })
     expect(() => handoff.reviewRecipe('unavailable')).toThrow('unavailable')
     handoff.reviewRecipe(first.id)
     expect(handoff.pending()).toMatchObject({ kind: 'recipe', entry: { id: first.id, sha256: first.sha256 } })
     expect(recipes.importRecipe).not.toHaveBeenCalled()
+  })
+  it('describes every existing role without changing its downloadable file and offers three reusable starting bots', () => {
+    const list = fixture().handoff.listRecipes()
+    const starters = ['Business User', 'Vibe Coder', 'Product Strategist']
+    const originals = list.filter(entry => !starters.includes(entry.name))
+    expect(originals.map(entry => entry.id).sort()).toEqual(Object.keys(bundledCatalog.descriptions).sort())
+    for (const name of starters) {
+      const row = list.find(entry => entry.name === name)!
+      const bot = bundledCatalog.entries.find(entry => entry.id === row.id)!
+      expect(row.description.length).toBeGreaterThan(30)
+      expect(bot.starterPrompt).toBeTruthy()
+      expect(bot.recipe.skills).toHaveLength(1)
+      expect(bot.recipe.mcpServers).toEqual([])
+      expect(bot.recipe.toolPermissions).toEqual({})
+      expect(bundledCatalog.examples[bot.id as keyof typeof bundledCatalog.examples].result.length).toBeGreaterThan(60)
+    }
   })
 })
 
@@ -67,6 +83,13 @@ describe('marketplace URL and bundled catalog boundary', () => {
     const entries = Array.from({ length: MAX_MARKETPLACE_ENTRIES }, (_, index) => ({ ...first, id: `bounded-${index}` }))
     expect(createMarketplaceCatalog({ ...bundledCatalog, entries }).size).toBe(MAX_MARKETPLACE_ENTRIES)
     expect(() => createMarketplaceCatalog({ ...bundledCatalog, entries: [...entries, { ...first, id: 'over-limit' }] })).toThrow(/catalog is invalid/)
+  })
+
+  it('accepts the supported one-time schedule file format without relaxing digest checks', () => {
+    const recipe = { ...first.recipe, version: 3, routines: [{ name: 'One review', prompt: 'Review the supplied brief', schedule: { kind: 'once', at: Date.UTC(2037, 0, 1) } }] }
+    const entry = { ...first, recipe, sha256: createHash('sha256').update(JSON.stringify(recipe)).digest('hex') }
+    expect(createMarketplaceCatalog({ ...bundledCatalog, entries: [entry] }).get(first.id)?.recipe).toEqual(recipe)
+    expect(() => createMarketplaceCatalog({ ...bundledCatalog, entries: [{ ...entry, sha256: first.sha256 }] })).toThrow(/catalog is invalid/)
   })
 
   it.each(['version', 'sha256'] as const)('rejects non-string %s identities without coercing them', field => {
@@ -245,7 +268,12 @@ it.each([...catalog.values()])('imports $id through reviewed handoff and portabl
     const fromHandoff = f.importRecipe(preview.token)
     // Downloaded recipes use the same import service without requiring a bundled identity.
     const downloaded = JSON.parse(JSON.stringify(entry.recipe))
-    expect(recipes.previewRecipe(downloaded).recipe).toEqual(entry.recipe)
+    const filePreview = recipes.previewRecipe(downloaded)
+    expect(filePreview.recipe).toEqual(entry.recipe)
+    if (entry.id in bundledCatalog.examples) {
+      expect(filePreview.example).toEqual(bundledCatalog.examples[entry.id as keyof typeof bundledCatalog.examples])
+      expect(recipes.previewRecipe({ ...downloaded, soul: 'Different local instructions' }).example).toBeUndefined()
+    }
     const fromFile = recipes.importRecipe(downloaded)
     expect(fromFile.id).not.toBe(fromHandoff.id)
     for (const created of [fromHandoff, fromFile]) {

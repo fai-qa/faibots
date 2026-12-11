@@ -16,7 +16,7 @@ import {
   upsertEntry,
   useData
 } from './data'
-import { navigate, toast, useUi, type Draft } from './ui'
+import { navigate, setDraft, toast, useUi, type Draft } from './ui'
 
 // ---------------------------------------------------------------------------
 // Boot and push events
@@ -178,12 +178,14 @@ export async function run<C extends InvokeChannel>(channel: C, req: InvokeMap[C]
 // Conversations
 // ---------------------------------------------------------------------------
 
-export async function openBot(botId: Id): Promise<void> {
+export async function openBot(botId: Id, initialDraft?: string): Promise<void> {
   const existing = findDm(useData.getState().conversations, botId)
-  if (existing) return navigate({ kind: 'conversation', id: existing.id })
-  const conv = await attempt('conv:open-dm', { botId }, "Couldn't open the chat.")
+  const conv = existing ?? await attempt('conv:open-dm', { botId }, "Couldn't open the chat.")
   if (!conv) return
-  upsertConversation(conv)
+  if (!existing) upsertConversation(conv)
+  if (initialDraft && !useUi.getState().drafts[conv.id]) {
+    setDraft(conv.id, { text: initialDraft, attachmentPaths: [] })
+  }
   navigate({ kind: 'conversation', id: conv.id })
 }
 
@@ -326,7 +328,30 @@ export function resend(entry: Entry): void {
 // Bots
 // ---------------------------------------------------------------------------
 
-export async function updateBot(id: Id, patch: InvokeMap['bots:update']['req']['patch']): Promise<Bot | undefined> {
+type BotPatch = InvokeMap['bots:update']['req']['patch']
+const pendingModelSaves = new Map<Id, symbol>()
+
+async function saveModelSelection(id: Id, patch: BotPatch): Promise<Bot | undefined> {
+  const request = Symbol()
+  pendingModelSaves.set(id, request)
+  try {
+    // Catalog validation is asynchronous. The main process publishes bots:changed only after
+    // committing the selection, so the chat keeps its last saved model while a draft is pending.
+    const saved = await invoke('bots:update', { id, patch })
+    return pendingModelSaves.get(id) === request ? saved : useData.getState().botMap.get(id)
+  } catch (err) {
+    if (pendingModelSaves.get(id) !== request || errorMessage(err) === 'A newer model selection replaced this choice.') {
+      return useData.getState().botMap.get(id)
+    }
+    reportError(err, "Couldn't save.")
+    return undefined
+  } finally {
+    if (pendingModelSaves.get(id) === request) pendingModelSaves.delete(id)
+  }
+}
+
+export async function updateBot(id: Id, patch: BotPatch): Promise<Bot | undefined> {
+  if (patch.model) return saveModelSelection(id, patch)
   // Optimistic: the pane feels instant; the push event or the reply corrects it.
   const prev = useData.getState().botMap.get(id)
   if (prev) setBots(useData.getState().bots.map((b) => (b.id === id ? { ...b, ...patch } : b)))

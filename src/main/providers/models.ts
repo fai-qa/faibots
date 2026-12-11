@@ -6,6 +6,7 @@ import type Anthropic from '@anthropic-ai/sdk'
 import { DEFAULT_MODEL_ALIAS, baseUrlOf } from './catalog'
 import type { AnthropicModelCaps } from './anthropic'
 import { ProviderError } from './types'
+import { modelEfforts } from './model-preferences'
 
 export const LIST_TIMEOUT_MS = 15_000
 
@@ -28,7 +29,7 @@ export async function listAnthropicModels(client: AnthropicModelsClient, signal:
     const caps = m.capabilities
     const effortLevels = caps?.effort?.supported
       ? EFFORT_KEYS.filter((level) => caps.effort[level]?.supported)
-      : caps
+      : caps?.effort
         ? []
         : undefined
     out.push({
@@ -36,9 +37,10 @@ export async function listAnthropicModels(client: AnthropicModelsClient, signal:
       label: m.display_name || m.id,
       ...(m.max_input_tokens && { contextWindow: m.max_input_tokens }),
       supportsTools: true,
-      ...(caps && { supportsImages: caps.image_input.supported }),
+      ...modelEfforts(effortLevels),
+      ...(caps?.image_input && { supportsImages: caps.image_input.supported }),
       anthropic: {
-        ...(caps && { adaptiveThinking: caps.thinking.supported && caps.thinking.types.adaptive.supported }),
+        ...(caps?.thinking && { adaptiveThinking: caps.thinking.supported && caps.thinking.types?.adaptive?.supported === true }),
         ...(effortLevels && { effortLevels }),
         ...(m.max_tokens && { maxOutputTokens: m.max_tokens })
       }
@@ -125,11 +127,23 @@ export async function listGoogleModels(opts: { fetch: typeof fetch; baseUrl: str
 }
 
 /** Claude Code's own list (its aliases and models), with "default" first. */
-export function claudeCodeModelList(models: Array<{ value: string; displayName: string }>): ModelInfo[] {
+export function claudeCodeModelList(models: Array<{
+  value: string
+  displayName: string
+  supportsEffort?: boolean
+  supportedEffortLevels?: string[]
+  supportsFastMode?: boolean
+}>): ModelInfo[] {
   const out: ModelInfo[] = [{ id: DEFAULT_MODEL_ALIAS, label: 'Default (Claude Code decides)', supportsTools: true }]
   for (const m of models) {
     if (!m.value || m.value === DEFAULT_MODEL_ALIAS) continue
-    out.push({ id: m.value, label: m.displayName || m.value, supportsTools: true })
+    out.push({
+      id: m.value,
+      label: m.displayName || m.value,
+      supportsTools: true,
+      ...(m.supportsEffort !== false && modelEfforts(m.supportedEffortLevels)),
+      ...(m.supportsFastMode && { speedTiers: ['fast'] })
+    })
   }
   return out
 }

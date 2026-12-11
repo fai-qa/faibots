@@ -2,6 +2,7 @@
 // approval card when needed, execution, secret redaction and output truncation.
 
 import type { ApprovalDecision, Bot, Id, PermissionMode, ToolInfo } from '@shared/domain'
+import { resolveToolAccess } from '@shared/permission-presets'
 import type {
   ApprovalService, EventBus, SecretVault, Store, ToolContext, ToolDefinition, ToolRegistry, ToolResult
 } from '../contracts'
@@ -47,8 +48,8 @@ export function createToolRegistry(deps: {
 }): ToolRegistry {
   const registered = new Map<string, PlatformToolDefinition>()
 
-  const resolve = (def: Pick<ToolDefinition, 'name' | 'defaultPermission'>, bot?: Bot): PermissionMode =>
-    bot?.toolPermissions[def.name] ?? deps.store.settings.get().toolPermissions[def.name] ?? def.defaultPermission
+  const resolve = (def: Pick<ToolDefinition, 'name' | 'defaultPermission'>, bot?: Bot) =>
+    resolveToolAccess(deps.store.settings.get(), bot, def.name, def.defaultPermission)
 
   const mcpTools = async (bot?: Bot): Promise<ToolDefinition[]> => {
     try {
@@ -116,11 +117,12 @@ export function createToolRegistry(deps: {
     async forTurn(ctx, omitted) {
       const defs = [...registered.values(), ...(await mcpTools(ctx.bot))]
       const admitted: ToolDefinition[] = []
+      const settings = deps.store.settings.get()
       for (const def of defs) {
-        const effectivePermission = resolve(def, ctx.bot)
+        const { mode: effectivePermission, limit } = resolveToolAccess(settings, ctx.bot, def.name, def.defaultPermission)
         if (def.isAvailable?.(ctx) === false) omitted?.(def.name, 'scope')
         else if (effectivePermission === 'never') omitted?.(def.name, 'permission')
-        else admitted.push({ ...def, effectivePermission })
+        else admitted.push({ ...def, effectivePermission, ...(limit && { autoAllowedInWorkspace: false }) })
       }
       return admitted
     },
@@ -128,15 +130,19 @@ export function createToolRegistry(deps: {
     async info(botId) {
       const bot = botId ? deps.store.bots.get(botId) : undefined
       const defs: PlatformToolDefinition[] = [...registered.values(), ...(await mcpTools(bot))]
-      return defs.map((def): ToolInfo => ({
-        name: def.name,
-        description: def.description,
-        source: def.source,
-        ...(def.serverId && { serverId: def.serverId }),
-        defaultPermission: def.defaultPermission,
-        effectivePermission: resolve(def, bot),
-        ...(def.autoAllowedInWorkspace && { autoAllowedInWorkspace: true })
-      }))
+      const settings = deps.store.settings.get()
+      return defs.map((def): ToolInfo => {
+        const { mode, limit } = resolveToolAccess(settings, bot, def.name, def.defaultPermission)
+        return {
+          name: def.name,
+          description: def.description,
+          source: def.source,
+          ...(def.serverId && { serverId: def.serverId }),
+          defaultPermission: def.defaultPermission,
+          effectivePermission: mode,
+          ...(def.autoAllowedInWorkspace && !limit && { autoAllowedInWorkspace: true })
+        }
+      })
     },
 
     setPermission,
@@ -162,7 +168,8 @@ export function createToolRegistry(deps: {
       const ref = isConnector ? ctx.mcpTools!.get(name) : undefined
       if (isConnector && !ref) return errorResult(`Unknown tool "${name}".`)
       // Identity check by server and remote tool name only; a by-name match can no longer satisfy a connector call.
-      const sameTool = (d: ToolDefinition) => d.serverId === ref!.serverId && d.remoteName === ref!.remoteName
+      const sameTool = (d: ToolDefinition) => d.serverId === ref!.serverId && d.remoteName === ref!.remoteName &&
+        d.destinationRevision === ref!.destinationRevision
       /** The connector as the bot's stored grants allow it right now; undefined once the bot or the grant is gone. */
       const granted = async (): Promise<ToolDefinition | undefined> => {
         const stored = deps.store.bots.get(ctx.bot.id)
@@ -170,7 +177,7 @@ export function createToolRegistry(deps: {
         return found && { ...found, name }
       }
       const revoked = (): ToolResult => ({
-        ...errorResult(`${name} is no longer available to this bot: its connector was removed. Do not retry it.`),
+        ...errorResult(`${name} is no longer available to this bot: its connector was removed or changed. Do not retry it.`),
         outcome: 'denied'
       })
 
@@ -189,14 +196,14 @@ export function createToolRegistry(deps: {
         const stored = deps.store.bots.get(ctx.bot.id)
         const bot = stored ?? ctx.bot
         if (isConnector && !(await granted())) return revoked()
-        const mode = resolve(def, bot)
+        const { mode, limit } = resolve(def, bot)
         if (mode === 'never') {
           return { ...errorResult(`${name} is turned off for you. Do not try it again; tell the user if you need it.`), outcome: 'denied' }
         }
 
         let autoAllowed = false
         try {
-          autoAllowed = mode === 'always' || !!def.autoAllow?.(input, ctx)
+          autoAllowed = mode === 'always' || (!limit && !!def.autoAllow?.(input, ctx))
         } catch {
           autoAllowed = false
         }
@@ -213,13 +220,16 @@ export function createToolRegistry(deps: {
             decision = await deps.approvals.request({
               ctx,
               toolName: name,
+                ...(isConnector && { toolLabel: deps.secrets.redact(def.activityLabel) }),
               summary: deps.secrets.redact(summary),
               toolInput: redactDeep(input, deps.secrets.redact)
             })
           } catch (err) {
             return errorResult(`Could not ask the user for approval: ${err instanceof Error ? err.message : String(err)}`)
           }
-          if (decision === 'always' || decision === 'never') {
+          if (isConnector && !(await granted())) return revoked()
+          const current = resolve(def, deps.store.bots.get(ctx.bot.id) ?? bot)
+          if ((decision === 'always' && !limit && !current.limit && current.mode !== 'never') || decision === 'never') {
             try {
               setPermission(name, decision, bot.id)
             } catch (err) {
@@ -232,6 +242,10 @@ export function createToolRegistry(deps: {
         if (ctx.signal.aborted) return cancelled()
         // The approval card may have been open a while: check the grant again right before dispatch.
         if (isConnector && !(await granted())) return revoked()
+        const current = resolve(def, deps.store.bots.get(ctx.bot.id) ?? bot)
+        if (current.mode === 'never' || (autoAllowed && current.mode === 'ask' && (current.limit || mode === 'always'))) {
+          return { ...errorResult('The permission changed before this action ran.'), outcome: 'denied' }
+        }
         if (ctx.selectedResultAvailable && !ctx.selectedResultAvailable())
           return errorResult('The selected project result is unavailable.')
         return dispatch()
