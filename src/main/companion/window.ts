@@ -31,6 +31,7 @@ export function createActivityCompanion(opts: CompanionOptions) {
   const dockPath = join(app.getPath('userData'), 'companion-dock.json')
   let dock = readDock(dockPath)
   let dockView: CompanionDockView = {side:'right',offset:0}
+  let pointerOnHandle = false
   let drag: {start:Point; bounds:Rectangle; centerY:number} | undefined
   let delivered = ''
   const activity = new CompanionActivity()
@@ -59,6 +60,7 @@ export function createActivityCompanion(opts: CompanionOptions) {
 
   function destroyWindow() {
     drag = undefined
+    pointerOnHandle = false
     clearTimeout(timer); timer = undefined
     clearTimeout(releaseTimer); releaseTimer = undefined
     ready = false; delivered = ''; opened = undefined
@@ -153,10 +155,15 @@ export function createActivityCompanion(opts: CompanionOptions) {
     if (!win?.isVisible() || !current.snapshot.items.length || !action || typeof action !== 'object') return
     if (action.type === 'enter') {
       // A mouse press on an inactive draggable surface must not activate its native window.
+      pointerOnHandle = true
       if (!win.isFocused()) win.setFocusable(false)
       return
     }
-    if (action.type === 'leave') { if (!drag) win.setFocusable(true); return }
+    if (action.type === 'leave') {
+      pointerOnHandle = false
+      if (!drag) win.setFocusable(true)
+      return
+    }
     if (action.type === 'cancel') { drag=undefined; win.setFocusable(true); reposition(); visible(); return }
     if (action.type === 'start' || action.type === 'move' || action.type === 'finish') {
       const {x,y} = action
@@ -174,6 +181,7 @@ export function createActivityCompanion(opts: CompanionOptions) {
       }
       const centerY = drag.centerY+dy
       drag=undefined
+      if (!pointerOnHandle) win.setFocusable(true)
       const display = screen.getDisplayNearestPoint({x,y})
       remember(dockAt(display.workArea,display.id,x,centerY))
       return

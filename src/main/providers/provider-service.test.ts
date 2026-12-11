@@ -200,7 +200,8 @@ describe('ProviderService', () => {
 
     const anthropic = save(service, { kind: 'anthropic', apiKey: 'sk-ant' })
     expect(await service.models(anthropic.id)).toEqual([
-      { id: 'claude-opus-5-5', label: 'Claude Opus 5.5', contextWindow: 1_000_000, supportsTools: true, supportsImages: true }
+      { id: 'claude-opus-5-5', label: 'Claude Opus 5.5', contextWindow: 1_000_000, supportsTools: true, supportsImages: true,
+        effortLevels: ['low', 'medium', 'high', 'xhigh', 'max'] }
     ])
     // The runtime also sees the Claude capabilities behind the list.
     expect(await service.modelInfo(anthropic.id, 'claude-opus-5-5')).toMatchObject({
@@ -218,6 +219,23 @@ describe('ProviderService', () => {
     expect((await service.models(codex.id)).map((m) => m.id)).toEqual(['default', 'catalog-model'])
     const codexKey = save(service, { kind: 'codex', apiKey: 'sk-codex' })
     expect(await service.test(codexKey.id)).toMatchObject({ ok: true, billing: 'api-key' })
+  })
+
+  it('discard results from the old connection that finish after the provider is reconfigured', async () => {
+    let finish!: () => void
+    const ready = new Promise<void>(resolve => { finish = resolve })
+    const service = make({
+      codexModels: async () => {
+        await ready
+        return [{ id: 'old', label: 'Old', supportsTools: true, speedTiers: ['fast'] }]
+      }
+    })
+    const provider = save(service, { kind: 'codex' })
+    const original = service.models(provider.id)
+    service.save({ ...provider, baseUrl: 'http://127.0.0.1:1/v1' })
+    finish()
+    await expect(original).rejects.toThrow('model provider changed')
+    expect((await service.models(provider.id)).map(model => model.id)).toEqual(['default'])
   })
 
   it('passes through Codex quota data and refreshes the model catalog after an account check', async () => {

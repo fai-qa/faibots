@@ -8,6 +8,12 @@ Version 1.2 brings specialist bots, app connections and plugin bundles together 
 2. Open **Marketplace → Bots**. Search by job or choose **Business User**, **Vibe Coder** or **Product Strategist**. Select **Review bot**, read its instructions and permissions, and choose **Create bot with sample draft** when offered. Edit the draft and send it when ready. **Create bot** opens the new bot without the draft.
 3. For a coding task, try “Build a self-contained page with a counter and show me the working preview.” In **Settings → Permissions**, choose **Review actions** to approve file changes and previews in chat. Open the finished preview, click the counter to check it, and choose **Save HTML** for an offline copy.
 
+## Choose the model for a chat
+
+Open the model control in a bot’s chat. Select an enabled provider, search its model list and choose **Use this model**. If a local or compatible service uses an unlisted model, choose **Enter a model ID** and enter the exact ID from that service. In a group, choose the member first. Your choice applies to that bot’s future replies across its chats.
+
+Models that advertise reasoning effort or speed offer those choices in the same picker. **Provider default** uses the provider’s own setting. To add a connection, open **Settings → Models & providers**.
+
 ## Choose a permission mode
 
 | Workspace mode | What happens |

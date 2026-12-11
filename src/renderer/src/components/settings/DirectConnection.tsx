@@ -22,7 +22,7 @@ export function DirectConnection({ app, row, manage }: { app: DirectApp; row?: M
     } catch (cause) {
       setError(errorMessage(cause))
     } finally {
-      try { await refreshMcp() } catch (cause) { setError(errorMessage(cause)) }
+      await refreshMcp()
       setBusy(false)
     }
   }

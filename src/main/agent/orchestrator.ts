@@ -60,6 +60,7 @@ import { inOrdinaryPrompt, speakerName } from './history'
 import { LiveStates } from './live-state'
 import { resolveMentionHints } from './mentions'
 import { buildSystemPrompt, turnNote } from './prompt'
+import { checkModelPreferences } from '../providers/model-preferences'
 import { SerialQueues } from './queue'
 import { routeMessage } from './router'
 import { TurnRecorder, toolStatus, resultPreview, SELECTED_RESULT_ERROR, SELECTED_RESULT_WITHHELD } from './turn-recorder'
@@ -531,7 +532,7 @@ export class Orchestrator implements Runtime, CollabRuntime {
         const current = store.bots.get(target.id)
         let route
         try { if (current) route = this.deps.providers.resolve(current.model) } catch { /* Unavailable providers have no comparable route. */ }
-        const criteria = route && comparableRoute(route.provider, route.modelId, route.effort)
+        const criteria = route && comparableRoute(route.provider, route.modelId, route.effort, route.speed)
         if (criteria) {
           const { count, medianMs, metered, medianTokens } = comparableAssignments(store.db, target.id, ctx.conversation.id, { ...criteria, kind: classification })
           // Keep the source chat's statistics on its own anchor. The pair room is reused across unrelated chats.
@@ -836,7 +837,11 @@ export class Orchestrator implements Runtime, CollabRuntime {
     let route: ReturnType<RuntimeProviders['resolve']> | undefined
     let routeError: string | undefined
     try {
-      route = providers.resolve(bot.model)
+      const selected = providers.resolve(bot.model)
+      if (bot.model.speed !== undefined || bot.model.preferencesVersion === 1) {
+        await checkModelPreferences(bot.model, selected.provider, providers.models)
+      }
+      route = selected
     } catch (err) {
       routeError = err instanceof Error ? err.message : String(err)
     }
@@ -864,7 +869,7 @@ export class Orchestrator implements Runtime, CollabRuntime {
       return false
     } : undefined
     let lateBuffer = ''
-    const childRoute = req.assignment && route && comparableRoute(route.provider, route.modelId, route.effort)
+    const childRoute = req.assignment && route && comparableRoute(route.provider, route.modelId, route.effort, route.speed)
     const recorder: TurnRecorder = new TurnRecorder(
       { store, bus, live: this.live, redact: (s) => secrets.redact(s) },
       {
@@ -923,8 +928,10 @@ export class Orchestrator implements Runtime, CollabRuntime {
       const projectResultTrigger = selectedResultTrigger && {entryId:selectedResultTrigger.id, ...(req.wake && {wake:req.wake})}
       const interactive = req.interactive ?? (req.trigger === 'user' || req.trigger === 'group')
       const turnTools = await tools.forTurn({ bot, conversation, inGroup: req.inGroup, projectResultTrigger, interactive }, (name, reason) => excluded[reason].push(name))
-      const mcpTools = new Map<string, { serverId: Id; remoteName: string }>()
-      for (const t of turnTools) if (t.serverId && t.remoteName) mcpTools.set(t.name, { serverId: t.serverId, remoteName: t.remoteName })
+      const mcpTools = new Map<string, { serverId: Id; remoteName: string; destinationRevision?: string }>()
+      for (const t of turnTools) if (t.serverId && t.remoteName) mcpTools.set(t.name, {
+        serverId: t.serverId, remoteName: t.remoteName, destinationRevision: t.destinationRevision
+      })
       const userEntry = [...unseen].reverse().find((entry) => entry.author.kind === 'user')
       const toolContext: Omit<ToolContext, 'callId'> = {
         interactive,
@@ -1000,6 +1007,9 @@ export class Orchestrator implements Runtime, CollabRuntime {
             engine: route.engine, providerId: route.provider.id, modelId: safeModelId(route.modelId, (v) => secrets.redact(v)),
             ...(req.projectRun && { projectId: req.projectRun.projectId }),
             sources, omissions: [...omissions,
+              ...(bot.model.effort && !bot.model.preferencesVersion ? [
+                `Saved reasoning effort: ${bot.model.effort}. This setting predates per-model controls and is passed to the provider adapter, which applies the levels it supports.`
+              ] : []),
               ...(selectedResultTrigger ? ['Only the selected project result is available through read_project_result. It is checked at each tool call. Earlier chat messages and prior project summaries are excluded.'] : []),
               ...(req.projectRun && !req.manifestLite ? ['No project file access was passed to this turn.'] : []),
               ...(excluded.permission.length ? [`Turned off by permission: ${excluded.permission.join(', ')}.`] : []),

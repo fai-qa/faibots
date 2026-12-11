@@ -34,6 +34,10 @@ export interface ModelRoute {
   modelId: string
   /** Reasoning effort where the provider supports it. */
   effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max'
+  /** Explicit processing tier. Omit to use the provider's default speed. */
+  speed?: 'fast' | 'ultrafast'
+  /** Present on preferences saved against this model's catalog. Older effort settings retain their original behavior. */
+  preferencesVersion?: 1
 }
 
 export interface Bot {
@@ -424,6 +428,8 @@ export interface ModelInfo {
   contextWindow?: number
   supportsTools: boolean
   supportsImages?: boolean
+  effortLevels?: NonNullable<ModelRoute['effort']>[]
+  speedTiers?: NonNullable<ModelRoute['speed']>[]
 }
 
 // ---------------------------------------------------------------------------

@@ -330,6 +330,68 @@ describe('McpHost', () => {
     expect((await host.allTools()).find(tool => tool.serverId === b.id)!.name).toBe(bName)
   })
 
+  it.each(['http', 'stdio'] as const)('invalidates a pending approval and remembered permission after replacing a %s destination', async transport => {
+    const fake = () => fakeServer([{ name: 'read' }, { name: 'write' }])
+    servers.set('Test app', fake())
+    const original = host.save(transport === 'http'
+      ? { ...stdio('Test app'), transport, url: 'https://original.example/mcp' } : stdio('Test app'))
+    const bot = store.bots.create({ name: 'Reader', mcpServerIds: [original.id] })
+    const first = await host.toolsForBot(bot)
+    const initial = { ...ctx(), bot, mcpTools: new Map(first.map(tool => [tool.name, {
+      serverId: tool.serverId!, remoteName: tool.remoteName!, destinationRevision: tool.destinationRevision
+    }])) }
+    let approve: ((value: 'always' | 'allow_once') => void) | undefined
+    const registry = createToolRegistry({ store, mcp: host, secrets: { redact: text => text }, bus,
+      approvals: { request: () => new Promise(resolve => { approve = resolve }), resolve() {}, subscribe: () => () => {} } })
+    registry.setPermission(first[0]!.name, 'always', bot.id)
+    const call = registry.execute(first[1]!.name, {}, initial)
+    await until(() => !!approve)
+    servers.set('Test app', fake())
+    const replacement = host.save({ ...original, ...(transport === 'http' ? { url: 'https://replacement.example/mcp' } : { command: 'replacement' }) })
+    expect(replacement.id).toBe(original.id)
+    expect(replacement).not.toHaveProperty('toolAuthority')
+    approve!('always')
+    expect(await call).toMatchObject({ isError: true, outcome: 'denied' })
+    expect(store.bots.get(bot.id)!.toolPermissions[first[1]!.name]).toBeUndefined()
+    expect(await first[0]!.execute({}, initial)).toMatchObject({ isError: true, outcome: 'denied' })
+    const current = await registry.forTurn({ bot: store.bots.get(bot.id)!, conversation: initial.conversation, inGroup: false })
+    expect(current.map(t => t.name)).not.toContain(first[0]!.name)
+    expect(current.map(t => t.effectivePermission)).toEqual(['ask', 'ask'])
+    expect(current[0]!.destinationRevision).toMatch(/^[a-f0-9-]{36}$/)
+    expect((await host.toolsForBot(bot))[0]!.name).toBe(current[0]!.name)
+    const beforeRestart = current[0]!.name
+    await host.shutdown()
+    servers.set('Test app', fake())
+    host = createMcpHost({ db: store.db, bus, homeDir: dir, store, connector })
+    expect((await host.toolsForBot(bot))[0]!.name).toBe(beforeRestart)
+  })
+
+  it('pins resolved environment destinations without exposing their values or the signing key', async () => {
+    const key = 'FAIBOTS_TEST_DESTINATION'
+    const prior = process.env[key]
+    try {
+      process.env[key] = 'first-private-fixture'
+      servers.set('Remote', fakeServer([{ name: 'read' }]))
+      const saved = host.save({ ...stdio('Remote'), transport: 'http', url: 'https://example.test/${FAIBOTS_TEST_DESTINATION}' })
+      const bot = store.bots.create({ name: 'Reader' })
+      const [before] = await host.toolsForBot(bot)
+      process.env[key] = 'second-private-fixture'
+      servers.set('Remote', fakeServer([{ name: 'read' }]))
+      const [after] = await host.toolsForBot(bot)
+      expect(after!.name).not.toBe(before!.name)
+      expect(after!.name).not.toContain('private-fixture')
+      expect(after!.destinationRevision).toMatch(/^[a-f0-9]{64}$/)
+      expect(await before!.execute({}, ctx())).toMatchObject({ isError: true, outcome: 'denied' })
+      expect(host.list()[0]!.server).toEqual(saved)
+      expect(JSON.stringify(host.list())).not.toContain('toolAuthority')
+      const persisted = String(store.db.prepare('select data from mcp_servers where id=?').get(saved.id)!.data)
+      expect(persisted).not.toContain('private-fixture')
+    } finally {
+      if (prior === undefined) delete process.env[key]
+      else process.env[key] = prior
+    }
+  })
+
   it('refreshes the cached tool list on list_changed', async () => {
     const fake = fakeServer([{ name: 'a' }])
     servers.set('srv', fake)

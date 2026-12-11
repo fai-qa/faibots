@@ -78,6 +78,20 @@ describe('Claude Code engine', () => {
 
   const entries = (conversationId: string): Entry[] => h.services.store.entries.page(conversationId, { limit: 100 }).entries
 
+  it('passes only the selected speed and effort to Claude Code and resets them on the next query', async () => {
+    const reply: Script = async function* () { yield init('model-session'); yield result('model-session') }
+    const dm = setup([reply, reply])
+    h.providers.models = async () => [{ id: 'opus', label: 'Opus', supportsTools: true, effortLevels: ['high'], speedTiers: ['fast'] }]
+    const route = { providerId: bot.model.providerId, modelId: 'opus' }
+    h.services.store.bots.update(bot.id, { model: { ...route, preferencesVersion: 1, speed: 'fast', effort: 'high' } })
+    await h.send(dm.id, 'Use my selection')
+    expect(fake.calls[0]?.options).toMatchObject({ model: 'opus', effort: 'high', settings: { fastMode: true } })
+    h.services.store.bots.update(bot.id, { model: route })
+    await h.send(dm.id, 'Back to the default')
+    expect(fake.calls[1]?.options).toMatchObject({ resume: 'model-session', settings: { fastMode: false } })
+    expect(fake.calls[1]?.options).not.toHaveProperty('effort')
+  })
+
   it('runs a turn on the user’s Claude Code login, in the bot’s workspace, and keeps the session', async () => {
     const dm = setup([
       async function* () {

@@ -335,6 +335,7 @@ export function createClaudeCodeEngine(deps: ClaudeCodeEngineDeps): TurnEngine {
       env: claudeCodeEnv(),
       ...claudeCodePathOption(),
       settingSources: [],
+      settings: { fastMode: turn.route.speed === 'fast' },
       permissionMode: 'default',
       ...(modelId && modelId !== DEFAULT_MODEL_ALIAS && { model: modelId }),
       ...(turn.route.effort && { effort: turn.route.effort })

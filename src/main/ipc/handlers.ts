@@ -13,6 +13,7 @@ import { MAX_GROUP_BOTS } from '@shared/domain'
 import type { InvokeChannel, InvokeMap } from '@shared/ipc'
 import type { Services } from '../contracts'
 import { assertRemovableBot } from '../store/bots'
+import { selectedModelRoute } from '../providers/model-preferences'
 import { createSnapshotService } from '../attachments/snapshots'
 import { encryptionAvailable, pickFiles } from '../platform/electron'
 import { revisionText } from '../attachments/project-reads'
@@ -34,6 +35,7 @@ type HandlerTable = { [C in InvokeChannel]: Handler<C> }
 
 export function buildHandlers(s: Services, getWindow: () => BrowserWindow | null): HandlerTable {
   const emitBots = () => s.bus.emit('bots:changed', { bots: s.store.bots.list() })
+  const pendingModelChanges = new Map<string, symbol>()
 
   // The journey repositories live on the concrete PlatformStore (added in M1a); the base
   // Store contract does not declare them, so narrow once for the journey channels below.
@@ -105,12 +107,24 @@ export function buildHandlers(s: Services, getWindow: () => BrowserWindow | null
 
     // Bots
     'bots:list': () => s.store.bots.list(),
-    'bots:create': (req) => {
-      const bot = s.store.bots.create(req)
+    'bots:create': async (req) => {
+      const model = req.model && await selectedModelRoute(req.model, store.providers.get(req.model.providerId), id => s.providers.models(id))
+      const bot = s.store.bots.create({ ...req, model })
       emitBots()
       return bot
     },
-    'bots:update': ({ id, patch }) => {
+    'bots:update': async ({ id, patch }) => {
+      if (patch.model) {
+        const choice = Symbol()
+        pendingModelChanges.set(id, choice)
+        try {
+          const model = await selectedModelRoute(patch.model, store.providers.get(patch.model.providerId), providerId => s.providers.models(providerId))
+          if (pendingModelChanges.get(id) !== choice) throw new Error('A newer model selection replaced this choice.')
+          patch = { ...patch, model }
+        } finally {
+          if (pendingModelChanges.get(id) === choice) pendingModelChanges.delete(id)
+        }
+      }
       const bot = s.store.bots.update(id, patch)
       emitBots()
       return bot

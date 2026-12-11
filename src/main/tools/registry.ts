@@ -168,7 +168,8 @@ export function createToolRegistry(deps: {
       const ref = isConnector ? ctx.mcpTools!.get(name) : undefined
       if (isConnector && !ref) return errorResult(`Unknown tool "${name}".`)
       // Identity check by server and remote tool name only; a by-name match can no longer satisfy a connector call.
-      const sameTool = (d: ToolDefinition) => d.serverId === ref!.serverId && d.remoteName === ref!.remoteName
+      const sameTool = (d: ToolDefinition) => d.serverId === ref!.serverId && d.remoteName === ref!.remoteName &&
+        d.destinationRevision === ref!.destinationRevision
       /** The connector as the bot's stored grants allow it right now; undefined once the bot or the grant is gone. */
       const granted = async (): Promise<ToolDefinition | undefined> => {
         const stored = deps.store.bots.get(ctx.bot.id)
@@ -176,7 +177,7 @@ export function createToolRegistry(deps: {
         return found && { ...found, name }
       }
       const revoked = (): ToolResult => ({
-        ...errorResult(`${name} is no longer available to this bot: its connector was removed. Do not retry it.`),
+        ...errorResult(`${name} is no longer available to this bot: its connector was removed or changed. Do not retry it.`),
         outcome: 'denied'
       })
 
@@ -225,6 +226,7 @@ export function createToolRegistry(deps: {
           } catch (err) {
             return errorResult(`Could not ask the user for approval: ${err instanceof Error ? err.message : String(err)}`)
           }
+          if (isConnector && !(await granted())) return revoked()
           const current = resolve(def, deps.store.bots.get(ctx.bot.id) ?? bot)
           if ((decision === 'always' && !limit && !current.limit && current.mode !== 'never') || decision === 'never') {
             try {

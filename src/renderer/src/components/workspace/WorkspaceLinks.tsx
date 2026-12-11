@@ -48,9 +48,9 @@ export function WorkspaceLinks({ compact }: { compact: boolean }) {
               className="flex min-w-0 flex-1 items-center gap-2.5 rounded-control px-2 py-2 text-left text-ui font-medium text-fg hover:bg-hover focus-visible:ring-2 focus-visible:ring-focus">
               <Icon size={16} aria-hidden="true" />{label}
             </button>
-            <button type="button" aria-disabled={saving} aria-label={'Pin ' + label} aria-pressed={pinned}
+            <button type="button" disabled={saving} aria-label={'Pin ' + label} aria-pressed={pinned}
               title={(pinned ? 'Unpin ' : 'Pin ') + label} onClick={() => void storeHidden(pinned ? [...hidden, kind] : hidden.filter(item => item !== kind))}
-              className="flex items-center gap-1.5 rounded-control px-2 py-2 text-[12px] text-fg-2 hover:bg-hover focus-visible:ring-2 focus-visible:ring-focus">
+              className="flex items-center gap-1.5 rounded-control px-2 py-2 text-[12px] text-fg-2 disabled:cursor-wait disabled:opacity-60 hover:bg-hover focus-visible:ring-2 focus-visible:ring-focus">
               <PinIcon size={14} aria-hidden="true" />{pinned ? 'Pinned' : 'Pin'}
             </button>
           </li>

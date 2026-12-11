@@ -171,7 +171,7 @@ export function collabTools(deps: { store: Pick<Store, 'bots' | 'providers' | 's
       if (bots.length === 0) return textResult('There are no other bots yet. You can propose one with create_bot.')
       const rows = await Promise.all(bots.map(async (bot) => {
         const model = configuredModel(bot.model)
-        const route = input.jobKind && model && comparableRoute(model.provider, model.modelId, model.route.effort)
+        const route = input.jobKind && model && comparableRoute(model.provider, model.modelId, model.route.effort, model.route.speed)
         const comparison = input.jobKind && route ? { kind: input.jobKind, ...route } : undefined
         const history = deps.runtime.jobHistory(bot, ctx.conversation.id, comparison)
         const skills = deps.skills.list(bot.id).map((skill) => skill.name)
