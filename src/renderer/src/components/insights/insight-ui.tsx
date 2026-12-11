@@ -7,7 +7,7 @@ import { DashboardChart } from './DashboardChart'
 import type { ChartCard } from './chart-model'
 import { dayName, type chartBuckets, type Metric } from './insight-model'
 
-export const metricName: Record<Metric, string> = { turns: 'Model turns', tokens: 'Reported tokens', errors: 'Turn errors' }
+export const metricName: Record<Metric, string> = { turns: 'Model turns', tokens: 'Reported tokens', errors: 'Turn errors', cost: 'Reported cost' }
 export const panel = 'min-w-0 rounded-card border border-line bg-elevated p-5'
 export const linkClass = 'rounded text-left text-[12.5px] font-medium text-accent-fg hover:underline'
 
@@ -23,7 +23,7 @@ export function useInsightRefresh(source: 'board' | 'activity' | 'usage') {
     const off = source === 'board'
       ? [on('dashboard:changed', changed)]
       : [on('bot:state', ({ state }) => { if (state.phase === 'idle') changed() })]
-    if (source === 'activity') off.push(on('work:changed', changed), on('routines:changed', changed))
+    if (source === 'activity') off.push(on('work:changed', changed), on('routines:changed', changed), on('workflows:runs-changed', changed))
     // Poll visible data as a backstop after missed events and local date rollovers.
     const poll = source === 'board' ? undefined : setInterval(() => { if (document.visibilityState === 'visible') changed() }, 60_000)
     window.addEventListener('focus', changed)
@@ -61,12 +61,15 @@ export function QueryResult<T>({ query, children, keepLast = false }: { query: A
 
 export function DailyPlot({ buckets, metric }: { buckets: ReturnType<typeof chartBuckets>; metric: Metric }) {
   if (!buckets.length) return <p className="text-[13px] text-fg-2">No dates in this period.</p>
-  const labels = buckets.map(bucket => bucket.first === bucket.last ? dayName(bucket.first) : dayName(bucket.first) + ' – ' + dayName(bucket.last))
+  const spansYears = buckets[0]!.first.slice(0, 4) !== buckets[buckets.length - 1]!.last.slice(0, 4)
+  const labels = buckets.map(bucket => bucket.first === bucket.last ? dayName(bucket.first, spansYears) :
+    dayName(bucket.first, spansYears) + ' – ' + dayName(bucket.last, spansYears))
   const tokens = metric === 'tokens'
   const chart: ChartCard = { kind: 'chart', chartType: tokens ? 'bar' : 'area',
     seriesName: tokens ? 'Input' : metricName[metric],
     points: buckets.map((b, i) => ({ label: labels[i]!, value: tokens ? b.input : b.value })),
-    ...(tokens && { unit: 'tokens', series: [{ name: 'Output', values: buckets.map(b => b.output) }] })
+    ...(tokens && { unit: 'tokens', series: [{ name: 'Output', values: buckets.map(b => b.output) }] }),
+    ...(metric === 'cost' && { unit: 'USD' })
   }
   return <div className="space-y-2"><DashboardChart chart={chart} label={metricName[metric]} />
     {tokens && buckets.some(b => b.missing) && <p className="text-[11.5px] text-fg-2">Gaps mark unavailable counts. Periods with partial reports show the known tokens.</p>}

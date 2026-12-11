@@ -7,6 +7,7 @@ import { useData, type McpRow } from '../../store/data'
 import { openDetails, openSettings } from '../../store/ui'
 import { Button } from '../ui/Button'
 import { Select } from '../ui/Field'
+import { ConnectionHealth } from './ConnectionHealth'
 
 export function BrowserConnection({ row, manage }: { row?: McpRow; manage: () => void }) {
   const [busy, setBusy] = useState<'adding' | 'checking' | null>(null)
@@ -52,8 +53,8 @@ export function BrowserConnection({ row, manage }: { row?: McpRow; manage: () =>
     <p role="status" className="text-[13px] text-fg-2">{busy === 'checking' || row?.status.state === 'starting'
       ? 'Checking browser tools…' : ready ? `Connected · ${ready.toolCount} tools discovered` : row?.server.enabled
         ? 'Browser connection needs a check.' : row ? 'Browser added · Off' : 'Add the connection, then choose when to start it.'}</p>
-    {error && <p role="alert" className="text-[12.5px] text-danger-fg">{error}</p>}
-    {row?.status.state === 'error' && <p role="alert" className="text-[12.5px] text-danger-fg">{row.status.message}</p>}
+    {error && (row?.status.state !== 'error' || row.status.message !== error) && <p role="alert" className="text-[12.5px] text-danger-fg">{error}</p>}
+    {row && <ConnectionHealth status={row.status} />}
     <div className="flex flex-wrap gap-2">
       {!ready && <Button variant="primary" disabled={!!busy || row?.status.state === 'starting'} onClick={() => void configure()}>
         {busy === 'adding' ? 'Adding…' : busy === 'checking' ? 'Checking…' : row ? 'Connect and check browser tools' : 'Add Browser'}

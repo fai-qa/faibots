@@ -9,6 +9,7 @@ import { Button } from '../ui/Button'
 import { TextInput } from '../ui/Field'
 import { AppBrandIcon } from '../ui/AppBrandIcon'
 import { DirectConnection } from './DirectConnection'
+import { ConnectionToolAccess } from './ConnectionToolAccess'
 import { BrowserConnection } from './BrowserConnection'
 import { ComposioConnection } from './ConnectionSignIn'
 export { ComposioConnection, ConnectionSignIn } from './ConnectionSignIn'
@@ -30,6 +31,7 @@ export function AppsDirectory({ onManage }: { onManage: () => void }) {
       <Button variant="ghost" size="sm" icon={ArrowLeft} onClick={() => setSelected(null)}>All apps</Button>
       <div className="flex items-start gap-4"><span className="flex size-14 shrink-0 items-center justify-center rounded-2xl border border-line-soft bg-pane"><AppBrandIcon id={selected.id} size={28} /></span><div><h3 className="text-xl font-semibold">{selected.name}</h3><p className="mt-1 text-[13px] leading-relaxed text-fg-3">{selected.description}</p><p className="mt-2 text-[11.5px] text-fg-3">{selected.category} · {direct ? 'Direct MCP connection' : selected.route === 'composio' ? 'Through Composio' : 'On your computer'}</p></div></div>
       {direct && <DirectConnection key={direct.id} app={direct} row={row} manage={onManage} />}
+      {direct && row && <ConnectionToolAccess key={`access-${row.server.id}`} row={row} />}
       {selected.route === 'composio' && (direct ? <details className="rounded-xl border border-line-soft p-3"><summary className="cursor-pointer text-[13px]">Connect through Composio instead</summary><div className="mt-2"><ComposioConnection server={composio?.server} /></div></details> : <ComposioConnection server={composio?.server} />)}
       {selected.route === 'browser' && <BrowserConnection row={browser} manage={onManage} />}
       <section className="space-y-3"><h4 className="text-[14px] font-semibold">Start in a chat</h4><p className="text-[12.5px] text-fg-3">Give the bot access in its Connectors tab, then try this request.</p><blockquote className="rounded-xl border border-line-soft bg-pane p-4 text-[13px] leading-relaxed text-fg-2">{selected.example}</blockquote><Button icon={Copy} onClick={() => void navigator.clipboard.writeText(selected.example).then(() => toast('Request copied', 'success')).catch(() => toast('Could not copy. Select and copy the request instead.', 'error'))}>Copy request</Button></section>

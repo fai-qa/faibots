@@ -6,11 +6,11 @@ Open **Marketplace → Apps** or **Settings → Apps & connections**. **Discover
 
 These options connect through the service’s MCP server. Open an app’s card to see the endpoint, official setup guide and connection button.
 
-| Service | Setup in faibots 1.2 |
+| Service | Setup in faibots |
 | --- | --- |
 | Microsoft Learn | Choose **Connect and check tools**. The server searches public documentation without an account. [Microsoft guide](https://learn.microsoft.com/en-us/training/support/mcp) |
 | Notion and Linear | Choose **Set up browser sign-in**, then **Sign in to Notion** or **Sign in to Linear**. Review the access requested by your workspace. [Notion guide](https://developers.notion.com/guides/mcp/get-started-with-mcp) · [Linear guide](https://linear.app/docs/mcp) |
-| GitHub | Set the Windows environment variable `GITHUB_MCP_TOKEN` to a personal access token scoped to the repositories and permissions you need. Restart faibots and choose **Connect and check tools**. [GitHub guide](https://github.com/github/github-mcp-server#remote-github-mcp-server) |
+| GitHub | Set `GITHUB_MCP_TOKEN` to a personal access token scoped to the repositories you need and restart faibots. New direct connections default to **Read only**, which asks GitHub to offer only read tools. Choose **Use token permissions** if you also want actions such as posting comments, then select **Connect and check tools**. Bot grants and action approvals still apply. Existing connections show their saved configuration. [GitHub remote server settings](https://github.com/github/github-mcp-server/blob/main/docs/remote-server.md#optional-headers) |
 | Gmail, Drive, Sheets, Slides and Calendar | In your Google Cloud project, enable the relevant Workspace MCP service. Set `GOOGLE_WORKSPACE_ACCESS_TOKEN` to a current OAuth access token with the required scopes before starting faibots. Follow your organization’s process to renew it. [Google setup guide](https://developers.google.com/workspace/guides/configure-mcp-servers) |
 | Figma Desktop | Open a design file in the desktop app, enable the desktop MCP server in Dev Mode, and keep Figma open. Choose **Check Figma Desktop connection**. [Figma guide](https://developers.figma.com/docs/figma-mcp-server/local-server-installation/) |
 
@@ -32,7 +32,7 @@ Composio is an external service. Your Composio account and plan determine availa
 
 ## Your credentials and data
 
-Each person connects their own accounts on their own computer. The Windows download does not include the developer's Codex login, personal API keys, chats or profile. An existing Codex sign-in on your Windows account may be reused intentionally when you select that provider; it is not included in the installer.
+Connect your own accounts after installing faibots. If you choose Codex, the app can use an existing Codex sign-in on your Windows account. If the account check asks you to sign in, follow the displayed Codex login instructions.
 
 MCP browser sign-in uses OAuth with PKCE and a temporary loopback callback. Authorization codes and tokens stay in the main process; the renderer receives only sign-in state. Tokens are stored using the existing OS-encrypted vault. Sign-in opens only after your explicit action; token refresh does not open a browser on startup.
 
@@ -53,6 +53,10 @@ Use **Add MCP server** for a team-provided MCP endpoint, local command or import
 Custom header values are stored in local configuration. Prefer `${VARIABLE_NAME}` references and configure the variable on your own computer rather than pasting a credential. Connections added through the form start disabled. Imported configurations preserve their enabled setting; review their commands, endpoints and permissions before importing.
 
 ## If a connection fails
+
+Open **Settings → Apps & connections → Your connections**. A failed check shows which step needs attention and what to try. If tool discovery previously succeeded for that connection in this app session, you can see when it worked and how many tools it found. Choose **Restart** to check again after correcting the problem.
+
+For a ready connection, expand **Bot tool access** and choose a bot. The count shows how many discovered tools its current permissions allow. Expand **See permissions for each tool** to see which ones require approval, are blocked, or were disabled for everyone on this connection. **Review connector grant** opens the bot’s assigned connections. **Review permission mode** shows its mode in the panel. Reviewing access reads the cached tool list.
 
 - **Waiting for sign-in:** finish the browser flow, or cancel it and retry. A timed-out or rejected flow does not become a ready connection.
 - **Signed in but not ready:** check that the connection is enabled, then retry its connection. Authentication and tool availability are separate states.

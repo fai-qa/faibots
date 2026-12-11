@@ -1,18 +1,20 @@
 import { useEffect, useState } from 'react'
-import { ChevronRight, MessageSquare, Play, Square } from 'lucide-react'
+import { MessageSquare, Play, Square } from 'lucide-react'
 import { workflowIsActive, WORKFLOW_TEXT_LIMIT, type Workflow, type WorkflowRun } from '@shared/workflows'
-import { invoke } from '../../lib/bridge'
+import { invoke, on } from '../../lib/bridge'
 import { useAsync } from '../../lib/hooks'
 import { navigate } from '../../store/ui'
 import { Button } from '../ui/Button'
 import { Field, TextArea } from '../ui/Field'
+import { recordedInput } from './run-input'
+import { WorkflowTrigger } from './WorkflowTrigger'
 
 const LABELS = { running: 'Running', waiting: 'Awaiting review', cancelling: 'Stopping', completed: 'Completed',
   failed: 'Failed', cancelled: 'Stopped', interrupted: 'Interrupted', pending: 'Pending', done: 'Done', skipped: 'Skipped' } as const
 const message = (err: unknown) => err instanceof Error ? err.message : String(err)
 
-function RunDetail({ runId, changed }: { runId: string; changed: () => void }) {
-  const detail = useAsync(() => invoke('workflows:run', { runId }), [runId])
+function RunDetail({ runId, updatedAt, changed }: { runId: string; updatedAt?: number; changed: () => void }) {
+  const detail = useAsync(() => invoke('workflows:run', { runId }), [runId, updatedAt])
   const run = detail.data
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -33,7 +35,7 @@ function RunDetail({ runId, changed }: { runId: string; changed: () => void }) {
   return <section className="mt-3 space-y-3 rounded-xl border border-line bg-pane p-4" aria-label="Run details">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <div><h4 className="font-semibold text-fg" aria-live="polite">{LABELS[run.status]}</h4>
-        <p className="text-[12px] text-fg-3">Version {run.revision} · {new Date(run.startedAt).toLocaleString()}</p></div>
+        <p className="text-[12px] text-fg-3">{run.testStepId ? 'Step test' : run.via === 'webhook' ? 'Local webhook' : 'Manual start'} · Version {run.revision} · {new Date(run.startedAt).toLocaleString()}</p></div>
       {(run.status === 'running' || run.status === 'cancelling') && <Button size="sm" icon={Square} disabled={busy || run.status === 'cancelling'} onClick={() => void act(() => invoke('workflows:cancel', { runId }))}>Stop run</Button>}
     </div>
     {run.input && <details><summary className="cursor-pointer text-[12.5px] text-fg-2">Original input</summary><p className="max-h-48 overflow-auto whitespace-pre-wrap break-words py-2 text-[13px] selectable">{run.input}</p></details>}
@@ -46,9 +48,13 @@ function RunDetail({ runId, changed }: { runId: string; changed: () => void }) {
         {receipt.output !== undefined && <details className="mt-1"><summary className="cursor-pointer text-[12px] text-fg-2">Step output</summary>
           <p className="max-h-52 overflow-auto whitespace-pre-wrap break-words py-2 text-[13px] selectable">{receipt.output || 'Bot returned an empty reply.'}</p>
           {receipt.clipped && <p className="text-[12px] text-fg-3">The first {WORKFLOW_TEXT_LIMIT.toLocaleString()} characters were retained. Open chat for the complete reply.</p>}</details>}
+        {!!receipt.toolCalls?.length && <details className="mt-1"><summary className="cursor-pointer text-[12px] text-fg-2">Recorded tool calls</summary>
+          <ul className="py-1 text-[12px] text-fg-2">{receipt.toolCalls.map(tool => <li key={tool.name+':'+tool.status} className="break-all">{tool.name} · {tool.status}{tool.count > 1 ? ` × ${tool.count}` : ''}</li>)}</ul></details>}
         {receipt.conversationId && <Button size="sm" variant="ghost" icon={MessageSquare} onClick={() => navigate({ kind: 'conversation', id: receipt.conversationId! })}>Open chat</Button>}
       </li>
     })}</ol>
+    {run.status === 'completed' && <details><summary className="cursor-pointer text-[13px] font-medium">Run output</summary>
+      <p className="max-h-52 overflow-auto whitespace-pre-wrap break-words py-2 text-[13px] selectable">{run.output || 'This run finished with an empty output.'}</p></details>}
     {run.status === 'waiting' && current && <div className="space-y-2 rounded-lg bg-hover p-3">
       <h4 className="text-[13px] font-semibold">Review the current output</h4>
       <p className="max-h-52 overflow-auto whitespace-pre-wrap break-words text-[13px] selectable">{run.output || 'No text was produced before this review.'}</p>
@@ -59,42 +65,79 @@ function RunDetail({ runId, changed }: { runId: string; changed: () => void }) {
   </section>
 }
 
-export function WorkflowRuns({ workflow }: { workflow: Workflow }) {
+export type RunPanel = 'run' | 'history' | 'trigger'
+
+export function WorkflowRuns({ workflow, changed, panel, testStepId, openRunId, inspect }: {
+  workflow: Workflow; changed: (value: Workflow) => void; panel: RunPanel; testStepId?: string
+  openRunId?: string; inspect: (id: string) => void
+}) {
   const history = useAsync(() => invoke('workflows:runs', { id: workflow.id }), [workflow.id])
   const [input, setInput] = useState('')
-  const [selected, select] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const recent = history.data ?? []
   const active = recent.find(run => workflowIsActive(run.status))
+  const previous = recent.find(run => !workflowIsActive(run.status) && (!run.testStepId || run.testStepId === testStepId))
+  const testStep = workflow.steps.find(step => step.id === testStepId)
+  useEffect(() => on('workflows:runs-changed', history.reload), [history.reload])
   useEffect(() => {
-    if (!active || active.status === 'waiting') return
-    const timer = window.setInterval(history.reload, 1200)
+    const running = active && active.status !== 'waiting'
+    if (!running && !workflow.webhookEnabled) return
+    const timer = window.setInterval(history.reload, running ? 1200 : 5000)
     return () => window.clearInterval(timer)
-  }, [active?.id, active?.status, history.reload])
+  }, [active?.id, active?.status, workflow.webhookEnabled, history.reload])
+
   async function start() {
     setBusy(true); setError('')
     try {
-      const run = await invoke('workflows:start', { id: workflow.id, revision: workflow.revision, input })
-      history.setData([run, ...recent]); select(run.id); history.reload()
+      const run = await invoke('workflows:start', { id: workflow.id, revision: workflow.revision, input,
+        ...(testStepId && {stepId: testStepId}) })
+      inspect(run.id)
     } catch (err) { setError(message(err)); history.reload() }
     finally { setBusy(false) }
   }
-  const picked = selected || recent[0]?.id
-  return <div className="mt-5 space-y-5">
-    <section className="space-y-2.5" aria-label="Start a run">
-      <Field label="Run input" hint="Optional text for the first step and any step that reads the original input.">
-        <TextArea value={input} maxLength={WORKFLOW_TEXT_LIMIT} rows={2} placeholder="Paste a brief, notes, or a client request" onChange={event => setInput(event.target.value)} /></Field>
-      <div className="flex items-center gap-2"><Button variant="primary" icon={Play} disabled={workflow.paused || !history.data || !!active || busy} onClick={() => void start()}>Run workflow</Button>
-        {workflow.paused && <span className="text-[12px] text-fg-3" role="status">Paused</span>}</div>
-      {error && <p role="alert" className="text-[13px] text-danger-fg">{error}</p>}
-    </section>
-    <section className="border-t border-line pt-4"><h3 className="text-[15px] font-semibold">Run history</h3>
-      {history.error && <p role="alert" className="text-[13px] text-danger-fg">{history.error} <Button size="sm" onClick={history.reload}>Retry</Button></p>}
-      {history.data && !recent.length && <p className="mt-2 text-[13px] text-fg-3">Runs and step outputs will appear here.</p>}
-      {recent.length > 1 && <div className="mt-2"><label className="text-[12.5px] text-fg-2">Choose run <select className="rounded-control border border-line bg-pane px-2 py-1 text-fg" value={picked} onChange={event => select(event.target.value)}>
-        {recent.map(run => <option key={run.id} value={run.id}>{new Date(run.startedAt).toLocaleString()} · {LABELS[run.status]}</option>)}</select></label></div>}
-      {picked && <RunDetail key={picked} runId={picked} changed={history.reload} />}
-    </section>
-  </div>
+
+  async function useLastInput(eventOnly = false) {
+    setBusy(true); setError('')
+    try {
+      for (const entry of recent) {
+        if (eventOnly && entry.via !== 'webhook') continue
+        if (workflowIsActive(entry.status) || (entry.testStepId && entry.testStepId !== testStepId)) continue
+        const value = recordedInput(await invoke('workflows:run', {runId:entry.id}), testStepId)
+        if (value !== undefined) { setInput(value); return }
+      }
+      setError('This step has no recorded input yet. Enter a sample below.')
+    } catch (err) { setError(message(err)) }
+    finally { setBusy(false) }
+  }
+
+  const picked = openRunId ? recent.find(run => run.id === openRunId) : recent[0]
+  const failure = history.error && <p role="alert" className="text-danger-fg">{history.error} <Button size="sm" onClick={history.reload}>Retry</Button></p>
+  if (panel === 'trigger') return <>
+    <WorkflowTrigger workflow={workflow} changed={changed} checkedRuns={!!history.data && !history.error} active={active}
+      openActive={() => { if (active) inspect(active.id) }} />
+    {failure}</>
+
+  if (panel === 'history') return <section aria-label="Run history">
+    {failure}
+    {!history.data && !history.error && <p role="status">Loading history…</p>}
+    {history.data && !recent.length && <p className="text-fg-3">Run this workflow to see each step’s result here.</p>}
+    {history.data && openRunId && !recent.some(run => run.id === openRunId) && <p role="status">The linked run is no longer in recent history.</p>}
+    {(recent.length > 1 || !!recent.length && !picked) && <Field label="Choose run"><select className="w-full rounded-control border border-line bg-pane p-2 text-fg"
+      value={picked?.id ?? ''} onChange={event => inspect(event.target.value)}>{!picked && <option value="" disabled>Choose a recent run</option>}{recent.map(run => <option key={run.id} value={run.id}>
+        {new Date(run.startedAt).toLocaleString()} · {run.testStepId ? 'Step test · ' : ''}{LABELS[run.status]}</option>)}</select></Field>}
+    {picked && <RunDetail key={picked.id} runId={picked.id} updatedAt={picked.updatedAt} changed={history.reload}/>}
+  </section>
+  return <section className="space-y-3" aria-label="Start a run">
+    {testStep && <p className="text-[13px] text-fg-2">Test <strong>{testStep.name}</strong> with the input below. Only this step runs, with its usual permissions.</p>}
+    <Field label={testStep ? 'Step input' : 'Run input'} hint={testStep ? 'Use the text this step would receive.' : 'Optional starting text for the workflow.'}>
+      <TextArea value={input} disabled={busy} maxLength={WORKFLOW_TEXT_LIMIT} rows={5} placeholder="Paste a request or notes" onChange={e => setInput(e.target.value)} /></Field>
+    <div className="flex flex-wrap gap-1"><Button size="sm" disabled={busy} onClick={() => setInput('Order 104 is ready. Please prepare a pickup summary for Friday.')}>Use example</Button>
+      {previous && <Button size="sm" disabled={busy} onClick={() => void useLastInput()}>Use last input</Button>}
+      {recent.some(entry => entry.via === 'webhook' && !workflowIsActive(entry.status)) && <Button size="sm" disabled={busy} onClick={() => void useLastInput(true)}>Use last event</Button>}</div>
+    {active && <Button size="sm" onClick={() => inspect(active.id)}>{active.status === 'waiting' ? 'Review active run' : 'View active run'}</Button>}
+    <Button variant="primary" icon={Play} disabled={workflow.paused || !history.data || !!active || busy} onClick={() => void start()}>{testStep ? 'Run this step' : 'Start run'}</Button>
+    {workflow.paused && <p role="status">Resume this workflow to start a run.</p>}
+    {error && <p role="alert" className="text-danger-fg">{error}</p>}{failure}
+  </section>
 }

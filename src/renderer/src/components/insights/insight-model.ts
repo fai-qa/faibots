@@ -9,6 +9,9 @@ export interface UsageTotals {
   unreported: number
   partial: number
   legacy: number
+  costTicks?: number
+  costTurns?: number
+  partialCost?: number
 }
 
 function emptyTotals(): UsageTotals {
@@ -24,11 +27,17 @@ function accumulate(total: UsageTotals, row: UsageRow): void {
   total.unreported += row.unreportedTurns ?? 0
   total.partial += row.partialTurns ?? 0
   total.legacy += row.legacyCodexTurns ?? 0
+  if (row.reportedCostUsdTicks !== undefined) {
+    total.costTicks = (total.costTicks ?? 0) + row.reportedCostUsdTicks
+    total.costTurns = (total.costTurns ?? 0) + (row.costReportedTurns ?? 0)
+    total.partialCost = (total.partialCost ?? 0) + (row.partialCostTurns ?? 0)
+  }
 }
 
 export type Breakdown = 'model' | 'bot' | 'day'
-export type Metric = 'turns' | 'tokens' | 'errors'
+export type Metric = 'turns' | 'tokens' | 'errors' | 'cost'
 export function metricValue(total: UsageTotals, metric: Metric): number | null {
+  if (metric === 'cost') return total.costTicks === undefined ? (total.turns ? null : 0) : total.costTicks / 10_000_000_000
   if (metric !== 'tokens') return total[metric]
   return total.turns > 0 && total.unreported === total.turns ? null : total.input + total.output
 }
@@ -63,9 +72,9 @@ export function analyzeUsage(summary: UsageSummary, botId: string, dimension: Br
   return { total, daily: [...daily], groups: entries }
 }
 
-export function dayName(key: string): string {
+export function dayName(key: string, includeYear = true): string {
   const [year, month, day] = key.split('-').map(Number)
-  return new Date(year!, month! - 1, day!).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
+  return new Date(year!, month! - 1, day!).toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(includeYear && { year: 'numeric' }) })
 }
 
 export function chartBuckets(daily: [string, UsageTotals][], metric: Metric) {
@@ -81,6 +90,11 @@ export function chartBuckets(daily: [string, UsageTotals][], metric: Metric) {
       total.output += day.output
       total.unreported += day.unreported
       total.partial += day.partial
+      if (day.costTicks !== undefined) {
+        total.costTicks = (total.costTicks ?? 0) + day.costTicks
+        total.costTurns = (total.costTurns ?? 0) + (day.costTurns ?? 0)
+        total.partialCost = (total.partialCost ?? 0) + (day.partialCost ?? 0)
+      }
     }
     const unavailable = metricValue(total, 'tokens') === null
     buckets.push({ first: items[0]![0], last: items[items.length-1]![0], value: metricValue(total, metric),

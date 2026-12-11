@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import type { CardFields, DashboardCard, DashboardInvoke, LinkedCsvInvoke } from '@shared/dashboard'
+import { applyDashboardMove } from '@shared/dashboard-order'
 import { authoredContent, cardFields, dashboardContent, layoutAction } from '@shared/dashboard-validation'
 import type { EventBus } from '../contracts'
 import { num, str, transaction, type Db, type Row } from '../store/db'
@@ -33,13 +34,37 @@ export function addCard(db: Db, fields: CardFields, origin?: DashboardCard['orig
   const id = randomUUID()
   db.prepare(`insert into dashboard_cards (id, title, content, position, wide, updated_at, bot_id, conversation_id, turn_id)
     select ?, ?, ?, coalesce(min(position), 1) - 1, ?, ?, ?, ?, ? from dashboard_cards`)
-    .run(id, fields.title, JSON.stringify(fields.content), Number(fields.content.kind === 'chart' && !!fields.content.series?.length), Date.now(), origin?.botId ?? null, origin?.conversationId ?? null, origin?.turnId ?? null)
+    .run(id, fields.title, JSON.stringify(fields.content), Number(fields.content.kind === 'live' ? fields.content.feed === 'tasks' : fields.content.kind === 'chart' && !!fields.content.series?.length), Date.now(), origin?.botId ?? null, origin?.conversationId ?? null, origin?.turnId ?? null)
   return id
 }
 
 export function dashboardHandlers(db: Db, bus: EventBus): Handlers {
   return {
     'dashboard:list': () => db.prepare(cardSelect + ' order by c.position,c.id').all().map(record),
+    'dashboard:workflow-reviews': () => db.prepare(`
+      select workflow_id, id, name,
+        json_extract(snapshot, '$.steps[' || json_extract(snapshot, '$.cursor') || '].name') as step_name,
+        json_extract(snapshot, '$.via') as via
+      from workflow_runs where status='waiting' order by updated_at, id
+    `).all().map(row => ({
+      workflowId: str(row.workflow_id), runId: str(row.id), workflowName: str(row.name),
+      stepName: str(row.step_name), webhook: row.via === 'webhook'
+    })),
+    'dashboard:reorder': req => {
+      const ids = z.array(z.string().min(1).max(128)).min(2).max(200)
+      const move = z.object({ before: ids, after: ids }).strict().parse(req)
+      const changed = transaction(db, () => {
+        const rows = db.prepare('select id,position from dashboard_cards order by position,id').all()
+        const order = rows.map(row => str(row.id))
+        const next = applyDashboardMove(order, move)
+        const update = db.prepare('update dashboard_cards set position=? where id=?')
+        next.forEach((id, index) => {
+          if (id !== order[index]) update.run(rows[index]!.position!, id)
+        })
+        return next.some((id, index) => id !== order[index])
+      })
+      if (changed) bus.emit('dashboard:changed', {})
+    },
     'dashboard:add': req => {
       const fields = cardFields.parse(req)
       const id = transaction(db, () => addCard(db, fields))

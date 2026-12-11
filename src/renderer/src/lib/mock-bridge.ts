@@ -2,7 +2,7 @@
 // (no Electron preload). It behaves like the real backend closely enough to click through
 // every screen: bots stream replies with conv:delta, groups run rounds where some bots pass,
 // a bot asks another bot for help in an exchange, and risky tools wait for approval cards.
-import { resolveToolAccess } from '@shared/permission-presets'
+import { CONNECTOR_DEFAULT_PERMISSION, resolveToolAccess } from '@shared/permission-presets'
 
 import {
   DEFAULT_GROUP_SETTINGS,
@@ -34,7 +34,7 @@ import {
   type ToolCallInfo
 } from '@shared/domain'
 import type { ExchangeMessage, ExchangeSummary } from '@shared/exchange-activity'
-import { nextRunAfter, normalizeSchedule } from '@shared/routines'
+import { nextRunAfter, normalizeSchedule, onceScheduleIssue } from '@shared/routines'
 import type {
   EventChannel,
   EventMap,
@@ -679,7 +679,7 @@ export function createMockBridge(): FaiBotsBridge {
             description: t.description,
             source: 'mcp' as const,
             serverId: m.server.id,
-            defaultPermission: 'ask' as PermissionMode
+            defaultPermission: CONNECTOR_DEFAULT_PERMISSION as PermissionMode
           }))
       )
     return [...db.tools, ...mcpTools].map((t) => ({
@@ -860,6 +860,7 @@ export function createMockBridge(): FaiBotsBridge {
     'session:project': desktopContent, 'session:open': desktopContent, 'session:lookup': desktopContent, 'session:history': desktopContent, 'session:ask-fai': desktopContent, 'session:ask-page': desktopContent, 'session:instruction': desktopContent,
     'handoff:options': desktopContent, 'handoff:send': desktopContent, 'handoff:resume': desktopContent, 'handoff:read': desktopContent,
     'content:read-source': desktopContent, 'content:share': desktopContent, 'content:revise': desktopContent, 'content:read-page': desktopContent, 'content:rerun': desktopContent, 'content:evaluate': desktopContent,
+    'app:check-update': () => ({ status: 'unavailable', reason: 'browser-preview' }),
     'app:info': () => ({ name: 'faibots', version: '0.1.0', dataDir: DATA_DIR, platform: 'browser preview (sample data)' }),
 
     // Bots ------------------------------------------------------------------
@@ -1283,10 +1284,12 @@ export function createMockBridge(): FaiBotsBridge {
       startServer(id)
       return db.mcp.find((m) => m.server.id === id)?.status ?? { state: 'stopped' }
     },
-    'mcp:tools': ({ id }) => {
+    'mcp:tools': ({ id, cacheOnly }) => {
       const m = db.mcp.find((x) => x.server.id === id)
       if (!m) throw new Error('Connector not found')
-      return m.tools.map((t) => ({ ...t, disabled: m.server.disabledTools.includes(t.name) }))
+      if (cacheOnly && (!m.server.enabled || m.status.state !== 'ready')) throw new Error('This connection has no current tool list.')
+      return m.tools.map((t) => ({ ...t, disabled: m.server.disabledTools.includes(t.name),
+        ...(cacheOnly && { toolKey: `mcp__${m.server.name}__${t.name}` }) }))
     },
     'mcp:import': ({ source, json }) => {
       const presets: Record<string, Omit<McpServerConfig, 'id' | 'createdAt' | 'updatedAt'>[]> = {
@@ -1388,6 +1391,8 @@ export function createMockBridge(): FaiBotsBridge {
       const at = now()
       let r = input.id ? db.routines.find((x) => x.id === input.id) : undefined
       const enabled = input.enabled ?? r?.enabled ?? true
+      const issue = onceScheduleIssue(schedule, enabled, r, at)
+      if (issue) throw new Error(issue)
       const nextRunAt = enabled ? nextRunAfter(schedule, at) : undefined
       if (r) {
         Object.assign(r, { name: input.name.trim(), prompt: input.prompt.trim(), schedule, enabled, webhookEnabled: input.webhookEnabled ?? r.webhookEnabled, updatedAt: at })

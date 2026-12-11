@@ -432,5 +432,18 @@ export const MIGRATIONS: string[] = [
       last_successful_at integer not null, last_attempt_at integer not null, error text,
       generation integer not null default 0
     );
+  `,
+  /* 40: observed per-request USD receipts; earlier turns have no recorded price. */ `
+    alter table turns add column reported_cost_usd_ticks integer;
+    alter table turns add column partial_cost integer not null default 0;
+  `
+  ,/* 41: opt-in workflow delivery and replay protection, independent of run history. */ `
+    alter table workflows add column webhook_token_hash text;
+    create table workflow_webhook_events (
+      workflow_id text not null references workflows(id) on delete cascade,
+      event_hash text not null, payload_hash text not null, run_id text not null,
+      received_at integer not null, primary key (workflow_id,event_hash)
+    );
+    create index workflow_delivery_time on workflow_webhook_events(workflow_id,received_at);
   `
 ]

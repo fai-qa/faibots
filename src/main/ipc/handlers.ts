@@ -6,6 +6,7 @@ import { workflowHandlers } from '../workflows/service'
 import { contentLibraryHandlers } from '../content-library/files'
 import { reportHandlers } from '../dashboard/reports'
 import { linkedCsvHandlers } from '../dashboard/linked-csv'
+import { checkAppUpdate } from '../platform/app-update'
 import { dashboardHandlers } from '../dashboard/dashboard'
 import { taskMetadataHandlers } from '../activity/task-metadata'
 import { listActivity } from '../activity/activity'
@@ -103,6 +104,7 @@ export function buildHandlers(s: Services, getWindow: () => BrowserWindow | null
     ...projectSessionHandlers(s, store),
     ...improvementHandlers(s, store),
     ...escalationHandlers(s, store),
+    'app:check-update': () => checkAppUpdate(app.getVersion()),
     'app:info': () => ({
       name: app.getName(),
       version: app.getVersion(),
@@ -263,7 +265,7 @@ export function buildHandlers(s: Services, getWindow: () => BrowserWindow | null
     'mcp:authorize': ({ id }) => s.mcp.authorize(id),
     'mcp:cancel-auth': ({ id }) => s.mcp.cancelAuth(id),
     'mcp:disconnect': ({ id }) => s.mcp.disconnect(id),
-    'mcp:tools': ({ id }) => s.mcp.tools(id),
+    'mcp:tools': ({ id, cacheOnly }) => s.mcp.tools(id, cacheOnly),
     'mcp:import': ({ source, json }) => s.mcp.import(source, json),
 
     // Providers

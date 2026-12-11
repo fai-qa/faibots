@@ -1,10 +1,10 @@
 import { PluginsTab } from './PluginsTab'
 import clsx from 'clsx'
-import { AlarmClock, ChartColumn, Cpu, Info, Palette, Plug, Settings, ShieldCheck, Folder, Search, ArrowLeft, type LucideIcon } from 'lucide-react'
+import { AlarmClock, ChartColumn, Cpu, Info, Palette, Plug, Settings, ShieldCheck, Folder, Search, ArrowLeft, ArrowUpRight, Puzzle, type LucideIcon } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { closeSettings, openSettings, type SettingsSection } from '../../store/ui'
 import { APP_CATALOG } from '../../lib/app-catalog'
-import { BackgroundSection, UsageSection } from './AutomationSections'
+import { BackgroundSection } from './AutomationSections'
 import { ConnectorsSection } from './ConnectorsSection'
 import { AboutSection, AppearanceSection, GeneralSection, PermissionsSection, WorkspaceSection } from './GeneralSections'
 import { ProvidersSection } from './ProvidersSection'
@@ -13,23 +13,30 @@ import './settings-page.css'
 
 export const SETTINGS_SECTIONS: { id: SettingsSection; label: string; icon: LucideIcon; description: string }[] = [
   { id: 'general', label: 'General', icon: Settings, description: 'Your name, notifications and the model new bots start with.' },
+  { id: 'appearance', label: 'Appearance', icon: Palette, description: 'Theme and colours.' },
   { id: 'providers', label: 'Models & providers', icon: Cpu, description: 'Manage model connections and choose the default for new bots.' },
   { id: 'connectors', label: 'Apps & connections', icon: Plug, description: 'Find the apps you work with, connect your own account and choose access.' },
-  { id: 'plugins', label: 'Skills & plugins', icon: Plug, description: 'Add reusable ways of working. Review a bundle before it changes your workspace.' },
+  { id: 'plugins', label: 'Skills & plugins', icon: Puzzle, description: 'Add reusable ways of working. Review a bundle before it changes your workspace.' },
   { id: 'permissions', label: 'Permissions', icon: ShieldCheck, description: 'Choose a workspace permission mode and set access for individual tools.' },
-  { id: 'background', label: 'Background & routines', icon: AlarmClock, description: 'Keep faibots running so routines can work, and let other apps start them.' },
-  { id: 'usage', label: 'Usage', icon: ChartColumn, description: 'Turns and tokens per bot, from every model call your bots made.' },
-  { id: 'appearance', label: 'Appearance', icon: Palette, description: 'Theme and colours.' },
   { id: 'workspace', label: 'Workspace', icon: Folder, description: 'Where bots keep their files, and how long chats stay in context.' },
+  { id: 'background', label: 'Background & routines', icon: AlarmClock, description: 'Configure scheduled routines, desktop activity and local webhook events.' },
+  { id: 'usage', label: 'Analytics', icon: ChartColumn, description: 'Open workspace analytics for activity, token usage and reported costs.' },
   { id: 'about', label: 'About', icon: Info, description: 'Version and where your data lives.' }
 ]
 
 const SECTION_KEYWORDS: Partial<Record<SettingsSection, string>> = {
+  usage: 'spend billing calls input output errors trends charts',
   general: 'name notifications sound default model', providers: 'default model provider codex chatgpt subscription api key local ollama claude anthropic openai google gemini xai grok lm studio',
   connectors: `apps integrations connectors mcp composio oauth sign in ${APP_CATALOG.map(app => app.name).join(' ')}`,
   plugins: 'skills bundles import json', permissions: 'privacy safety approval ask access', background: 'schedule automation webhook',
   workspace: 'files folder memory context history', appearance: 'dark light system theme', about: 'version update data support'
 }
+
+const settingsGroups: { label: string; sections: SettingsSection[] }[] = [
+  { label: 'Preferences', sections: ['general', 'appearance'] },
+  { label: 'Connections & access', sections: ['providers', 'connectors', 'plugins', 'permissions'] },
+  { label: 'Workspace', sections: ['workspace', 'background', 'usage', 'about'] }
+]
 
 export function findSettings(query: string) {
   const terms = query.toLowerCase().trim().split(/\s+/).filter(Boolean)
@@ -69,19 +76,28 @@ export function SettingsPage({ section }: { section: SettingsSection }) {
               onChange={(event) => setSearch(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key === 'Escape' && search) { event.preventDefault(); event.stopPropagation(); setSearch('') }
+                if (event.key === 'Enter' && search.trim() && sections[0]) { event.preventDefault(); openSettings(sections[0].id) }
               }}
               className="pl-8" />
           </div>
           <nav aria-label="Settings sections" className="settings-sections">
-            {sections.map((item) => (
+            {settingsGroups.map(group => {
+              const items = group.sections.flatMap(id => sections.filter(item => item.id === id))
+              if (!items.length) return null
+              return <div className="settings-nav-group" key={group.label} role="group" aria-label={group.label}>
+                <div className="settings-group-label" aria-hidden="true">{group.label}</div>
+                {items.map(item => (
               <button key={item.id} type="button" aria-current={item.id === section ? 'page' : undefined}
                 onClick={() => openSettings(item.id)} className={clsx(
                   'flex min-h-10 shrink-0 items-center gap-2.5 rounded-lg px-3 text-left text-ui',
                   item.id === section ? 'bg-active font-semibold text-fg' : 'text-fg-2 hover:bg-hover hover:text-fg'
                 )}>
                 <item.icon size={16} aria-hidden="true" />{item.label}
+                {item.id === 'usage' && <ArrowUpRight size={13} aria-hidden="true" className="ml-auto text-fg-3" />}
               </button>
-            ))}
+                ))}
+              </div>
+            })}
             {!sections.length && <p role="status" className="p-2 text-[12px] text-fg-3">No settings match. Try “model”, “apps” or “privacy”.</p>}
           </nav>
         </div>
@@ -97,7 +113,6 @@ export function SettingsPage({ section }: { section: SettingsSection }) {
             {section === 'connectors' && <ConnectorsSection />}
             {section === 'permissions' && <PermissionsSection />}
             {section === 'background' && <BackgroundSection />}
-            {section === 'usage' && <UsageSection />}
             {section === 'appearance' && <AppearanceSection />}
             {section === 'workspace' && <WorkspaceSection />}
             {section === 'about' && <AboutSection />}

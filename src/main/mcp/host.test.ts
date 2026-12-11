@@ -90,7 +90,7 @@ describe('McpHost', () => {
 
   const connector: Connector = async (config: McpServerConfig, makeClient) => {
     connects.push(config.name)
-    if (failNext.delete(config.name)) throw new Error('spawn fake ENOENT')
+    if (failNext.delete(config.name)) throw Object.assign(new Error('spawn fake ENOENT'), { code: 'ENOENT' })
     const fake = servers.get(config.name)
     if (!fake) throw new Error(`no fake server ${config.name}`)
     const [clientSide, serverSide] = InMemoryTransport.createLinkedPair()
@@ -284,7 +284,7 @@ describe('McpHost', () => {
     const tools = await host.toolsForBot(all)
     expect(tools.map((t) => t.name)).toEqual([mcpToolName(github.id, 'create_issue'), mcpToolName(notes.id, 'search')])
     expect(tools[0]).toMatchObject({ source: 'mcp', serverId: github.id, defaultPermission: 'ask', description: 'Create an issue' })
-    expect(host.list().map((s) => s.status)).toEqual([{ state: 'ready', toolCount: 2 }, { state: 'ready', toolCount: 1 }])
+    expect(host.list().map((s) => s.status)).toMatchObject([{ state: 'ready', toolCount: 2 }, { state: 'ready', toolCount: 1 }])
     expect((await host.toolsForBot(onlyNotes)).map((t) => t.name)).toEqual([mcpToolName(notes.id, 'search')])
     expect(connects).toEqual(['github', 'notes'])
 
@@ -404,17 +404,38 @@ describe('McpHost', () => {
     expect((await host.toolsForBot(bot)).map((t) => t.name)).toEqual([mcpToolName(srv.id, 'a'), mcpToolName(srv.id, 'b')])
   })
 
+  it('retains pagination and the safety limit on both initial and notification-driven discovery', async () => {
+    const fake = fakeServer([])
+    let pageCount = 21
+    fake.server.setRequestHandler(ListToolsRequestSchema, async ({ params }) => {
+      const page = Number(params?.cursor ?? 1)
+      return {
+        // The first tool also appears on every later page.
+        tools: [...new Set(['page_1', 'page_' + page])].map(name => ({ name, inputSchema: { type: 'object' as const } })),
+        ...(page < pageCount && { nextCursor: String(page + 1) })
+      }
+    })
+    servers.set('pages', fake)
+    const server = host.save(stdio('pages'))
+    expect(await host.restart(server.id)).toMatchObject({ state: 'ready', toolCount: 20, lastDiscovery: { limited: true } })
+    pageCount = 2
+    await fake.server.sendToolListChanged()
+    await until(() => host.list()[0]?.status.lastDiscovery?.toolCount === 2)
+    expect(host.list()[0]?.status.lastDiscovery?.limited).toBeUndefined()
+    expect((await host.tools(server.id)).map(tool => tool.name)).toEqual(['page_1', 'page_2'])
+  })
+
   it('reports start failures, cools down, and restarts on demand', async () => {
     servers.set('flaky', fakeServer([{ name: 'x' }]))
     const flaky = host.save(stdio('flaky'))
     const bot = store.bots.create({ name: 'B' })
     failNext.add('flaky')
     expect(await host.toolsForBot(bot)).toEqual([])
-    expect(host.list()[0]!.status).toEqual({ state: 'error', message: 'spawn fake ENOENT' })
+    expect(host.list()[0]!.status).toMatchObject({ state: 'error', stage: 'connect', message: expect.stringMatching(/command or working directory was not found/i) })
     // Within the cooldown a turn does not wait on it again.
     expect(await host.toolsForBot(bot)).toEqual([])
     expect(connects).toEqual(['flaky'])
-    expect(await host.restart(flaky.id)).toEqual({ state: 'ready', toolCount: 1 })
+    expect(await host.restart(flaky.id)).toMatchObject({ state: 'ready', toolCount: 1 })
   })
 
   it('closes a server that connects but hangs past its startup timeout', async () => {
@@ -438,7 +459,7 @@ describe('McpHost', () => {
     })
     slowHost.save(stdio('slow', { startupTimeoutSec: 0.2 }))
     expect(await slowHost.toolsForBot(store.bots.create({ name: 'B' }))).toEqual([])
-    expect(slowHost.list()[0]!.status).toEqual({ state: 'error', message: 'slow did not start within 0.2 s' })
+    expect(slowHost.list()[0]!.status).toMatchObject({ state: 'error', stage: 'discovery', message: expect.stringMatching(/tool discovery timed out/i) })
     await until(() => closed > 0)
     await slowHost.shutdown()
   })

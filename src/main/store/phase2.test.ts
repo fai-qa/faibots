@@ -100,15 +100,25 @@ describe('phase 2 repos', () => {
     const bot = store.bots.create({ name: 'Counter' })
     const record = { botId: bot.id, conversationId: 'count', conversationKind: 'dm' as const, providerId: 'p',
       trigger: 'user' as const, status: 'sent' as const, inputTokens: 0, outputTokens: 0, startedAt: 1, endedAt: 2 }
-    store.turns.record({ ...record, modelId: 'measured', usageCoverage: 'complete' })
+    store.turns.record({ ...record, modelId: 'measured', usageCoverage: 'complete', reportedCostUsdTicks: 0 })
     store.turns.record({ ...record, modelId: 'missing', usageCoverage: 'none' })
     store.turns.record({ ...record, modelId: 'missing' })
     store.turns.record({ ...record, modelId: 'legacy-measured', codexUsageState: 'measured' })
-    store.turns.record({ ...record, modelId: 'partial', inputTokens: 6, usageCoverage: 'incomplete' })
+    store.turns.record({ ...record, modelId: 'partial', inputTokens: 6, usageCoverage: 'incomplete', reportedCostUsdTicks: 3000, partialCost: true })
+    for (const status of ['error', 'cancelled'] as const) {
+      store.turns.record({ ...record, status, modelId: status, reportedCostUsdTicks: 40, partialCost: false })
+    }
     const rows = Object.fromEntries(store.turns.summary(0, 5).rows.map(row => [row.modelId, row]))
+    for (const status of ['error', 'cancelled']) {
+      expect(rows[status]).toMatchObject({ reportedCostUsdTicks: 40, costReportedTurns: 1 })
+      expect(rows[status]?.partialCostTurns).toBeUndefined()
+    }
     expect(rows['measured']?.unreportedTurns).toBeUndefined()
     expect(rows['legacy-measured']?.unreportedTurns).toBeUndefined()
     expect(rows['missing']?.unreportedTurns).toBe(2)
+    expect(rows['measured']).toMatchObject({ reportedCostUsdTicks: 0, costReportedTurns: 1 })
+    expect(rows['missing']?.reportedCostUsdTicks).toBeUndefined()
+    expect(rows['partial']).toMatchObject({ reportedCostUsdTicks: 3000, costReportedTurns: 1, partialCostTurns: 1 })
     expect(rows['partial']).toMatchObject({ partialTurns: 1, inputTokens: 6 })
     expect(rows['partial']?.unreportedTurns).toBeUndefined()
   })

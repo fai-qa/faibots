@@ -8,7 +8,7 @@ import { createSafeStorageCipher, encryptionAvailable, notify } from './platform
 import { createNotifier } from './platform/notifier'
 import { createActivityCompanion } from './companion/window'
 import { companionChat } from './companion/chat'
-import { createTrayController, HIDDEN_ARG, setOpenAtLogin, type TrayController } from './platform/tray'
+import { appIconPath, createTrayController, HIDDEN_ARG, setOpenAtLogin, type TrayController } from './platform/tray'
 import { installWindowsTitleBar, titleBarColors } from './platform/title-bar'
 import { resolveDefaultUserData } from './platform/user-data'
 import { createPlatformServices } from './platform-services'
@@ -70,6 +70,7 @@ function createWindow(): BrowserWindow {
     minHeight: 600,
     show: false,
     title: 'faibots',
+    icon: appIconPath(),
     ...(process.platform === 'win32' && {titleBarStyle:'hidden',titleBarOverlay:titleBarColors(windowTheme())}),
     backgroundColor: '#0f1012',
     webPreferences: {

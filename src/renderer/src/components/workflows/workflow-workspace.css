@@ -1,0 +1,30 @@
+.wf-workspace { position:relative; display:flex; flex:1; flex-direction:column; width:100%; height:100%; min-width:0; min-height:0; overflow:hidden; background:var(--c-pane); color:var(--c-fg); }
+.wf-workspace > [role=status], .wf-workspace > [role=alert] { padding:1rem; }
+.wf-library { overflow:auto; padding:clamp(20px,5vw,66px); }
+.wf-library > * { max-width:1100px; margin-inline:auto; }
+.wf-library > header { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:14px; margin-bottom:32px; }
+.wf-library h1 { margin:0 0 4px; font-size:clamp(23px,3vw,34px); font-weight:650; letter-spacing:-.04em; }
+.wf-library p, .wf-side-content p { color:var(--c-fg-2); }
+.wf-switcher { position:relative; }
+.wf-switcher summary, .wf-switcher button { display:flex; align-items:center; gap:7px; cursor:pointer; font-size:12px; }
+.wf-switcher summary { padding:6px 8px; border:1px solid var(--c-line); border-radius:7px; list-style:none; white-space:nowrap; }
+.wf-switcher summary::-webkit-details-marker { display:none; }
+.wf-switcher nav { position:absolute; right:0; top:calc(100% + 5px); z-index:32; width:225px; max-height:min(55vh,420px); overflow:auto; padding:5px; border:1px solid var(--c-line); border-radius:10px; background:var(--c-pane); box-shadow:0 10px 28px #0003; }
+.wf-switcher button { width:100%; padding:7px 8px; border-radius:5px; text-align:left; overflow-wrap:anywhere; }
+.wf-switcher button:hover, .wf-switcher summary:hover { background:var(--c-hover); }
+.wf-switcher button[aria-current=true] { background:var(--c-active); }
+.wf-switcher nav > div:last-of-type { margin-bottom:4px; padding-bottom:4px; border-bottom:1px solid var(--c-line); }
+.wf-switcher small { color:var(--c-fg-3); font-size:11px; }
+.wf-switcher nav > div > small { display:block; padding:7px 8px 2px; }
+.wf-side-content { display:flex; align-items:stretch; flex-direction:column; gap:12px; width:100%; min-width:0; max-height:100%; overflow:auto; padding:16px; font-size:13px; }
+.wf-side-content > header { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.wf-side-content > header h2 { font-size:16px; font-weight:650; letter-spacing:-.02em; }
+.wf-side-content section[aria-label="Run details"] { padding:10px; }
+@media(max-width:700px){.wf-switcher summary span {display:none;} .wf-switcher nav {right:auto; left:0;} .wf-library {padding:20px;}}
+
+.wf-side-content { border-left:1px solid var(--c-line); background:var(--c-pane); }
+.wf-trigger-methods { display:grid; gap:12px; }
+.wf-trigger-method { display:flex; align-items:flex-start; gap:10px; padding:12px; border:1px solid var(--c-line); border-radius:9px; }
+.wf-trigger-method > svg { flex-shrink:0; margin-top:2px; color:var(--c-fg-2); }
+.wf-trigger-method p { margin:3px 0; font-size:12px; }
+.wf-trigger-method button { margin-top:7px; }

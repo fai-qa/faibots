@@ -91,6 +91,8 @@ export class TurnRecorder {
   private refused = false
   private phaseNow: { phase: BotPhase; activity?: string } | undefined
   private usage = { inputTokens: 0, outputTokens: 0 }
+  private costTicks?: number
+  private missingCost = false
   private usageCoverage: 'none' | 'complete' | 'incomplete' = 'none'
   private codexUsageState?: 'measured' | 'unknown'
   private held?: { text: string; separate: boolean; failed: boolean; overflow: boolean; withdrawn: boolean; closed: boolean }
@@ -234,8 +236,9 @@ export class TurnRecorder {
   }
 
   /** Tokens this turn used so far, summed over its model calls (for the turn log). */
-  get usageTotals(): { inputTokens: number; outputTokens: number; codexUsageState?: 'measured' | 'unknown'; usageCoverage: 'none' | 'complete' | 'incomplete' } {
-    return { ...this.usage, usageCoverage: this.usageCoverage, ...(this.codexUsageState && { codexUsageState: this.codexUsageState }) }
+  get usageTotals() {
+    return { ...this.usage, usageCoverage: this.usageCoverage, ...(this.codexUsageState && { codexUsageState: this.codexUsageState }),
+      ...(this.costTicks !== undefined && { reportedCostUsdTicks: this.costTicks, partialCost: this.missingCost }) }
   }
 
   recordCodexUsage(delta?: { inputTokens: number; outputTokens: number }): void {
@@ -243,7 +246,13 @@ export class TurnRecorder {
     if (this.codexUsageState !== 'unknown') this.codexUsageState = delta ? 'measured' : 'unknown'
   }
 
-  addUsage(usage: { inputTokens?: number; outputTokens?: number } | undefined): void {
+  addUsage(usage: { inputTokens?: number; outputTokens?: number; reportedCostUsdTicks?: number } | undefined): void {
+    const ticks = usage?.reportedCostUsdTicks
+    if (typeof ticks === 'number' && Number.isSafeInteger(ticks) && ticks >= 0 && Number.isSafeInteger((this.costTicks ?? 0) + ticks)) {
+      this.costTicks = (this.costTicks ?? 0) + ticks
+    } else {
+      this.missingCost = true
+    }
     const complete = [usage?.inputTokens, usage?.outputTokens].every(n => Number.isSafeInteger(n) && n! >= 0)
     if (!complete) this.usageCoverage = 'incomplete'
     else if (this.usageCoverage === 'none') this.usageCoverage = 'complete'

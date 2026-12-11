@@ -383,11 +383,16 @@ export interface McpServerConfig {
   updatedAt: number
 }
 
-export type McpServerStatus =
+export type McpConnectionStage = 'configuration' | 'connect' | 'authentication' | 'discovery' | 'disconnected'
+export type McpServerStatus = (
   | { state: 'stopped' }
-  | { state: 'starting' }
+  | { state: 'starting'; stage?: McpConnectionStage }
   | { state: 'ready'; toolCount: number }
-  | { state: 'error'; message: string }
+  | { state: 'error'; message: string; stage?: McpConnectionStage; failedAt?: number }
+) & {
+  /** Most recent completed discovery at this destination during this app session. */
+  lastDiscovery?: { at: number; toolCount: number; limited?: true }
+}
 
 // ---------------------------------------------------------------------------
 // Model providers
@@ -769,6 +774,10 @@ export interface UsageRow {
   /** Some model-call usage was captured; the turn's summed token counts are a lower bound. */
   partialTurns?: number
   legacyCodexTurns?: number
+  /** Sum of known per-request USD charges, in 10^-10 dollars. Missing means unavailable. */
+  reportedCostUsdTicks?: number
+  costReportedTurns?: number
+  partialCostTurns?: number
 }
 
 export interface UsageSummary {

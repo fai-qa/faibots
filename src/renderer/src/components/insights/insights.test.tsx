@@ -14,6 +14,19 @@ const history: UsageSummary = { from: new Date(2026, 11, 8).getTime(), to: new D
   { ...base, day: '2026-12-10', turns: 3, legacyCodexTurns: 1, unreportedTurns: 1 }
 ] }
 describe('workspace analytics', () => {
+  it('gives removed bots distinct, stable labels without showing historical IDs in option text', () => {
+    const ids = ['same-prefix-desk', 'same-prefix-team']
+    const labelsFor = (values: string[]) => {
+      const summary = { ...history, rows: values.map(botId => ({ ...base, botId })) }
+      const html = renderToStaticMarkup(<UsageDetails summary={summary} />)
+      return values.map(id => html.match(new RegExp('<option value="' + id + '">([^<]*)</option>'))?.[1])
+    }
+    const labels = labelsFor(ids)
+    expect(labels).toEqual([expect.stringMatching(/^Removed bot · [A-Z0-9]+$/), expect.stringMatching(/^Removed bot · [A-Z0-9]+$/)])
+    expect(labels[0]).not.toEqual(labels[1])
+    expect(labelsFor([ids[1]!])).toEqual([labels[1]])
+    expect(labelsFor([...ids].reverse())).toEqual([...labels].reverse())
+  })
   it('aggregates totals without merging models on different providers', () => {
     const r = analyzeUsage(history, '', 'model')
     expect(r.total).toEqual({ turns: 6, automatic: 2, errors: 2, input: 40, output: 10, unreported: 2, partial: 0, legacy: 1 })
@@ -41,6 +54,21 @@ describe('workspace analytics', () => {
     expect(plot).toHaveLength(9)
     expect(plot.at(-1)).toMatchObject({ first: '2026-10-27', last: '2026-10-31', value: 0 })
     expect(renderToStaticMarkup(<UsageDetails summary={{ ...history, rows: [] }} />)).toContain('No model activity in this period')
+  })
+  it('shows reported dollar subtotals with explicit gaps, including genuinely free calls', () => {
+    const summary = { ...history, rows: [
+      { ...base, day: '2026-12-08', reportedCostUsdTicks: 37_756_000, costReportedTurns: 1 },
+      { ...base, day: '2026-12-09' },
+      { ...base, day: '2026-12-10', reportedCostUsdTicks: 0, costReportedTurns: 2 }
+    ] }
+    const report = analyzeUsage(summary, '', 'model')
+    expect(chartBuckets(report.daily, 'cost').map(bucket => bucket.value)).toEqual([0.0037756, null, 0])
+    expect(report.total.costTurns).toBe(3)
+    const html = renderToStaticMarkup(<UsageDetails summary={summary} />)
+    expect(html).toContain('0.0037756')
+    expect(html).toContain('3 of 6 turns reported USD')
+    expect(html).toContain('Reported cost is a subtotal')
+    expect(renderToStaticMarkup(<UsageDetails summary={history} />)).toContain('No USD cost receipt')
   })
   it('renders saved text inert and shows the sign and unit of each chart value', () => {
     expect(renderToStaticMarkup(<SavedContent content={{ kind: 'note', text: '<script>unsafe()</script>' }} />)).toContain('&lt;script&gt;')

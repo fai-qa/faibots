@@ -1,3 +1,4 @@
+import type { UpdateCheck } from './app-update'
 import { CONTENT_LIBRARY_CHANNELS, type ContentLibraryInvoke } from './content-library'
 import { REPORT_CHANNELS, type ReportInvoke } from './dashboard-report'
 import { DASHBOARD_CHANNELS, type DashboardInvoke } from './dashboard'
@@ -132,6 +133,7 @@ export interface InvokeMap extends ContentLibraryInvoke, ReportInvoke, Dashboard
   'work:scope': { req: { conversationId: Id; id: Id }; res: WorkScope }
   'work:decide': { req: WorkReply & { conversationId: Id }; res: WorkBrief }
   'app:info': { req: void; res: AppInfo }
+  'app:check-update': { req: void; res: UpdateCheck }
 
   // Bots
   'bots:list': { req: void; res: Bot[] }
@@ -194,7 +196,7 @@ export interface InvokeMap extends ContentLibraryInvoke, ReportInvoke, Dashboard
   'mcp:save': { req: Omit<McpServerConfig, 'id' | 'createdAt' | 'updatedAt'> & { id?: Id }; res: McpServerConfig }
   'mcp:delete': { req: { id: Id }; res: void }
   'mcp:restart': { req: { id: Id }; res: McpServerStatus }
-  'mcp:tools': { req: { id: Id }; res: { name: string; description: string; disabled: boolean }[] }
+  'mcp:tools': { req: { id: Id; cacheOnly?: boolean }; res: { name: string; description: string; disabled: boolean; toolKey?: string }[] }
   /** Import servers from another client's config, or from pasted mcpServers JSON. */
   'mcp:import': { req: { source: McpImportSource; json?: string }; res: McpServerConfig[] }
 
@@ -263,6 +265,7 @@ export interface InvokeMap extends ContentLibraryInvoke, ReportInvoke, Dashboard
 
 export interface EventMap {
   'dashboard:changed': Record<string, never>
+  'workflows:runs-changed': Record<string, never>
   'marketplace:changed': { at: number }
   'meetings:changed': { botId: string }
   'work:changed': { conversationId: Id }
@@ -308,6 +311,7 @@ export const INVOKE_CHANNELS = [
   ...IMPROVEMENT_CHANNELS,
   ...ESCALATION_CHANNELS,
   'app:info',
+  'app:check-update',
   'bots:list', 'bots:create', 'bots:update', 'bots:delete', 'bots:export-recipe', 'bots:import-recipe',
   'conv:list', 'conv:open-dm', 'conv:create-group', 'conv:update', 'conv:delete', 'conv:entries',
   'conv:send', 'conv:stop', 'conv:reset', 'conv:mark-read', 'conv:live-states',
@@ -330,7 +334,7 @@ export const INVOKE_CHANNELS = [
 ] as const satisfies readonly InvokeChannel[]
 
 export const EVENT_CHANNELS = [
-  'dashboard:changed', 'marketplace:changed',
+  'dashboard:changed', 'workflows:runs-changed', 'marketplace:changed',
   'meetings:changed',
   'work:changed',
   'app:ready', 'conv:entry', 'conv:delta', 'conv:changed', 'conv:deleted', 'bot:state', 'turn:replied',

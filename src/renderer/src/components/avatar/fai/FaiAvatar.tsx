@@ -2,6 +2,7 @@ import { memo, useEffect, useId, useRef, useState } from 'react'
 import clsx from 'clsx'
 import type { BotPhase } from '@shared/domain'
 import { mountFaiScene, phasePose } from './scene'
+import character from './character.json'
 import './fai-avatar.css'
 
 export interface FaiAvatarProps {
@@ -12,9 +13,6 @@ export interface FaiAvatarProps {
   className?: string
 }
 
-// The same open-frame silhouette as the reusable character kit's SVG fallback.
-const upper = 'M28 125C12 83 43 64 58 91C48 35 93 25 95 76C96 7 144 7 145 76C147 25 192 35 182 91C197 64 228 83 212 125'
-const lower = 'M31 151C51 247 189 247 209 151'
 
 /** A small-vector identity and a larger, transparent 3D companion. */
 export const FaiAvatar = memo(function FaiAvatar({ size, title, state, className }: FaiAvatarProps) {
@@ -71,13 +69,13 @@ export const FaiAvatar = memo(function FaiAvatar({ size, title, state, className
         </defs>
         <g className="fai-avatar__float">
           <g className="fai-avatar__frame" fill="none" strokeLinecap="round" strokeLinejoin="round">
-            <path className="fai-avatar__edge" d={`${upper} ${lower}`} stroke="#587997" strokeWidth="20" />
-            <path className="fai-avatar__pearl" d={`${upper} ${lower}`} stroke={`url(#${gradient}-pearl)`} strokeWidth="15" />
-            <path className="fai-avatar__inset" d={`${upper} ${lower}`} stroke="#67b7ed" strokeWidth="3" />
+            <path className="fai-avatar__edge" d={`${character.upper} ${character.lower}`} stroke="#587997" strokeWidth="20" />
+            <path className="fai-avatar__pearl" d={`${character.upper} ${character.lower}`} stroke={`url(#${gradient}-pearl)`} strokeWidth="15" />
+            <path className="fai-avatar__inset" d={`${character.upper} ${character.lower}`} stroke="#67b7ed" strokeWidth="3" />
           </g>
           <g className="fai-avatar__gaze">
             <g className="fai-avatar__eyes" fill={`url(#${gradient}-eye)`} stroke="#527a9b" strokeWidth="3">
-              <ellipse cx="96" cy="145" rx="11" ry="12" /><ellipse cx="145" cy="143" rx="11" ry="12" />
+              {character.eyes.map(eye => <ellipse key={eye.cx} {...eye} rx="11" ry="12" />)}
             </g>
           </g>
         </g>

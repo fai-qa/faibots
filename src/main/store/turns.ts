@@ -15,8 +15,9 @@ export function startOfLocalDay(now: number): number {
 export function createTurnLogRepo(db: Db): TurnLogRepo {
   const insert = db.prepare(
     `insert into turns (id, bot_id, conversation_id, conversation_kind, trigger, status, provider_id, model_id,
-       input_tokens, output_tokens, started_at, ended_at, error, codex_usage_state, root_turn_id, usage_coverage)
-     values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+       input_tokens, output_tokens, started_at, ended_at, error, codex_usage_state, root_turn_id, usage_coverage,
+       reported_cost_usd_ticks, partial_cost)
+     values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   )
   const countAutomatic = db.prepare(
     `select count(*) as n from (
@@ -33,6 +34,8 @@ export function createTurnLogRepo(db: Db): TurnLogRepo {
        sum(case when trigger in ('agent', 'routine') then 1 else 0 end) as automatic_turns,
        sum(case when status = 'error' then 1 else 0 end) as errors,
        sum(input_tokens) as input_tokens, sum(output_tokens) as output_tokens,
+       total(reported_cost_usd_ticks) as cost_ticks, count(reported_cost_usd_ticks) as cost_turns,
+       sum(case when reported_cost_usd_ticks is not null and partial_cost=1 then 1 else 0 end) as partial_cost_turns,
        sum(case when input_tokens=0 and output_tokens=0
          and coalesce(usage_coverage='complete', codex_usage_state='measured', 0)=0 then 1 else 0 end) as unreported,
        sum(case when (input_tokens>0 or output_tokens>0)
@@ -71,7 +74,9 @@ export function createTurnLogRepo(db: Db): TurnLogRepo {
         insert.run(
           id, turn.botId, turn.conversationId, turn.conversationKind, turn.trigger, turn.status,
           turn.providerId, turn.modelId, Math.max(0, Math.round(turn.inputTokens)), Math.max(0, Math.round(turn.outputTokens)),
-          turn.startedAt, turn.endedAt, turn.error ?? null, turn.codexUsageState ?? null, turn.rootTurnId ?? id, turn.usageCoverage ?? null
+          turn.startedAt, turn.endedAt, turn.error ?? null, turn.codexUsageState ?? null, turn.rootTurnId ?? id, turn.usageCoverage ?? null,
+          Number.isSafeInteger(turn.reportedCostUsdTicks) && turn.reportedCostUsdTicks! >= 0 ? turn.reportedCostUsdTicks! : null,
+          turn.partialCost ? 1 : 0
         )
       } catch (err) {
         console.warn('[store] could not log a turn:', err instanceof Error ? err.message : String(err))
@@ -93,6 +98,8 @@ export function createTurnLogRepo(db: Db): TurnLogRepo {
         errors: num(r['errors']),
         inputTokens: num(r['input_tokens']),
         outputTokens: num(r['output_tokens']),
+        ...(num(r['cost_turns']) > 0 && { reportedCostUsdTicks: num(r['cost_ticks']), costReportedTurns: num(r['cost_turns']) }),
+        ...(num(r['partial_cost_turns']) > 0 && { partialCostTurns: num(r['partial_cost_turns']) }),
         ...(num(r['unreported']) > 0 && { unreportedTurns: num(r['unreported']) }),
         ...(num(r['partial']) > 0 && { partialTurns: num(r['partial']) }),
         ...(num(r['legacy_codex']) > 0 && { legacyCodexTurns: num(r['legacy_codex']) })

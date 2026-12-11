@@ -35,6 +35,21 @@ describe('native engine', () => {
 
   const entriesOf = (conversationId: string): Entry[] => h.services.store.entries.page(conversationId, { limit: 200 }).entries
 
+  it('keeps the first cost receipt partial when the next model request fails', async () => {
+    setup()
+    const bot = h.bot('Planner')
+    const chat = h.runtime.openDm(bot.id)
+    adapter.push(
+      () => ({ stop: 'tool_use', text: '', toolCalls: [{ id: 'lookup', name: 'list_bots', input: {} }],
+        usage: { inputTokens: 6, outputTokens: 2, reportedCostUsdTicks: 40 } }),
+      () => { throw new ProviderError('Model connection ended before a receipt arrived') }
+    )
+    await h.send(chat.id, 'Find my team')
+    const rows = h.services.store.turns.summary(0, Date.now() + 1).rows
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({ errors: 1, reportedCostUsdTicks: 40, partialCostTurns: 1 })
+  })
+
   it('sends a workflow instruction only to its step and keeps ordinary chat history on follow-up', async () => {
     setup()
     const bot=h.bot('Scout'), chat=h.runtime.openDm(bot.id)

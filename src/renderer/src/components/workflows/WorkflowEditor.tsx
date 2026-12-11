@@ -1,93 +1,191 @@
-import { useState } from 'react'
-import { ArrowDown, ArrowUp, Bot as BotIcon, GitBranch, ListChecks, Plus, Trash2 } from 'lucide-react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { AlertCircle, GitBranch, Undo2, X } from 'lucide-react'
 import type { Bot } from '@shared/domain'
-import { validateWorkflow, WORKFLOW_STEP_LIMIT, type Workflow, type WorkflowDraft, type WorkflowStep } from '@shared/workflows'
-import { invoke } from '../../lib/bridge'
-import { Dialog } from '../ui/Dialog'
+import { validateWorkflow, WORKFLOW_STEP_LIMIT, type Workflow, type WorkflowDraft, type WorkflowRun, type WorkflowStep } from '@shared/workflows'
+import { errorMessage, invoke } from '../../lib/bridge'
+import { confirmDialog, navigate, useUi } from '../../store/ui'
 import { Button, IconButton } from '../ui/Button'
-import { Field, Select, TextArea, TextInput } from '../ui/Field'
 import { WorkflowMap } from './WorkflowMap'
+import { copyWorkflowLayout, writeLayout, type WorkflowConnectionEdit, type WorkflowPortOrigin } from './workflow-canvas-model'
+import { alignedReceipts, connectSteps, incompleteStep, insertConnectedStep, makeStep, moveStep, removeStep, type AddStepKind } from './workflow-editing'
+import { WorkflowAddStep, WorkflowStepPanel } from './WorkflowStepPanel'
+import { clearWorkflowReturn, editorReturn, hasWorkflowReturn, rememberWorkflowReturn, type WorkflowReturn } from './workflow-return'
+import './workflow-editor.css'
 
-function botStep(botId: string, name = 'Bot task', prompt = ''): WorkflowStep {
-  return { id: crypto.randomUUID(), kind: 'task', name, prompt, botId }
+interface EditorProps {
+  initial: WorkflowDraft
+  bots: Bot[]
+  saved: (value: Workflow) => void
+  close: () => void
+  toolbar?: ReactNode
+  sidebar?: ReactNode
+  onDirtyChange?: (dirty: boolean) => void
+  onSelectEndpoint?: (node: 'input' | 'finish') => void
+  onInspectStep?: () => void
+  workflowKey?: string
+  testStep?: (id: string) => void
+  result?: WorkflowRun
+  viewResult?: (id: string) => void
 }
-export function newWorkflow(botId: string): WorkflowDraft { return { name: '', steps: [botStep(botId)] } }
 
-const STEP_LABELS = { task: 'Bot task', review: 'Review', condition: 'Condition' }
+type Panel = { type: 'add'; index: number; origin?: WorkflowPortOrigin } | { type: 'step'; id: string } | { type: 'endpoint'; id: 'input' | 'finish' } | null
 
-export function WorkflowEditor({ initial, bots, saved, close }: { initial: WorkflowDraft; bots: Bot[]; saved: (value: Workflow) => void; close: () => void }) {
-  const [draft, setDraft] = useState(initial)
-  const [selected, select] = useState(initial.steps[0]?.id)
+export function WorkflowEditor({ initial, bots, saved, close, toolbar, sidebar, onDirtyChange, onSelectEndpoint, onInspectStep, workflowKey, testStep, result, viewResult }: EditorProps) {
+  const [restored] = useState(() => editorReturn(initial))
+  const [original, setOriginal] = useState(() => restored?.initial ?? { ...initial, name: initial.name || 'Untitled workflow' })
+  const [draft, setDraft] = useState<WorkflowDraft>(() => restored?.draft ?? original)
+  const [localKey] = useState(() => restored?.key || initial.id || 'draft-' + crypto.randomUUID())
+  const key = initial.id ? workflowKey || initial.id : localKey
+  const [panel, setPanel] = useState<Panel>(() => {
+    if (restored?.stepId && draft.steps.some(item => item.id === restored.stepId)) return { type: 'step', id: restored.stepId }
+    if (restored?.insertIndex !== undefined) return { type: 'add', index: Math.min(restored.insertIndex, draft.steps.length), origin: restored.insertOrigin }
+    const unbound = !draft.id && !restored && draft.steps.find(step => step.kind === 'task' && step.requiredTool && !step.requiredTool.binding)
+    if (unbound) return { type: 'step', id: unbound.id }
+    return draft.steps.length ? null : { type: 'add', index: 0 }
+  })
+  const [undo, setUndo] = useState<{ steps: WorkflowStep[]; label: string } | null>(null)
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
-  const index = draft.steps.findIndex(item => item.id === selected)
-  const step = draft.steps[index]
-  function changeSteps(steps: WorkflowStep[]) { setDraft({ ...draft, steps }); setError('') }
-  function update(next: WorkflowStep) { changeSteps(draft.steps.map(item => item.id === next.id ? next : item)) }
-  function add(kind: WorkflowStep['kind']) {
-    const id = crypto.randomUUID()
-    const next: WorkflowStep = kind === 'task' ? botStep(bots[0]?.id ?? '') : kind === 'review' ? { id, kind, name: 'Review output' } :
-      { id, kind, name: 'Check output', contains: '', otherwise: null }
-    changeSteps([...draft.steps, next]); select(next.id)
+  const pending = useRef(false)
+  const generation = useRef(0)
+  const opener = useRef<HTMLElement | null>(null)
+  const title = useRef<HTMLInputElement>(null)
+  const dirty = draft.name !== original.name || JSON.stringify(draft.steps) !== JSON.stringify(original.steps)
+  const receipts = alignedReceipts(draft, dirty, result)
+  const step = panel?.type === 'step' ? draft.steps.find(item => item.id === panel.id) : undefined
+  const selectedIndex = step ? draft.steps.indexOf(step) : -1
+  const side = Boolean(sidebar || panel?.type === 'add' || step)
+  useEffect(() => { onDirtyChange?.(dirty) }, [dirty, onDirtyChange])
+  useEffect(() => {
+    // The parent has already selected the returning workflow. Consume this snapshot once.
+    if (restored) clearWorkflowReturn(restored.key)
+  }, [restored])
+  useEffect(() => {
+    const mounted = ++generation.current
+    if (!initial.id) return () => queueMicrotask(() => {
+      // In development StrictMode reconnects effects on a still-mounted editor.
+      if (generation.current === mounted && !hasWorkflowReturn(localKey)) writeLayout(localKey, {})
+    })
+  }, [initial.id, localKey])
+  function snapshot(): WorkflowReturn {
+    return { initial: original, draft, key, stepId: panel?.type === 'step' ? panel.id : undefined,
+      insertIndex: panel?.type === 'add' ? panel.index : undefined, insertOrigin: panel?.type === 'add' ? panel.origin : undefined }
   }
-  function move(delta: number) {
-    const items = [...draft.steps]
-    const target = index + delta
-    if (!step || target < 0 || target >= items.length) return
-    items.splice(index, 1); items.splice(target, 0, step)
-    changeSteps(items)
+  useEffect(() => useUi.subscribe((next, prev) => {
+    const hasDraft = dirty || (!draft.id && draft.steps.length > 0)
+    if (prev.route.kind === 'workflows' && next.route.kind !== 'workflows' && hasDraft && !pending.current) rememberWorkflowReturn(snapshot(), prev.route)
+  }), [dirty, original, draft, key, panel])
+  function manageApps() {
+    const route = useUi.getState().route
+    rememberWorkflowReturn(snapshot(), route.kind === 'workflows' ? route : {})
+    navigate({ kind: 'settings', section: 'connectors' })
   }
-  function remove() {
-    if (!step) return
-    const items = draft.steps.filter(item => item.id !== step.id)
-    changeSteps(items); select(items[Math.min(index, items.length - 1)]?.id)
+  const newer = Boolean(initial.id && initial.id === original.id && (initial.revision ?? 0) > (original.revision ?? 0))
+  useEffect(() => {
+    if (!newer || dirty || pending.current) return
+    setOriginal(initial); setDraft(initial); setUndo(null)
+  }, [initial, newer, dirty])
+
+  function showLocal(next: Panel) {
+    opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    onInspectStep?.()
+    setPanel(next)
+    setError('')
+  }
+  function closePanel() {
+    setPanel(null)
+    setError('')
+    if (opener.current?.isConnected) opener.current.focus()
+    else title.current?.focus()
+  }
+  function changeSteps(steps: WorkflowStep[]) {
+    setDraft(current => ({ ...current, steps }))
+    setError('')
+  }
+  function update(next: WorkflowStep) {
+    // Editing a step starts a new operation. A structural undo must never discard its new text.
+    setUndo(null)
+    changeSteps(draft.steps.map(item => item.id === next.id ? next : item))
+  }
+  function structure(label: string, make: () => WorkflowStep[], nextPanel?: Panel) {
+    if (pending.current) return false
+    try {
+      const next = make()
+      setUndo({ steps: draft.steps, label })
+      changeSteps(next)
+      if (nextPanel !== undefined) setPanel(nextPanel)
+      return true
+    } catch (err) { setError(errorMessage(err)); return false }
+  }
+  function openPicker(index: number, origin?: WorkflowPortOrigin) {
+    if (draft.steps.length >= WORKFLOW_STEP_LIMIT) { setError('A workflow can contain up to ' + WORKFLOW_STEP_LIMIT + ' steps.'); return }
+    showLocal({ type: 'add', index, origin: origin ?? { kind: 'next', stepId: draft.steps[index - 1]?.id } })
+  }
+  function addConnected(origin: WorkflowPortOrigin, kind: AddStepKind) {
+    if (draft.steps.length >= WORKFLOW_STEP_LIMIT) { setError('A workflow can contain up to ' + WORKFLOW_STEP_LIMIT + ' steps.'); return }
+    const next = makeStep(kind, (bots.find(bot => bot.isPrimary) ?? bots[0])?.id ?? '', crypto.randomUUID())
+    const added = structure('Step added', () => insertConnectedStep(draft.steps, origin, next), { type: 'step', id: next.id })
+    if (added) { onInspectStep?.(); return next.id }
+  }
+  function connect(edit: WorkflowConnectionEdit) {
+    const changed = structure('Connection changed', () => connectSteps(draft.steps, edit), null)
+    if (changed) onInspectStep?.()
+    return changed
+  }
+  async function discard() {
+    if (pending.current) return
+    if (dirty && !await confirmDialog({ title: 'Discard workflow changes?', body: 'Your edits since the last save will be lost.', confirmLabel: 'Discard changes', danger: true })) return
+    clearWorkflowReturn(key)
+    if (!original.id) { writeLayout(key, {}); close(); return }
+    const latest = newer ? initial : original
+    setOriginal(latest); setDraft(latest); setUndo(null); setError(''); setPanel(null)
   }
   async function save() {
-    setSaving(true); setError('')
-    try { validateWorkflow(draft); saved(await invoke('workflows:save', draft)) }
-    catch (err) { setError(err instanceof Error ? err.message : String(err)); setSaving(false) }
+    if (pending.current) return
+    setError('')
+    if (!draft.name.trim()) { setError('Give this workflow a name.'); title.current?.focus(); return }
+    if (!draft.steps.length) { openPicker(0); setError('Add a step before saving.'); return }
+    const issue = incompleteStep(draft, bots.map(bot => bot.id))
+    if (issue) { showLocal({ type: 'step', id: issue.id }); setError(issue.error); return }
+    try {
+      const valid = validateWorkflow(draft)
+      pending.current = true
+      setSaving(true)
+      const result = await invoke('workflows:save', { id: draft.id, revision: draft.revision, ...valid })
+      clearWorkflowReturn(key)
+      if (!original.id) { copyWorkflowLayout(key, result.id); if (key !== result.id) writeLayout(key, {}) }
+      setOriginal(result); setDraft(result); setUndo(null); onDirtyChange?.(false); saved(result)
+    } catch (err) { setError(errorMessage(err)) }
+    finally { pending.current = false; setSaving(false) }
   }
-  return <Dialog width={840} title={draft.id ? 'Edit workflow' : 'New workflow'} onClose={() => { if (!saving) close() }}
-    footer={<><Button onClick={close} disabled={saving}>Cancel</Button><Button variant="primary" disabled={saving} onClick={() => void save()}>Save workflow</Button></>}>
-    <div className="space-y-4">
-      <Field label="Workflow name"><TextInput data-autofocus maxLength={100} value={draft.name} onChange={event => setDraft({ ...draft, name: event.target.value })} placeholder="Monthly client review" /></Field>
-      <WorkflowMap steps={draft.steps} select={select} />
-      <div className="grid gap-4 sm:grid-cols-[minmax(145px,0.8fr)_minmax(0,1.8fr)]">
-        <div className="space-y-1" aria-label="Workflow steps">{draft.steps.map((item, i) =>
-          <button type="button" key={item.id} aria-current={selected === item.id ? 'step' : undefined}
-            className={'flex w-full items-center gap-2 rounded-control px-2 py-2 text-left text-[12.5px] hover:bg-hover ' + (selected === item.id ? 'bg-active font-semibold text-fg' : 'text-fg-2')}
-            onClick={() => select(item.id)}><span className="font-mono text-[11px] text-fg-3">{i + 1}</span><span className="truncate">{item.name || STEP_LABELS[item.kind]}</span></button>)}</div>
-        {step && <div className="space-y-3 rounded-xl border border-line p-3.5">
-          <div className="flex flex-wrap items-center justify-between gap-1">
-            <span className="text-[12px] font-semibold text-fg-2">{STEP_LABELS[step.kind]} · {index + 1} of {draft.steps.length}</span>
-            <div className="flex"><IconButton size="sm" label="Move step earlier" icon={ArrowUp} disabled={index === 0} onClick={() => move(-1)} />
-              <IconButton size="sm" label="Move step later" icon={ArrowDown} disabled={index >= draft.steps.length - 1} onClick={() => move(1)} />
-              <IconButton size="sm" label="Remove step" icon={Trash2} disabled={draft.steps.length === 1} onClick={remove} /></div>
-          </div>
-          <Field label="Step name"><TextInput maxLength={100} value={step.name} onChange={event => update({ ...step, name: event.target.value })} /></Field>
-          {step.kind === 'task' && <>
-            <Field label="Assigned bot"><Select value={step.botId} onChange={event => update({ ...step, botId: event.target.value })}>
-              {!bots.some(bot => bot.id === step.botId) && <option value={step.botId}>Choose a bot</option>}
-              {bots.map(bot => <option value={bot.id} key={bot.id}>{bot.name}</option>)}</Select></Field>
-            <Field label="Input source"><Select value={typeof step.source === 'object' ? 'task:'+step.source.stepId : step.source ?? 'previous'}
-                onChange={event => { const value = event.target.value; update({ ...step, source: value === 'previous' ? undefined : value === 'input' ? 'input' : { stepId: value.slice(5) } }) }}>
-              <option value="previous">{index ? 'Previous output' : 'Run input (first step)'}</option><option value="input">Original run input</option>
-              {draft.steps.slice(0, index).filter(item => item.kind === 'task').map(item => <option key={item.id} value={'task:'+item.id}>{item.name}</option>)}</Select></Field>
-            <Field label="Instructions"><TextArea rows={3} maxLength={8000} value={step.prompt} placeholder="What should this bot return?"
-                onChange={event => update({ ...step, prompt: event.target.value })} /></Field>
-          </>}
-          {step.kind === 'review' && <p className="text-[12.5px] text-fg-3">The run pauses here. Review the latest output and choose whether to continue.</p>}
-          {step.kind === 'condition' && <>
-            <Field label="Continue if output contains" hint="Case-insensitive text match."><TextInput value={step.contains} maxLength={250} onChange={event => update({ ...step, contains: event.target.value })} /></Field>
-            <Field label="Otherwise go to"><Select value={step.otherwise ?? ''} onChange={event => update({ ...step, otherwise: event.target.value || null })}><option value="">Finish workflow</option>
-              {draft.steps.slice(index + 1).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</Select></Field>
-          </>}
-        </div>}
-      </div>
-      <div className="flex flex-wrap gap-2"><Button size="sm" icon={BotIcon} disabled={draft.steps.length >= WORKFLOW_STEP_LIMIT} onClick={() => add('task')}>Add bot step</Button>
-        <Button size="sm" icon={ListChecks} disabled={draft.steps.length >= WORKFLOW_STEP_LIMIT} onClick={() => add('review')}>Add review</Button>
-        <Button size="sm" icon={GitBranch} disabled={draft.steps.length >= WORKFLOW_STEP_LIMIT} onClick={() => add('condition')}>Add condition</Button></div>
-      {error && <p role="alert" className="text-[13px] text-danger-fg">{error}</p>}
+  return <section className="wf-studio" aria-label="Workflow editor" onKeyDown={e => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); if (dirty || !draft.id) void save() }
+  }}>
+    <header className="wf-studio-bar"><div className="wf-studio-name"><GitBranch size={17} aria-hidden="true"/>
+      <input ref={title} aria-label="Workflow name" maxLength={100} placeholder="Workflow name" value={draft.name} disabled={saving}
+        onChange={e => { setDraft({ ...draft, name: e.target.value }); setError('') }} />
+      <span className={'wf-save-state' + (dirty || !draft.id ? ' wf-unsaved' : '')}>{saving ? 'Saving…' : dirty ? 'Unsaved' : draft.id ? 'Saved' : 'Draft'}</span></div>
+      <div className="wf-bar-actions" inert={saving}>{toolbar}
+        {(dirty || !draft.id) && <><Button size="sm" variant="ghost" onClick={() => void discard()} disabled={saving}>{draft.id ? 'Discard changes' : 'Cancel'}</Button>
+          <Button size="sm" variant="primary" onClick={() => void save()} disabled={saving}>Save workflow</Button></>}</div></header>
+    {error && <div role="alert" className="wf-error"><AlertCircle size={15}/><span>{error}</span><IconButton size="sm" label="Dismiss error" icon={X} onClick={() => setError('')}/></div>}
+    {newer && dirty && <div role="status" className="wf-error"><AlertCircle size={15}/><span>A newer version was saved. Discard changes to open it. Your edits are still here.</span></div>}
+    <div className={'wf-author-body' + (side ? ' wf-with-side' : '')} inert={saving}>
+      <div className="wf-canvas-slot"><WorkflowMap workflowKey={key} steps={draft.steps} bots={bots} webhook={'webhookEnabled' in initial && initial.webhookEnabled === true}
+        selected={step?.id} selectedEndpoint={panel?.type === 'endpoint' && sidebar ? panel.id : undefined} receipts={receipts}
+        select={id => showLocal({ type: 'step', id })} onSelectEndpoint={id => {
+          setPanel({ type: 'endpoint', id }); setError(''); onSelectEndpoint?.(id)
+        }} onInsert={openPicker} onConnect={connect} onAddConnected={addConnected} />
+        {undo && <div className="wf-undo" role="status"><span>{undo.label}</span><button type="button" onClick={() => {
+          changeSteps(undo.steps); setPanel(null); setUndo(null)
+        }}><Undo2 size={13}/>Undo</button></div>}</div>
+      {sidebar || (panel?.type === 'add' ? <WorkflowAddStep key={'add:' + panel.index}
+        after={panel.origin ? draft.steps.find(item => item.id === panel.origin?.stepId)?.name : draft.steps[panel.index - 1]?.name}
+        otherwise={panel.origin?.kind === 'otherwise'} add={kind => addConnected(panel.origin ?? { kind: 'next', stepId: draft.steps[panel.index-1]?.id }, kind)} close={closePanel}/> :
+        step ? <WorkflowStepPanel key={step.id} step={step} steps={draft.steps} bots={bots} update={update} close={closePanel} manageApps={manageApps}
+          move={offset => structure('Step moved', () => moveStep(draft.steps, selectedIndex, offset))}
+          remove={() => structure('Step removed', () => removeStep(draft.steps, step.id), null)}
+          testStep={draft.id && !dirty ? testStep : undefined} receipt={receipts?.[selectedIndex]} result={result} viewResult={viewResult} /> : null)}
     </div>
-  </Dialog>
+  </section>
 }
