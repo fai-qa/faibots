@@ -55,6 +55,48 @@ it('previews keyboard placement, cancels without writing, saves a multi-card mov
   })
 })
 
+it('invalidates undo when another change replaces the saved layout, even if that order returns', async () => {
+  let order = ['A', 'B', 'C']
+  let refresh: () => void
+  invoke.mockReset().mockImplementation(async (_channel, move) => { order = (move as { after: string[] }).after })
+  function Grid() {
+    const [ids, setIds] = useState(order)
+    refresh = () => setIds(order)
+    const cards: DashboardCard[] = ids.map(id => ({ id, title: id, updatedAt: 0, wide: false, content: { kind: 'note', text: id } }))
+    return <DashboardCardGrid cards={cards} edit changing={false} body={() => null} reload={refresh} editControls={() => null} />
+  }
+  await renderTest(<Grid />, async host => {
+    await click('Move A later')
+    expect(host.textContent).toContain('Undo move')
+    const savedOrder = order
+    order = ['C', 'B', 'A']
+    await act(async () => refresh())
+    expect(host.textContent).not.toContain('Undo move')
+    order = savedOrder
+    await act(async () => refresh())
+    expect(host.textContent).not.toContain('Undo move')
+    expect(invoke).toHaveBeenCalledTimes(1)
+  })
+})
+
+it('releases a cancelled press without announcing that a card moved', async () => {
+  const cards: DashboardCard[] = ['A','B'].map(id => ({ id, title: id, updatedAt: 0, wide: false, content: { kind: 'note', text: id } }))
+  invoke.mockReset()
+  await renderTest(<DashboardCardGrid cards={cards} edit={false} changing={false} body={() => null} reload={() => {}} editControls={() => null} />, async host => {
+    const handle = control('Move A')
+    handle.setPointerCapture = vi.fn()
+    handle.releasePointerCapture = vi.fn()
+    handle.hasPointerCapture = () => true
+    const dispatch = (type: string, pointerId: number) => handle.dispatchEvent(Object.assign(new MouseEvent(type, { bubbles: true }), { pointerId, isPrimary: true }))
+    await act(async () => { dispatch('pointerdown', 7); dispatch('pointercancel', 8) })
+    expect(handle.releasePointerCapture).not.toHaveBeenCalled()
+    await act(async () => { dispatch('pointercancel', 7) })
+    expect(handle.releasePointerCapture).toHaveBeenCalledExactlyOnceWith(7)
+    expect(host.textContent).not.toContain('Move cancelled.')
+    expect(invoke).not.toHaveBeenCalled()
+  })
+})
+
 it('groups actual brief states, remembers an individual card filter and sends the existing revision-bound review action', async () => {
   const samples = ['needs_input','review','waiting','active','accepted','cancelled'] as const
   const briefs: WorkBrief[] = samples.map((state, i) => ({

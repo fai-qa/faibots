@@ -45,6 +45,13 @@ function currency(value: number) {
   return value.toLocaleString(undefined, { style: 'currency', currency: 'USD', maximumFractionDigits: value > 0 && value < 0.01 ? 10 : 4 })
 }
 
+function removedBotLabel(id: string) {
+  // Keep the same short reference when the reporting period changes, including for legacy IDs.
+  let hash = 2166136261
+  for (let i = 0; i < id.length; i++) hash = Math.imul(hash ^ id.charCodeAt(i), 16777619)
+  return 'Removed bot · ' + (hash >>> 0).toString(36).toUpperCase()
+}
+
 function UsageReport({ summary, view }: { summary: UsageSummary; view: ReturnType<typeof useUsageView> }) {
   const bots = useData(s => s.botMap)
   const providers = useData(s => s.providers)
@@ -54,8 +61,19 @@ function UsageReport({ summary, view }: { summary: UsageSummary; view: ReturnTyp
   const report = useMemo(() => analyzeUsage(summary, bot, breakdown), [summary, bot, breakdown])
   const measured = useMemo(() => analyzeUsage(summary, bot, 'model').groups, [summary, bot])
   const buckets = useMemo(() => chartBuckets(report.daily, metric), [report, metric])
-  const botLabel = (id: string) => bots.get(id)?.name ?? 'Removed bot'
-  const botIds = [...new Set([...summary.rows.map(row => row.botId), ...(bot ? [bot] : [])])].sort((a, b) => botLabel(a).localeCompare(botLabel(b)))
+  const botIds = [...new Set([...summary.rows.map(row => row.botId), ...(bot ? [bot] : [])])].sort()
+  const botLabels = new Map<string, string>()
+  const removedCounts = new Map<string, number>()
+  for (const id of botIds) {
+    const name = bots.get(id)?.name
+    if (name) { botLabels.set(id, name); continue }
+    const label = removedBotLabel(id)
+    const count = (removedCounts.get(label) ?? 0) + 1
+    removedCounts.set(label, count)
+    botLabels.set(id, count === 1 ? label : label + ' (' + count + ')')
+  }
+  const botLabel = (id: string) => botLabels.get(id)!
+  botIds.sort((a, b) => botLabel(a).localeCompare(botLabel(b)))
   const { total } = report
   const tokens = metricValue(total, 'tokens')
   const cost = total.costTicks === undefined ? null : metricValue(total, 'cost')

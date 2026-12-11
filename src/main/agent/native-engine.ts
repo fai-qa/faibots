@@ -70,6 +70,8 @@ export function createNativeEngine(deps: NativeEngineDeps): TurnEngine {
         if (!plan) return false
         recorder.phase('thinking', 'Tidying up older messages')
         let covered = plan.upToSeq
+        // The summary adapter returns text without a usage or price receipt.
+        recorder.addUsage(undefined)
         try {
           const done = await summarizeCovered({
             adapter,
@@ -141,6 +143,7 @@ export function createNativeEngine(deps: NativeEngineDeps): TurnEngine {
         try {
           result = await modelTurn.step(events, signal)
         } catch (err) {
+          recorder.addUsage(undefined)
           // Our size estimate can be low (code is denser than prose). If the very first request
           // is refused as too long, fold away more of the history and try once more.
           if (step === 0 && !retriedTooLong && !signal.aborted && isTooLong(err) && (await compact(KEEP_VERBATIM / 2))) {
@@ -151,8 +154,8 @@ export function createNativeEngine(deps: NativeEngineDeps): TurnEngine {
           }
           throw err
         }
-        recorder.endText()
         recorder.addUsage(result.usage)
+        recorder.endText()
 
         switch (result.stop) {
           case 'end':

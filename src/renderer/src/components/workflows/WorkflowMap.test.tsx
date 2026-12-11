@@ -125,7 +125,7 @@ it('opens the clicked insertion point, wires by two button activations and suppo
   const { createRoot } = await import('react-dom/client')
   const host = document.createElement('div')
   document.body.appendChild(host)
-  const root = createRoot(host), insert = vi.fn(), connect = vi.fn(), select = vi.fn()
+  const root = createRoot(host), insert = vi.fn(), connect = vi.fn(() => true), select = vi.fn()
   const render = () => act(async () => root.render(<WorkflowMap workflowKey="local" steps={sample} onInsert={insert} onConnect={connect} select={select}/>))
   const button = (name: string) => host.querySelector<HTMLButtonElement>('[aria-label="' + name + '"]')!
   const click = (name: string) => act(async () => { button(name).dispatchEvent(new MouseEvent('click', { bubbles: true })) })
@@ -157,6 +157,8 @@ it('opens the clicked insertion point, wires by two button activations and suppo
 it('keeps the wire to the drop point, cancels without creating a step, and supports pointer and keyboard creation', async () => {
   installTestDom()
   useStorage()
+  const manual = { 'step:Review': { x: 400, y: 90 } }
+  writeLayout('port', manual)
   const { createRoot } = await import('react-dom/client')
   const host = document.createElement('div')
   document.body.appendChild(host)
@@ -192,11 +194,11 @@ it('keeps the wire to the drop point, cancels without creating a step, and suppo
       expect(host.querySelector('.wf-port-picker')).toBeNull()
       expect(document.activeElement).toBe(port)
       expect(add).not.toHaveBeenCalled()
-      expect(readLayout('port')).toEqual({})
+      expect(readLayout('port')).toEqual(manual)
       await drag()
       await click(lookup('Request approval'))
       expect(add).toHaveBeenCalledWith({kind:'otherwise',stepId:'Decide'},'review', expect.objectContaining({x:expect.any(Number),y:expect.any(Number)}))
-      expect(readLayout('port')['step:added']).toEqual(add.mock.calls[0]![2])
+      expect(readLayout('port')).toEqual({ ...manual, 'step:added': add.mock.calls[0]![2] })
       expect(connect).not.toHaveBeenCalled()
       await click(lookup('Connect next step from Draft'))
       await click(host.querySelector<HTMLButtonElement>('.wf-port-add')!)
@@ -204,6 +206,40 @@ it('keeps the wire to the drop point, cancels without creating a step, and suppo
       await press(search,'ArrowDown'); await press(search,'Enter')
       expect(add).toHaveBeenLastCalledWith({kind:'next',stepId:'Draft'},'app',expect.any(Object))
     } finally { document.elementFromPoint = hit }
+  } finally { await act(async () => root.unmount()); host.parentNode?.removeChild(host) }
+})
+
+it.each(['pan', 'zoom'])('accumulates consecutive wheel events before the next render during %s', async mode => {
+  installTestDom()
+  const { createRoot } = await import('react-dom/client')
+  const host = document.createElement('div')
+  document.body.appendChild(host)
+  const root = createRoot(host)
+  try {
+    await act(async () => root.render(<WorkflowMap steps={sample}/>))
+    const stage = host.querySelector<HTMLElement>('.wf-stage')!
+    stage.closest = () => null
+    stage.getBoundingClientRect = () => ({ left: 10, top: 20 }) as DOMRect
+    const readCamera = () => {
+      const transform = host.querySelector<HTMLElement>('.wf-world')!.style.transform
+      const [x, y, zoom] = transform.match(/-?[\d.]+/g)!.map(Number)
+      return { x: x!, y: y!, zoom: zoom! }
+    }
+    const start = readCamera()
+    await act(async () => {
+      for (let i = 0; i < 3; i++) {
+        const event = Object.assign(new MouseEvent('wheel', { bubbles: true }), {
+          deltaMode: 0, deltaX: 2, deltaY: -8, ctrlKey: mode === 'zoom', clientX: 210, clientY: 150
+        })
+        stage.dispatchEvent(event)
+      }
+    })
+    const expected = mode === 'zoom' ? zoomAt(start, start.zoom * Math.exp(24 / 350), { x: 200, y: 130 })
+      : { ...start, x: start.x - 6, y: start.y + 24 }
+    const actual = readCamera()
+    expect(actual.zoom).toBeCloseTo(expected.zoom, 8)
+    expect(actual.x).toBeCloseTo(expected.x, 8)
+    expect(actual.y).toBeCloseTo(expected.y, 8)
   } finally { await act(async () => root.unmount()); host.parentNode?.removeChild(host) }
 })
 

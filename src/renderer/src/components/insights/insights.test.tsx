@@ -14,6 +14,19 @@ const history: UsageSummary = { from: new Date(2026, 11, 8).getTime(), to: new D
   { ...base, day: '2026-12-10', turns: 3, legacyCodexTurns: 1, unreportedTurns: 1 }
 ] }
 describe('workspace analytics', () => {
+  it('gives removed bots distinct, stable labels without showing historical IDs in option text', () => {
+    const ids = ['same-prefix-desk', 'same-prefix-team']
+    const labelsFor = (values: string[]) => {
+      const summary = { ...history, rows: values.map(botId => ({ ...base, botId })) }
+      const html = renderToStaticMarkup(<UsageDetails summary={summary} />)
+      return values.map(id => html.match(new RegExp('<option value="' + id + '">([^<]*)</option>'))?.[1])
+    }
+    const labels = labelsFor(ids)
+    expect(labels).toEqual([expect.stringMatching(/^Removed bot · [A-Z0-9]+$/), expect.stringMatching(/^Removed bot · [A-Z0-9]+$/)])
+    expect(labels[0]).not.toEqual(labels[1])
+    expect(labelsFor([ids[1]!])).toEqual([labels[1]])
+    expect(labelsFor([...ids].reverse())).toEqual([...labels].reverse())
+  })
   it('aggregates totals without merging models on different providers', () => {
     const r = analyzeUsage(history, '', 'model')
     expect(r.total).toEqual({ turns: 6, automatic: 2, errors: 2, input: 40, output: 10, unreported: 2, partial: 0, legacy: 1 })

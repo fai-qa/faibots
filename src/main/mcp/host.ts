@@ -362,10 +362,16 @@ export function createMcpHost(deps: {
 
   const listAllTools = async (client: Client) => {
     const tools: ServerTool[] = []
+    const seen = new Set<string>()
     let cursor: string | undefined
     for (let page = 0; page < 20; page++) {
       const result = await client.listTools(cursor ? { cursor } : undefined)
-      tools.push(...result.tools)
+      // Servers address tools by name. Overlapping pages may repeat the same tool.
+      for (const tool of result.tools) {
+        if (seen.has(tool.name)) continue
+        seen.add(tool.name)
+        tools.push(tool)
+      }
       cursor = result.nextCursor
       if (!cursor) return { tools, limited: false }
     }

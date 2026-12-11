@@ -410,7 +410,8 @@ describe('McpHost', () => {
     fake.server.setRequestHandler(ListToolsRequestSchema, async ({ params }) => {
       const page = Number(params?.cursor ?? 1)
       return {
-        tools: [{ name: 'page_' + page, inputSchema: { type: 'object' as const } }],
+        // The first tool also appears on every later page.
+        tools: [...new Set(['page_1', 'page_' + page])].map(name => ({ name, inputSchema: { type: 'object' as const } })),
         ...(page < pageCount && { nextCursor: String(page + 1) })
       }
     })

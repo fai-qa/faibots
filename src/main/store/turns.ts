@@ -76,7 +76,7 @@ export function createTurnLogRepo(db: Db): TurnLogRepo {
           turn.providerId, turn.modelId, Math.max(0, Math.round(turn.inputTokens)), Math.max(0, Math.round(turn.outputTokens)),
           turn.startedAt, turn.endedAt, turn.error ?? null, turn.codexUsageState ?? null, turn.rootTurnId ?? id, turn.usageCoverage ?? null,
           Number.isSafeInteger(turn.reportedCostUsdTicks) && turn.reportedCostUsdTicks! >= 0 ? turn.reportedCostUsdTicks! : null,
-          turn.partialCost || turn.status === 'error' || turn.status === 'cancelled' ? 1 : 0
+          turn.partialCost ? 1 : 0
         )
       } catch (err) {
         console.warn('[store] could not log a turn:', err instanceof Error ? err.message : String(err))

@@ -28,7 +28,7 @@ function ReadyTools({ id, bot, settings }: { id: string; bot: Bot; settings: App
     if (tool.disabled) return 'disabled'
     return resolveToolAccess(settings, bot, tool.toolKey!, CONNECTOR_DEFAULT_PERMISSION).mode
   }
-  const rows = tools.data.map(tool => ({ name: tool.name, mode: policy(tool) }))
+  const rows = tools.data.map(tool => ({ key: tool.toolKey ?? tool.name, name: tool.name, mode: policy(tool) }))
   const available = rows.filter(tool => tool.mode === 'always' || tool.mode === 'ask').length
   const disabled = rows.filter(tool => tool.mode === 'disabled').length
   const blocked = rows.filter(tool => tool.mode === 'never').length
@@ -41,7 +41,7 @@ function ReadyTools({ id, bot, settings }: { id: string; bot: Bot; settings: App
     ].filter(Boolean).join(' · ')}</p>}
     <details><summary className="cursor-pointer text-[12.5px] font-medium text-fg-2">See permissions for each tool</summary>
       <ul className="mt-2 max-h-64 divide-y divide-line-soft overflow-y-auto rounded-lg border border-line-soft">
-        {rows.map(tool => <li key={tool.name} className="flex flex-wrap justify-between gap-x-3 gap-y-1 px-3 py-1.5">
+        {rows.map(tool => <li key={tool.key} className="flex flex-wrap justify-between gap-x-3 gap-y-1 px-3 py-1.5">
           <span className="min-w-0 break-all font-mono text-[12px] text-fg-2">{tool.name}</span><span>{labels[tool.mode]}</span>
         </li>)}
       </ul>

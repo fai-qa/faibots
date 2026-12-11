@@ -22,7 +22,7 @@ interface Props {
   workflowKey?: string
   onSelectEndpoint?: (endpoint: 'input' | 'finish') => void
   onInsert?: (index: number, origin?: WorkflowPortOrigin) => void
-  onConnect?: (edit: WorkflowConnectionEdit) => void
+  onConnect?: (edit: WorkflowConnectionEdit) => boolean
   onAddConnected?: (origin: WorkflowPortOrigin, kind: AddStepKind, position: Point) => string | undefined
 }
 
@@ -100,12 +100,20 @@ function Canvas({ steps, bots = [], webhook = false, receipts, select, selected,
       userNavigated.current = true
       const multiplier = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? el!.clientHeight : 1
       const dx = event.deltaX * multiplier, dy = event.deltaY * multiplier
-      const current = viewRef.current
+      const fallback = viewRef.current
       if (event.ctrlKey || event.metaKey) {
         const rect = el!.getBoundingClientRect()
-        setCamera(zoomAt(current, current.zoom * Math.exp(-dy / 350), at(event.clientX - rect.left, event.clientY - rect.top)))
+        const anchor = at(event.clientX - rect.left, event.clientY - rect.top)
+        setCamera(previous => {
+          const current = previous ?? fallback
+          return zoomAt(current, current.zoom * Math.exp(-dy / 350), anchor)
+        })
       } else {
-        setCamera({ zoom: current.zoom, x: current.x - (event.shiftKey ? dy : dx), y: current.y - (event.shiftKey ? dx : dy) })
+        const delta = event.shiftKey ? at(dy, dx) : at(dx, dy)
+        setCamera(previous => {
+          const current = previous ?? fallback
+          return { ...current, x: current.x - delta.x, y: current.y - delta.y }
+        })
       }
     }
     el.addEventListener('wheel', wheel, { passive: false })
@@ -131,7 +139,10 @@ function Canvas({ steps, bots = [], webhook = false, receipts, select, selected,
   function connect(from: string, to: string, port: PortKind) {
     const edit = connectionEdit(nodes, from, to, port)
     if (!edit || !onConnect) return false
-    onConnect(edit)
+    if (!onConnect(edit)) {
+      setFeedback('')
+      return false
+    }
     setFeedback(edit.kind === 'input' ? 'Step input updated.' : 'Workflow path updated.')
     cancelLink()
     return true
@@ -163,8 +174,7 @@ function Canvas({ steps, bots = [], webhook = false, receipts, select, selected,
     const point = clampPosition(at(picker.world.x, picker.world.y - nodeHeight / 2))
     const id = onAddConnected(picker.origin, kind, point)
     if (id !== undefined) {
-      const next = { ...positions, ['step:'+id]: point }
-      writeLayout(workflowKey, next); setOffsets(next)
+      persist('step:'+id, point)
       setFeedback('Connected step added.')
     }
     cancelLink()

@@ -105,7 +105,14 @@ describe('phase 2 repos', () => {
     store.turns.record({ ...record, modelId: 'missing' })
     store.turns.record({ ...record, modelId: 'legacy-measured', codexUsageState: 'measured' })
     store.turns.record({ ...record, modelId: 'partial', inputTokens: 6, usageCoverage: 'incomplete', reportedCostUsdTicks: 3000, partialCost: true })
+    for (const status of ['error', 'cancelled'] as const) {
+      store.turns.record({ ...record, status, modelId: status, reportedCostUsdTicks: 40, partialCost: false })
+    }
     const rows = Object.fromEntries(store.turns.summary(0, 5).rows.map(row => [row.modelId, row]))
+    for (const status of ['error', 'cancelled']) {
+      expect(rows[status]).toMatchObject({ reportedCostUsdTicks: 40, costReportedTurns: 1 })
+      expect(rows[status]?.partialCostTurns).toBeUndefined()
+    }
     expect(rows['measured']?.unreportedTurns).toBeUndefined()
     expect(rows['legacy-measured']?.unreportedTurns).toBeUndefined()
     expect(rows['missing']?.unreportedTurns).toBe(2)

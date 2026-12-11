@@ -45,8 +45,10 @@ export function DashboardCardGrid({ cards, edit, changing, body, editControls, r
   const helpId = useId()
   const order = cards.map(card => card.id)
   const signature = JSON.stringify(order)
+  const canUndo = undo && JSON.stringify(undo.before) === signature
   useEffect(() => {
     setPlacing(undefined)
+    setUndo(previous => previous && JSON.stringify(previous.before) === signature ? previous : undefined)
     return releasePointer
   }, [signature])
   const blocked = saving || changing
@@ -58,6 +60,12 @@ export function DashboardCardGrid({ cards, edit, changing, body, editControls, r
     if (p.handle.hasPointerCapture(p.pointerId)) p.handle.releasePointerCapture(p.pointerId)
   }
   function cancel() { releasePointer(); setPlacing(undefined); setNotice('Move cancelled.') }
+  function cancelPointer(event: PointerEvent<HTMLButtonElement>) {
+    const p = pointer.current
+    if (!p || p.pointerId !== event.pointerId) return
+    if (p.started) cancel()
+    else releasePointer()
+  }
   useEffect(() => {
     if (!placing) return
     const escape = (event: globalThis.KeyboardEvent) => {
@@ -161,7 +169,7 @@ export function DashboardCardGrid({ cards, edit, changing, body, editControls, r
       <span role="status" aria-live="polite">{placing ? `Moving ${title(placing.id)} · Position ${placing.target + 1} of ${cards.length}` :
         notice || (edit ? 'Drag a card by its handle or use the move arrows.' : 'Drag a handle to rearrange cards.')}</span>
       {placing && <Button size="sm" variant="ghost" onClick={cancel}>Cancel move</Button>}
-      {undo && !placing && <Button size="sm" variant="ghost" icon={Undo2} disabled={blocked} onClick={() => void save(undo, true)}>Undo move</Button>}
+      {canUndo && !placing && <Button size="sm" variant="ghost" icon={Undo2} disabled={blocked} onClick={() => void save(undo, true)}>Undo move</Button>}
     </div>}
     <div ref={grid} className="grid grid-cols-1 gap-4 @2xl:grid-cols-2">
       {cards.map((card, index) => <article key={card.id} aria-label={card.title}
@@ -175,7 +183,7 @@ export function DashboardCardGrid({ cards, edit, changing, body, editControls, r
           {cards.length > 1 && <IconButton icon={GripVertical} label={`Move ${card.title}`} aria-describedby={helpId} aria-pressed={placing?.id === card.id}
             disabled={blocked} className="touch-none select-none cursor-grab active:cursor-grabbing" title={`Drag ${card.title} or press Enter to move`}
             onPointerDown={event => pointerDown(event, card.id)} onPointerMove={pointerMove} onPointerUp={pointerUp}
-            onPointerCancel={cancel} onLostPointerCapture={() => { if (pointer.current?.started) cancel() }}
+            onPointerCancel={cancelPointer} onLostPointerCapture={cancelPointer}
             onClick={event => {
               if (suppressClick.current && event.detail > 0) return
               if (placing?.mode === 'keyboard') place(placing.id === card.id ? placing.target : index)

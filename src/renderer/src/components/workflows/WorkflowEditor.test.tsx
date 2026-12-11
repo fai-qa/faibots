@@ -54,6 +54,27 @@ async function click(name: string) {
   await act(async () => el!.dispatchEvent(new MouseEvent('click', { bubbles: true })))
 }
 
+it('keeps the inspector and reports the validation error when an incomplete draft refuses a connection', async () => {
+  const inspect = vi.fn()
+  const draft: WorkflowDraft = { name: 'Shipping review', steps: [
+    { id: 'brief', kind: 'task', name: 'Prepare brief', botId: bots[0]!.id, prompt: 'Prepare the brief.' },
+    { id: 'dispatch', kind: 'task', name: 'Dispatch', botId: bots[0]!.id, prompt: 'Review the brief.', source: { stepId: 'missing' } }
+  ] }
+  await act(async () => root.render(<WorkflowEditor initial={draft} bots={bots} saved={saved} close={close} onInspectStep={inspect}/>))
+  await click('Connect next step from Prepare brief')
+  await click('Receive connection at Dispatch')
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain('Change the input of “Dispatch” first')
+  expect(inspect).not.toHaveBeenCalled()
+  expect(host.textContent).not.toContain('Workflow path updated.')
+  expect(button('Undo')).toBeUndefined()
+
+  await click('Connect output from Prepare brief')
+  await click('Receive connection at Dispatch')
+  expect(inspect).toHaveBeenCalledTimes(1)
+  expect(host.querySelector('[role="alert"]')).toBeNull()
+  expect(host.textContent).toContain('Step input updated.')
+})
+
 it('authors and saves a first approval step directly on a blank canvas with no bot available', async () => {
   await render({ name: '', steps: [] }, undefined, [])
   expect(host.querySelector('[aria-label="Choose a step"]')).toBeTruthy()

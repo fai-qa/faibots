@@ -128,8 +128,9 @@ export function WorkflowEditor({ initial, bots, saved, close, toolbar, sidebar, 
     if (added) { onInspectStep?.(); return next.id }
   }
   function connect(edit: WorkflowConnectionEdit) {
-    onInspectStep?.()
-    structure('Connection changed', () => connectSteps(draft.steps, edit), null)
+    const changed = structure('Connection changed', () => connectSteps(draft.steps, edit), null)
+    if (changed) onInspectStep?.()
+    return changed
   }
   async function discard() {
     if (pending.current) return
