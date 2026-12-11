@@ -158,6 +158,8 @@ export interface TurnRecord {
   inputTokens: number
   outputTokens: number
   codexUsageState?: 'measured' | 'unknown'
+  reportedCostUsdTicks?: number
+  partialCost?: boolean
   /** Whether every model invocation in this turn supplied both token counts. */
   usageCoverage?: 'none' | 'complete' | 'incomplete'
   startedAt: number
@@ -441,7 +443,7 @@ export interface McpHost {
   authorize(id: Id): Promise<import('@shared/connector-auth').ConnectorAuthStatus>
   cancelAuth(id: Id): void
   disconnect(id: Id): Promise<import('@shared/connector-auth').ConnectorAuthStatus>
-  tools(id: Id): Promise<{ name: string; description: string; disabled: boolean }[]>
+  tools(id: Id, cacheOnly?: boolean): Promise<{ name: string; description: string; disabled: boolean; toolKey?: string }[]>
   import(source: McpImportSource, json?: string): McpServerConfig[]
   /** Namespaced tool definitions for the servers a bot may use (starts servers lazily). */
   toolsForBot(bot: Bot): Promise<ToolDefinition[]>

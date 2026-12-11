@@ -1,6 +1,6 @@
 # Your faibots workspace
 
-Version 1.2 brings specialist bots, app connections and plugin bundles together in **Marketplace**. You can try a draft with your own model, keep the result in a dashboard or Library, and reuse a workflow for the next job.
+Use a specialist bot for a conversation, a workflow for a repeatable handoff, and the Dashboard for figures or work that needs your attention. Published reports live in your Library.
 
 ## Start with a marketplace bot
 
@@ -34,9 +34,9 @@ Open **All modules** beside the Workspace heading. Toggle a pin or select a modu
 
 ## Find your settings
 
-Select **Settings** in the sidebar or press **Ctrl+,**. Search for a preference or select a section. The workspace sidebar stays available. **Back** or **Esc** takes you to the conversation or page you came from. **Codex account** opens Models & providers directly.
+Select **Settings** in the sidebar or press **Ctrl+,**. Preferences contains Appearance. Connections & access contains models, apps, plugins and permissions. Workspace contains background routines, Analytics and the app version under About. Search for a preference and press **Enter** to open the first result. Searching for “billing” leads to the same Analytics page as the sidebar. **Back** or **Esc** returns you from Settings to your previous page.
 
-![Settings open inside the faibots workspace](media/workspace-settings-light.png)
+![Appearance settings in the light theme, with Analytics available in both Settings and the workspace sidebar](media/workspace-settings-light.png)
 
 [View Settings in the dark theme](media/workspace-settings-dark.png)
 
@@ -47,7 +47,7 @@ For a first run, use this fictional input.
 > North Gate can deliver on Tuesday at 10 AM. West Gate can deliver on Wednesday at noon. We need the shipment by Tuesday evening. The operations lead must confirm the pickup location.
 
 1. Open **Settings → Models & providers**. Connect a provider and assign a model to the bot that will read the brief. For ChatGPT, choose the Codex route and check the account. If sign-in is needed, follow the displayed Codex command and finish the official browser sign-in. In Models & providers, **Default model for new bots** sets the starting route. Each bot’s profile can choose its own.
-2. Open **Workflows** and choose **Use brief template**. Select the bots for the summary and the action list. Save the workflow, enter the brief and run it. Each bot gets the input selected for its step.
+2. Open **Workflows** and choose **Brief to action list** in the template gallery. Select each bot step on the canvas to assign its bot. Choose **Save workflow**, then **Run workflow**. Enter the brief and select **Start run**. Each bot gets the input selected for its step.
 3. Read the output at the review step. Approve the handoff when the date and owner are correct. The run history keeps the result and links back to the chat that produced it.
 4. Open **Dashboard → Create with a bot**. Ask for a note naming the delivery deadline and the remaining decision. Review the draft in chat, send it and approve the card action if prompted. The resulting card links to that conversation.
 
@@ -55,17 +55,43 @@ For a first run, use this fictional input.
 
 ## Reuse a workflow
 
-Start with a blank canvas or pick a template for a brief, urgent request or reviewed handoff. Select a step in the diagram to edit it. Duplicate a saved definition to try a variation. Export a workflow to share its steps, or import one, review the prompts and choose the bots that will run it. A folder keeps related workflows together. **Pause new runs** lets the current run finish while preventing another from starting.
+Open a template or start with **Blank canvas**. Select a card to edit it, or drag it to move it. To extend a flow, drag from a card's output port onto an empty spot and release. Search the menu and choose a step. It lands where you dropped the wire. On a condition, start from **Match** or **Otherwise** to extend that path. Press Escape to cancel.
 
-![Four starting points in the faibots workflow gallery](media/workspace-templates.png)
+![Adding an approval from a condition output on the workflow canvas](media/workspace-wiring.png)
+
+To insert between two steps, use the **+** on the connecting line. To point a step at an existing destination, connect its output to a later card. **Input source** selects which earlier bot output a task reads. **Fit workflow** brings the whole diagram into view.
+
+Using a keyboard, select an output port and choose **Add connected step**. Search by name, use the arrow keys to choose a step and press **Enter** to add it. With a card focused, **Shift** and an arrow key move it on the canvas.
+
+Choose **Deliver an approved brief** to start with a bot, a review and an app action. On an existing canvas, choose **Add step** and **Use an app**. Select the assigned bot, connection and action. Check the permission label and choose **Use this action**. An app step advances after the tool call succeeds. The run history shows which tool ran. When importing a shared workflow, choose the matching local connection and action before running it. [Connection permissions](CONNECTIONS.md#if-a-connection-fails)
+
+To try one saved step, select its card and choose **Test step**. Enter a sample or choose **Use last input** to load the text this step received in an earlier run. Select **Run this step** when ready. The canvas shows its outcome and the step panel shows its recorded result. Tests use the bot's usual tools and approvals. **Run workflow** executes the complete handoff. After an incoming event has finished, **Use last event** can load its input for a manual run.
+
+Use the **Workflows** menu to switch workflows, open templates or import a definition. **Workflow actions** lets you export, duplicate, organize, pause or delete a saved workflow. **Pause new runs** lets a current run finish.
+
+![Workflow templates with a brief, approval and app delivery example](media/workspace-templates.png)
+
+### Start a workflow from another local app
+
+Select the **Run input** card on a saved canvas, then open **Trigger settings → Enable workflow webhook**. If the listener is off, select **Open webhook settings** and enable **Accept webhook calls**. Copy the **Workflow event URL** and use **Copy token** while the new token is displayed. Keep faibots open.
+
+Send a local HTTP `POST` to that URL. Supply `Authorization: Bearer <token>`, an `Idempotency-Key` for this event, and the run input as text or JSON. Repeating the same key and input within 24 hours returns the original run. Use a new key for a new event. Rotate the token in **Trigger settings** if you need a replacement. A paused workflow or the workspace’s **Pause all routines** setting prevents new workflow webhook runs.
 
 ## Schedule a delivery review
 
-Open **Schedule**, choose the bot and click the plus on the date you want. Name the routine, enter its instructions, choose **Once**, and set the time. Week and Month show its name and time. Select the date to see its agenda, or use **Upcoming routines** to edit it. After execution, open the recorded run to read the result in the bot’s conversation. The calendar displays your computer’s time zone. Keep faibots running at the scheduled time.
+Open **Schedule**, choose the bot and click the plus on the date you want. Name the routine, enter its instructions, choose **Once**, and set the time. Switch between **Day**, **Week** and **Month**, or filter the calendar by bot. Select a date for its planned and recorded runs. **Upcoming routines** opens a routine for editing. Select a recorded run to follow it back to its conversation. The calendar uses your computer’s time zone. Keep faibots running at the scheduled time.
 
 ![A one-time delivery review in the faibots weekly calendar](media/workspace-calendar.png)
 
+Set a future date and time for a one-time routine. If you reopen faibots within six hours of a missed time, the scheduler can run it on startup, subject to the bot’s limits. An older one-time run is recorded as missed. Check the date’s recorded runs before scheduling another attempt.
+
 ## Keep a result in sight
+
+Choose **Dashboard → Add task board** to pin fai’s work briefs. **Needs you** lists briefs awaiting an answer or review. **In progress** lists active and waiting work. **Closed** lists accepted and cancelled briefs. Select a brief to answer a question, accept a result or request changes when the action is available. Each board remembers its selected filter on this device.
+
+The **Needs attention** card also lists waiting workflow reviews. Select the workflow and step name to open that run’s approval, including runs started by a webhook.
+
+To rearrange dashboard cards, drag a card by its handle. With the handle focused, press **Enter**, use the arrow keys and press **Enter** again to place the card. **Esc** cancels a move and **Undo move** restores the previous order.
 
 A dashboard card can show a note, a number with a unit, a chart, or live workspace activity. Use **Add card** to enter a value yourself. To create a chart from a conversation, give the bot the figures and say what the axes mean. For the chart below, ask for grouped bars comparing four weeks of planned deliveries (40, 48, 52, 60) and actual deliveries (38, 46, 54, 58). Ask for a separate attainment card. It should show 196 out of 200, or 98%. Use the arrow keys on the chart to inspect each week, or expand **Chart values** for a table. Use bars, lines or areas for comparisons and trends. Use a donut to show how parts contribute to one total. A bot-authored card is a saved result. Follow its source chat to request a revision. Live activity cards update from the workspace.
 
@@ -107,12 +133,17 @@ Click fai to read the compact conversation, reply or answer a pending question. 
 
 ## Find activity and upcoming work
 
+### Read workspace usage in Analytics
+
+Open **Analytics** in the sidebar and select a period from today through the last 365 days. Choose a bot or keep **All bots**. Select **Model turns**, **Reported tokens**, **Reported cost** or **Turn errors** to change the chart. Use **Chart values** for the figures behind it. **Usage breakdown** groups the results by model and provider, bot or day. Automatic turns include routines and bot-initiated work.
+
+A turn counts when a bot reaches a model. Tokens and cost depend on what the provider returns. **Partial** means the displayed amount includes only the receipts available for that selection. **Unavailable** means the app received no amount. A reported zero is shown as zero. Use your provider account to check subscription fees, quotas and invoices.
+
 | Open | What you can do |
 | --- | --- |
 | Threads | Search bot and group conversations, filter unread threads, or open task activity and follow a handoff. |
 | Schedule | Choose a bot, create a routine and browse its planned runs in your local time zone. Select a date to review the agenda and recorded runs. Open an existing routine to change its cadence. |
-| Analytics | Filter by bot and period to inspect usage by day, model or bot. Token totals depend on what the provider reports. |
-| Codex account | Read the account status and the allowance windows reported by the signed-in local Codex harness. A reset applies to the provider’s window. Workspace analytics cover activity recorded by faibots. |
+| Codex account | Check the sign-in status, allowance windows and reset times supplied by the local Codex account. |
 | Marketplace | Review a bot’s instructions, sample task and permissions. Open Apps to connect services, Plugins for local plugins, and Skills to choose what a bot can do. |
 | Help | Find the relevant workspace guide, release notes, downloads and issue tracker. |
 

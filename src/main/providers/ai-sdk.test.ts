@@ -47,6 +47,17 @@ const recorder = () => {
 }
 
 describe('AI SDK adapter', () => {
+  it.each([0, 12_345_678, -1, undefined])('keeps only valid per-request xAI USD ticks (%s)', async ticks => {
+    const { model } = scriptedModel([[
+      { type: 'stream-start', warnings: [] },
+      { type: 'finish', finishReason: { unified: 'stop', raw: 'stop' }, usage,
+        providerMetadata: ticks === undefined ? {} : { xai: { costInUsdTicks: ticks } } }
+    ]])
+    const turn = createAiSdkAdapter({ kind: 'xai', languageModel: () => model }).startTurn(spec())
+    const result = await turn.step(recorder().events, new AbortController().signal)
+    expect(result.usage?.reportedCostUsdTicks).toBe(ticks !== undefined && ticks >= 0 ? ticks : undefined)
+  })
+
   it('runs one model step per call and leaves tool execution to the caller', async () => {
     const { model, calls } = scriptedModel([
       [

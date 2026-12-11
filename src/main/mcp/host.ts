@@ -4,6 +4,8 @@
 
 import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto'
 import { browserActionSummary } from './browser-action'
+import { CONNECTOR_DEFAULT_PERMISSION } from '@shared/permission-presets'
+import { ConnectionFailure, connectionFailure, httpStatus } from './host-diagnostics'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
@@ -13,7 +15,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js'
 import type { OAuthClientProvider } from '@modelcontextprotocol/sdk/client/auth.js'
 import type { Tool } from '@modelcontextprotocol/sdk/types.js'
-import type { Bot, Id, McpServerConfig, McpServerStatus } from '@shared/domain'
+import type { Bot, Id, McpConnectionStage, McpServerConfig, McpServerStatus } from '@shared/domain'
 import type { EventBus, McpHost, McpImportSource, SecretVault, Store, ToolDefinition, ToolResult, ToolResultContent } from '../contracts'
 import { createConnectorOAuth, validateOAuthUrl } from './oauth'
 import { num, parseJson, str, type Db, type Row } from '../store/db'
@@ -35,8 +37,8 @@ const MAX_INSTRUCTIONS = 10_000
 /** Windows variables npx/cmd-based servers need, beyond the SDK's safe default set. */
 const EXTRA_WINDOWS_ENV = ['PATHEXT', 'COMSPEC', 'WINDIR', 'PROGRAMDATA', 'ProgramFiles(x86)', 'CommonProgramFiles', 'TMP', 'OS', 'NUMBER_OF_PROCESSORS']
 
-/** Connects a client to a server; replaceable in tests. Returns a description of stderr for errors. */
-export type Connector = (server: McpServerConfig, makeClient: () => Client) => Promise<{ client: Client; stderrTail?: () => string }>
+/** Connects a client to a server; replaceable in tests. */
+export type Connector = (server: McpServerConfig, makeClient: () => Client) => Promise<{ client: Client }>
 
 type ServerTool = Pick<Tool, 'name' | 'description' | 'inputSchema' | 'title'>
 
@@ -53,7 +55,7 @@ interface Conn {
   failedAt?: number
   connectedAt?: number
   retryTimer?: NodeJS.Timeout
-  stderrTail?: () => string
+  pendingClients?: Set<Client>
 }
 
 export interface PlatformMcpHost extends McpHost, McpToolSource {}
@@ -144,33 +146,32 @@ export function expandedHeaders(server: Pick<McpServerConfig, 'headers'>) {
   return Object.fromEntries(Object.entries(server.headers ?? {}).map(([name, value]) => {
     const resolved = expandEnv(value)
     if (name.toLowerCase() === 'authorization' && /^Bearer\s*$/i.test(resolved)) {
-      throw new Error('The access token is missing. Configure the environment variable in the connection settings and restart faibots.')
+      throw new ConnectionFailure('configuration', 'The access token is missing. Configure the environment variable in the connection settings and restart faibots.')
     }
     return [name, resolved]
   }))
 }
 
 /** The real connector: stdio child process, or Streamable HTTP with an SSE fallback. */
-export const defaultConnector = async (server: McpServerConfig, makeClient: () => Client, oauth?: { provider: OAuthClientProvider; fetch: typeof fetch }): Promise<{ client: Client; stderrTail?: () => string }> => {
+export const defaultConnector = async (server: McpServerConfig, makeClient: () => Client, oauth?: { provider: OAuthClientProvider; fetch: typeof fetch }): Promise<{ client: Client }> => {
   if (server.transport === 'stdio') {
     const transport = new StdioClientTransport({
       command: expandEnv(server.command ?? ''),
       args: (server.args ?? []).map((a) => expandEnv(a)),
       env: childEnv(server),
       ...(server.cwd && { cwd: expandEnv(server.cwd) }),
-      stderr: 'pipe'
-    })
-    // Keep the end of stderr for error messages; reading it also stops the pipe filling up.
-    let tail = ''
-    transport.stderr?.on('data', (chunk: Buffer) => {
-      tail = (tail + chunk.toString()).slice(-2000)
+      // Child output can contain credentials or user data. Discard it at the process boundary.
+      stderr: 'ignore'
     })
     const client = makeClient()
     await client.connect(transport)
-    return { client, stderrTail: () => tail.trim() }
+    return { client }
   }
 
-  const url = new URL(expandEnv(server.url ?? ''))
+  let url: URL
+  try { url = new URL(expandEnv(server.url ?? '')) } catch {
+    throw new ConnectionFailure('configuration', 'The configured server URL is invalid. Check the URL and its environment variables in Manage connection.')
+  }
   const requestInit = { headers: expandedHeaders(server) }
   if (server.transport === 'http') {
     const client = makeClient()
@@ -179,14 +180,16 @@ export const defaultConnector = async (server: McpServerConfig, makeClient: () =
       return { client }
     } catch (err) {
       await client.close().catch(() => {})
-      if (oauth) throw new Error('App connection needs attention. Sign in again or try reconnecting.')
+      const status = httpStatus(err)
+      if (oauth || status === 401 || status === 403 || status === 429) throw err
       // Older servers only speak SSE; try that before giving up.
       const fallback = makeClient()
       try {
         await fallback.connect(new SSEClientTransport(url, { requestInit }) as Transport)
         return { client: fallback }
-      } catch {
+      } catch (fallbackError) {
         await fallback.close().catch(() => {})
+        if (httpStatus(fallbackError) === 401 || httpStatus(fallbackError) === 403) throw fallbackError
         throw err
       }
     }
@@ -196,12 +199,12 @@ export const defaultConnector = async (server: McpServerConfig, makeClient: () =
   return { client }
 }
 
-function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
+function withTimeout<T>(promise: Promise<T>, ms: number, error: () => Error): Promise<T> {
   let timer: NodeJS.Timeout | undefined
   return Promise.race([
     promise,
     new Promise<T>((_, reject) => {
-      timer = setTimeout(() => reject(new Error(message)), ms)
+      timer = setTimeout(() => reject(error()), ms)
     })
   ]).finally(() => clearTimeout(timer))
 }
@@ -266,7 +269,7 @@ export function createMcpHost(deps: {
     authorized: async (id) => {
       const request = authorizations.get(id)
       if (!request) return
-      await stop(id)
+      await stop(id, true)
       // Closing an existing transport may yield to cancel, disconnect, delete or a newer sign-in.
       if (authorizations.get(id) !== request) return
       const server = get(id)
@@ -278,8 +281,19 @@ export function createMcpHost(deps: {
   }) : undefined
   const connector = deps.connector ?? ((server, makeClient) => {
     if (server.authMode !== 'oauth') return defaultConnector(server, makeClient)
-    if (!oauth) throw new Error('Secure browser sign-in is unavailable.')
-    return defaultConnector(server, makeClient, { provider: oauth.provider(server), fetch: oauth.fetch })
+    if (!oauth) throw new ConnectionFailure('authentication', 'Secure browser sign-in is unavailable. Check the connection settings and retry.')
+    let provider: OAuthClientProvider
+    try { provider = oauth.provider(server) } catch {
+      throw new ConnectionFailure('authentication', 'Sign in to this app from its connection settings, then retry.')
+    }
+    // A noninteractive session can be challenged again after credentials expire.
+    const redirect = provider.redirectToAuthorization.bind(provider)
+    provider.redirectToAuthorization = async url => {
+      try { await redirect(url) } catch {
+        throw new ConnectionFailure('authentication', 'Sign in to this app again from its connection settings, then retry.')
+      }
+    }
+    return defaultConnector(server, makeClient, { provider, fetch: oauth.fetch })
   })
   const all = () => db.prepare('select * from mcp_servers order by created_at, rowid').all().map(toConfig)
   const get = (id: Id) => {
@@ -310,34 +324,52 @@ export function createMcpHost(deps: {
   }
 
   const setStatus = (c: Conn, status: McpServerStatus) => {
-    c.status = status
+    c.status = c.status.lastDiscovery ? { lastDiscovery: c.status.lastDiscovery, ...status } : status
     changed()
   }
 
-  const stop = async (id: Id) => {
+  const discovered = (c: Conn, tools: ServerTool[], limited: boolean) => {
+    c.tools = tools
+    setStatus(c, {
+      state: 'ready', toolCount: tools.length,
+      lastDiscovery: { at: Date.now(), toolCount: tools.length, ...(limited && { limited: true }) }
+    })
+  }
+
+  const failed = (c: Conn, reason: ConnectionFailure) => {
+    c.failedAt = Date.now()
+    c.tools = []
+    c.instructions = undefined
+    setStatus(c, { state: 'error', stage: reason.stage, message: reason.message, failedAt: c.failedAt })
+  }
+
+  const stop = async (id: Id, forgetDiscovery = false) => {
     const c = conns.get(id)
     if (!c) return
     c.generation++
     clearTimeout(c.retryTimer)
-    const client = c.client
+    const clients = new Set(c.pendingClients)
+    if (c.client) clients.add(c.client)
+    c.pendingClients = undefined
     c.client = undefined
     c.starting = undefined
     c.tools = []
     c.instructions = undefined
-    c.status = { state: 'stopped' }
-    if (client) await client.close().catch(() => {})
+    if (forgetDiscovery) c.status = { state: 'stopped' }
+    setStatus(c, { state: 'stopped' })
+    await Promise.all([...clients].map(client => client.close().catch(() => {})))
   }
 
-  const listAllTools = async (client: Client): Promise<ServerTool[]> => {
+  const listAllTools = async (client: Client) => {
     const tools: ServerTool[] = []
     let cursor: string | undefined
     for (let page = 0; page < 20; page++) {
       const result = await client.listTools(cursor ? { cursor } : undefined)
       tools.push(...result.tools)
       cursor = result.nextCursor
-      if (!cursor) break
+      if (!cursor) return { tools, limited: false }
     }
-    return tools
+    return { tools, limited: true }
   }
 
   const scheduleRestart = (id: Id, c: Conn) => {
@@ -354,76 +386,110 @@ export function createMcpHost(deps: {
   }
 
   const start = (id: Id): Promise<void> => {
-    const server = get(id)
-    if (!server) return Promise.reject(new Error('Connector not found'))
+    const saved = get(id)
+    if (!saved) return Promise.reject(new Error('Connector not found'))
+    const server = saved
     if (!server.enabled) return Promise.reject(new Error('This app connection is turned off.'))
     const c = conn(id)
     if (c.starting) return c.starting
+    const revision = revisionFor(server)
+    if (revision !== c.destinationRevision) c.status = { state: 'stopped' }
+    c.destinationRevision = revision
     const generation = ++c.generation
     clearTimeout(c.retryTimer)
-    setStatus(c, { state: 'starting' })
+    setStatus(c, { state: 'starting', stage: 'connect' })
 
     const run = async () => {
-      let stderrTail: (() => string) | undefined
+      let stage: McpConnectionStage = 'connect'
       // Every client this attempt opens, so a connect or tools/list that hangs past the timeout
       // can still be closed (otherwise its child process or connection outlives the attempt).
-      const created: Client[] = []
+      const created = new Set<Client>()
+      c.pendingClients = created
+      const current = () => c.generation === generation && c.pendingClients === created
       try {
         const makeClient = () => {
-          const client = new Client(CLIENT_INFO, {
+          if (!current()) throw new Error('Connection attempt ended.')
+          let refreshing = false
+          let refreshQueued = false
+          const client: Client = new Client(CLIENT_INFO, {
             capabilities: {},
             listChanged: {
               tools: {
-                onChanged: (error, tools) => {
-                  if (c.generation !== generation || error || !tools) return
-                  c.tools = tools
-                  setStatus(c, { state: 'ready', toolCount: tools.length })
+                // The SDK's automatic refresh fetches one page. Use the same bounded
+                // discovery and generation checks for both initial and changed lists.
+                autoRefresh: false,
+                onChanged: () => {
+                  if (c.generation !== generation || c.client !== client) return
+                  refreshQueued = true
+                  if (!refreshing) void refresh()
                 }
               }
             }
           })
-          created.push(client)
+          async function refresh() {
+            refreshing = true
+            try {
+              while (refreshQueued) {
+                refreshQueued = false
+                const { tools, limited } = await listAllTools(client)
+                if (c.generation !== generation || c.client !== client) return
+                discovered(c, tools, limited)
+              }
+            } catch (error) {
+              if (c.generation !== generation || c.client !== client) return
+              c.client = undefined
+              failed(c, connectionFailure(server, 'discovery', error))
+              void client.close().catch(() => {})
+              scheduleRestart(id, c)
+            } finally {
+              refreshing = false
+            }
+          }
+          created.add(client)
           return client
         }
         const timeoutSec = server.startupTimeoutSec ?? DEFAULT_STARTUP_SEC
         const opening = (async () => {
-          c.destinationRevision = revisionFor(server)
           const opened = await connector(server, makeClient)
-          stderrTail = opened.stderrTail
-          return { client: opened.client, tools: await listAllTools(opened.client) }
+          if (!current()) {
+            await opened.client.close().catch(() => {})
+            throw new Error('Connection attempt ended.')
+          }
+          stage = 'discovery'
+          setStatus(c, { state: 'starting', stage })
+          return { client: opened.client, ...await listAllTools(opened.client) }
         })()
         opening.catch(() => {}) // a late failure after the timeout is handled below
-        const { client, tools } = await withTimeout(opening, timeoutSec * 1000, `${server.name} did not start within ${timeoutSec} s`)
+        const { client, tools, limited } = await withTimeout(opening, timeoutSec * 1000, () => new ConnectionFailure(stage,
+          stage === 'discovery' ? 'Tool discovery timed out. Check whether the server is responding, then retry.'
+            : 'The connection timed out. Check that the server is running and reachable, then retry.'))
         if (c.generation !== generation) {
           await client.close().catch(() => {})
           return
         }
         c.client = client
-        c.tools = tools
         c.instructions = client.getInstructions()?.slice(0, MAX_INSTRUCTIONS)
-        c.stderrTail = stderrTail
         c.connectedAt = Date.now()
         c.failedAt = undefined
         client.onclose = () => {
           if (c.generation !== generation || c.client !== client) return
           c.client = undefined
-          c.tools = []
-          const tail = c.stderrTail?.()
-          setStatus(c, { state: 'error', message: `The server stopped${tail ? `: ${tail.split('\n').pop()}` : ''}` })
-          c.failedAt = Date.now()
+          failed(c, new ConnectionFailure('disconnected', 'The server stopped responding. Check that it is running, then retry.'))
           scheduleRestart(id, c)
         }
-        setStatus(c, { state: 'ready', toolCount: tools.length })
+        discovered(c, tools, limited)
       } catch (err) {
-        for (const client of created) void client.close().catch(() => {})
         if (c.generation !== generation) return
-        const tail = stderrTail?.()
-        const message = server.authMode === 'oauth' ? 'Sign in or reconnect this app to make its tools available.' : err instanceof Error ? err.message : String(err)
-        c.failedAt = Date.now()
-        setStatus(c, { state: 'error', message: tail ? `${message} (${tail.split('\n').pop()})` : message })
-        throw err
+        c.pendingClients = undefined
+        for (const client of created) void client.close().catch(() => {})
+        const reason = connectionFailure(server, stage, err)
+        failed(c, reason)
+        throw reason
       } finally {
-        if (c.generation === generation) c.starting = undefined
+        if (c.generation === generation) {
+          c.starting = undefined
+          c.pendingClients = undefined
+        }
       }
     }
     c.starting = run()
@@ -435,7 +501,7 @@ export function createMcpHost(deps: {
     const server = get(id)
     if (!server?.enabled) throw new Error('This app connection is turned off.')
     const c = conn(id)
-    if ((c.client || c.starting) && c.destinationRevision !== revisionFor(server)) await stop(id)
+    if (c.destinationRevision !== revisionFor(server)) await stop(id, true)
     if (c.status.state === 'ready' && c.client) return c
     if (!force && c.status.state === 'error' && c.failedAt && Date.now() - c.failedAt < FAILURE_COOLDOWN_MS) {
       throw new Error(c.status.message)
@@ -458,7 +524,7 @@ export function createMcpHost(deps: {
         serverId: server.id,
         remoteName: tool.name,
         destinationRevision: revision,
-        defaultPermission: 'ask',
+        defaultPermission: CONNECTOR_DEFAULT_PERMISSION,
         activityLabel: `Using ${server.name}`,
         summarize: (input) => {
           const browserAction = browserActionSummary(tool.name, input)
@@ -491,7 +557,7 @@ export function createMcpHost(deps: {
             return convertCallResult(result as Record<string, unknown>)
           } catch (err) {
             if (ctx.signal.aborted) return errorResult('Cancelled.')
-            return errorResult(`${tool.name} on ${server.name} failed: ${server.authMode === 'oauth' ? 'The app request failed. Check its connection and try again.' : err instanceof Error ? err.message : String(err)}`)
+            return errorResult(`${tool.name} on ${server.name} failed. Check the connection and tool permissions, then retry.`)
           }
         }
       }))
@@ -554,7 +620,7 @@ export function createMcpHost(deps: {
       `insert into mcp_servers (id, name, data, created_at, updated_at) values (?, ?, ?, ?, ?)
        on conflict (id) do update set name = excluded.name, data = excluded.data, updated_at = excluded.updated_at`
     ).run(id, name, JSON.stringify({ ...data, toolAuthority }), createdAt, updatedAt)
-    if (changedDestination || (existing && existing.enabled !== config.enabled)) void stop(id) // reconnects on next use
+    if (changedDestination || (existing && existing.enabled !== config.enabled)) void stop(id, changedDestination) // reconnects on next use
     changed()
     return config
   }
@@ -598,7 +664,7 @@ export function createMcpHost(deps: {
       if (!server) throw new Error('Connector not found')
       authorizations.delete(id)
       oauth?.forget(id)
-      await stop(id)
+      await stop(id, true)
       save({ ...server, enabled: false })
       return oauth?.status(server) ?? { state: 'not-connected', canSignIn: false }
     },
@@ -622,24 +688,32 @@ export function createMcpHost(deps: {
 
     async restart(id) {
       if (!get(id)) throw new Error('Connector not found')
-      await stop(id)
-      conn(id).attempts = 0
+      const c = conn(id)
+      const stopping = stop(id)
+      const generation = c.generation
+      await stopping
+      if (generation !== c.generation) return c.status
+      c.attempts = 0
       try {
         await start(id)
       } catch {
         // the status carries the error
       }
-      return conn(id).status
+      return c.status
     },
 
-    async tools(id) {
+    async tools(id, cacheOnly = false) {
       const server = get(id)
       if (!server) throw new Error('Connector not found')
-      const c = await ensure(id, true)
+      const c = cacheOnly ? conns.get(id) : await ensure(id, true)
+      if (!c || (cacheOnly && (!server.enabled || !c.client || c.status.state !== 'ready' || c.destinationRevision !== revisionFor(server)))) {
+        throw new Error('This connection has no current tool list.')
+      }
       return c.tools.map((t) => ({
         name: t.name,
         description: t.description ?? t.title ?? '',
-        disabled: server.disabledTools.includes(t.name)
+        disabled: server.disabledTools.includes(t.name),
+        ...(cacheOnly && { toolKey: mcpToolName(id, t.name, c.destinationRevision) })
       }))
     },
 

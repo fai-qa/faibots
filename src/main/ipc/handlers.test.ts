@@ -66,6 +66,21 @@ describe('IPC handlers', () => {
     }
   })
 
+  it('checks the Electron app version on request using the official public release metadata', async () => {
+    const store = openStore(':memory:', { homeDir: tmpdir() })
+    const request = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({
+      tag_name: 'v1.2.0', draft: false, prerelease: false, published_at: '2026-11-25T16:00:00Z'
+    }))
+    try {
+      const table = buildHandlers({ store } as unknown as Services, () => null)
+      expect(request).not.toHaveBeenCalled()
+      expect(await table['app:check-update'](undefined)).toEqual({
+        status: 'available', installedVersion: '0.1.0', latestVersion: '1.2.0', installedPrerelease: false
+      })
+      expect(request).toHaveBeenCalledOnce()
+    } finally { request.mockRestore(); store.close() }
+  })
+
   it('cover exactly the allowlisted invoke channels, and register only those', () => {
     const store = openStore(':memory:', { homeDir: tmpdir() })
     try {

@@ -6,7 +6,7 @@ faibots is an open-source (MIT) Windows x64 app. Use a supported AI provider or 
 
 [![Recorded in a faibots development build with a test model.](docs/media/faibots-demo-film.gif)](https://github.com/fai-qa/faibots/releases/latest)
 
-**New in 1.2** · Start from a specialist’s sample task, connect a work app directly, and choose which actions need your approval. Pin the modules you use and dock fai on either screen edge. [Try the 1.2 workspace guide](docs/WORKSPACE.md#start-with-a-marketplace-bot)
+**New in 1.3.0** · Build a workflow on the canvas. Drag a line from a bot step, add an approval, then choose which app action runs after you approve. You can test a saved step with sample input and see its result before running the whole workflow. [Try it with a short delivery brief](docs/WORKSPACE.md#try-it-with-a-short-brief)
 
 **From a task to work you can use.**
 
@@ -14,13 +14,9 @@ Recorded in a faibots development build with a test model.
 
 Download the latest release from the [Releases page](https://github.com/fai-qa/faibots/releases/latest). [Watch the 33-second film](https://fai-qa.github.io/faibots/assets/proof/faibots-demo-film.mp4)
 
-The installer is unsigned, so Windows SmartScreen may warn you: choose More info, then Run anyway.
+The Windows installer is unsigned and may trigger SmartScreen. You can check your download against the release’s [SHA-256 checksums](https://github.com/fai-qa/faibots/releases/latest/download/SHA256SUMS.txt).
 
-Check the SHA-256 against [SHA256SUMS.txt](https://github.com/fai-qa/faibots/releases/latest/download/SHA256SUMS.txt).
-
-Your messages and the context sent with them go to the model provider you choose. They also go to any MCP tools you connect.
-
-Hosted providers' costs and limits apply; local models have no provider bill.
+Your chosen model receives your messages and the context included with them. When a bot calls a connected service, that service receives the data used in the action. [Connection permissions and data](docs/CONNECTIONS.md#your-credentials-and-data)
 
 <p align="center">
   <img alt="faibots: Your AI team. One conversation. With fai, the floating open-frame companion." src="docs/media/faibots-fai-hero.svg" width="100%">
@@ -29,7 +25,7 @@ Hosted providers' costs and limits apply; local models have no provider bill.
 <p align="center">
   <a href="https://github.com/fai-qa/faibots/actions/workflows/windows-checks.yml"><img alt="Windows checks" src="https://github.com/fai-qa/faibots/actions/workflows/windows-checks.yml/badge.svg"></a>
   <a href="LICENSE"><img alt="license" src="https://img.shields.io/github/license/fai-qa/faibots?color=2868F0&labelColor=222222"></a>
-  <a href="https://github.com/fai-qa/faibots/releases"><img alt="latest release" src="https://img.shields.io/github/v/release/fai-qa/faibots?include_prereleases&color=2868F0&labelColor=222222"></a>
+  <a href="https://github.com/fai-qa/faibots/releases/latest"><img alt="latest stable release" src="https://img.shields.io/github/v/release/fai-qa/faibots?color=2868F0&labelColor=222222"></a>
   <img alt="platform: Windows" src="https://img.shields.io/badge/platform-Windows-2868F0?labelColor=222222">
 </p>
 
@@ -49,20 +45,25 @@ The app runs on Windows x64. Open the [latest release](https://github.com/fai-qa
 
 [Installation help](https://fai-qa.github.io/faibots/#docs/getting-started) · [Website](https://fai-qa.github.io/faibots/)
 
-Connect Codex with an eligible ChatGPT account, use a supported API provider, or connect a compatible local model. Hosted providers' costs and limits apply; local models have no provider bill.
+In the desktop app, open **Settings → About → Check for updates** to compare your installed version with the latest stable GitHub release. If a newer version is available, choose **View update** to open the release page and download the Windows installer or portable ZIP.
+
+Hosted providers apply their own prices and limits. Running a model on your own computer incurs no provider charge.
 
 ## What you can do
 
 | Start with a goal | Work toward a useful result |
 | --- | --- |
 | **Build a small team** | Give a developer, researcher, reviewer or QA engineer its own role and model. Chat directly or bring bots into a group. |
-| **Let fai coordinate** | Review proposed specialists, follow their assignments and open their exchanges to see what contributed to the answer. |
+| **Let fai coordinate** | Review proposed specialists and follow their assignments. Pin a live task board on the Dashboard to answer questions or accept finished work. |
 | **Open the output** | Build a self-contained webpage, interactive app or visual report. Interact with it inside faibots, inspect the code and save the HTML. |
 | **Keep project context** | Organize selected sources in a Library and save reviewed results as Pages in the project's Space. |
 | **Choose access** | Connect MCP tools, set permissions and review actions that require approval. |
 | **Bring your work apps** | Connect supported apps directly through MCP, use Composio where offered, or add your team’s own server. |
+| **Automate a handoff** | Arrange bot tasks, decisions and app actions on the workflow canvas. Use a manual start or receive an event from another local app. [How to connect steps](docs/WORKSPACE.md#reuse-a-workflow) |
 | **Share a useful answer** | Ask for a summary, select completed messages, edit the text and copy or save Markdown. Nothing is published automatically. |
 | **Reuse what works** | Add reviewed marketplace bots, keep instructions as skills and run repeat tasks as routines. Scheduled routines need the app to stay open. |
+| **Review a delivery or team report** | Chart a local CSV, check the figures and publish a fixed report to your Library. [Try the weekly delivery example](docs/client-kit/README.md). |
+| **Understand model usage** | Open **Analytics** to see turns, token counts, errors and any USD costs your providers reported for this workspace. |
 
 The [capability guide](docs/CAPABILITIES.md) also covers sharing and importing bots, skill reviews, activity, meeting notes, local plugin bundles and screen capture. Availability depends on your model, enabled tools and permissions.
 
@@ -70,7 +71,7 @@ The [capability guide](docs/CAPABILITIES.md) also covers sharing and importing b
 
 fai is your main bot and the floating companion you see across faibots. Its open frame and blue eyes give the app a familiar face while you work. In the desktop app, its pose follows activity such as waiting, processing and writing. On the website, its gaze responds to your pointer on supported devices.
 
-The larger app avatar is rendered in 3D, with a lightweight vector version at smaller sizes and when 3D is unavailable. Motion respects your system's reduced-motion setting. You can use your own image through fai's avatar editor. The character complements the faibots logo; it does not replace it.
+The fai character identifies the Windows app, installer, shortcuts and tray icon. Larger avatars use 3D when available. Smaller icons use a vector rendering, and motion respects your system’s reduced-motion setting. You can choose your own image in fai’s avatar editor.
 
 For developers, see the [character component and integration notes](src/renderer/src/components/avatar/fai/README.md). The renderer and motion source are included in this repository. The character and other brand assets retain the terms in [Notice](NOTICE.md).
 
@@ -119,7 +120,7 @@ Open **Marketplace → Apps** or **Settings → Apps & connections → Discover 
 
 Notion and Linear offer browser sign-in. GitHub and Google Workspace require scoped tokens for their direct connections. Figma Desktop uses its local server. Composio users authorize each upstream service separately. Use **Add MCP server** for your own connector. [Connection guide](docs/CONNECTIONS.md)
 
-The download contains application code and provider clients, **not the developer's Codex subscription, API keys, chats or account profile**. Connect your own model account after installing. OAuth credentials are stored in the local encrypted vault; custom MCP header values are local configuration, so prefer environment-variable references for secrets. A release check scans packaged files for credential formats and profile files before publication.
+Connect your own model account after installation. The connection guide explains local credential storage, browser sign-in and which data goes to each provider. [Credentials and data](docs/CONNECTIONS.md#your-credentials-and-data)
 
 ## Keep the conversation manageable
 

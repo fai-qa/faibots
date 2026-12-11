@@ -1,5 +1,6 @@
 import type { DashboardReport, ReportInvoke } from '@shared/dashboard-report'
 import { cardFields } from '@shared/dashboard-validation'
+import { applyDashboardMove } from '@shared/dashboard-order'
 import { initialDashboardCards, type DashboardInvoke, type LinkedCsvInvoke } from '@shared/dashboard'
 
 type Ops = DashboardInvoke & LinkedCsvInvoke & ReportInvoke
@@ -27,12 +28,19 @@ export function dashboardMockHandlers(changed: () => void): Handlers {
     },
     'reports:remove': ({id}) => {reports.delete(id); changed()},
     'dashboard:list': () => structuredClone(cards),
+    'dashboard:workflow-reviews': () => [],
+    'dashboard:reorder': req => {
+      const byId = new Map(cards.map(card => [card.id, card]))
+      const ids = applyDashboardMove(cards.map(card => card.id), req)
+      cards.splice(0, cards.length, ...ids.map(id => byId.get(id)!))
+      changed()
+    },
     'dashboard:choose-csv': () => { throw Error('Open the desktop app to link a local CSV file. You can import a snapshot here.') },
     'dashboard:add-linked': () => { throw Error('Linked files require the desktop app.') },
     'dashboard:refresh-linked': () => ({ status: 'failed', message: 'Linked files require the desktop app.' }),
     'dashboard:add': req => {
       if (cards.length >= 200) throw new Error('The dashboard holds 200 cards.')
-      const card = { ...cardFields.parse(req), id: crypto.randomUUID(), wide: req.content.kind === 'chart' && !!req.content.series?.length, updatedAt: Date.now() }
+      const card = { ...cardFields.parse(req), id: crypto.randomUUID(), wide: req.content.kind === 'live' ? req.content.feed === 'tasks' : req.content.kind === 'chart' && !!req.content.series?.length, updatedAt: Date.now() }
       cards.unshift(card)
       changed()
       return structuredClone(card)

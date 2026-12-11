@@ -23,7 +23,7 @@ import {
   type RoutineRunStatus,
   type RoutineRunTrigger
 } from '@shared/domain'
-import { nextRunAfter, normalizeSchedule } from '@shared/routines'
+import { nextRunAfter, normalizeSchedule, onceScheduleIssue } from '@shared/routines'
 import type { AutomatedRunResult, EventBus, RoutineService, Runtime, Store } from '../contracts'
 
 /** A planned run missed by up to this long (the app was closed) still runs once at the next start. */
@@ -249,7 +249,8 @@ export function createRoutineService(deps: RoutineServiceDeps): RoutineService &
         if (current.botId !== input.botId) throw new Error('A routine cannot move to another bot.')
         const enabled = input.enabled ?? current.enabled
         const replan = enabled !== current.enabled || JSON.stringify(schedule) !== JSON.stringify(current.schedule)
-        if (replan && enabled && schedule.kind === 'once' && schedule.at <= t) throw new Error('Choose a future date and time.')
+        const issue = onceScheduleIssue(schedule, enabled, current, t)
+        if (issue) throw new Error(issue)
         saved = repo.update(current.id, {
           name,
           prompt,
@@ -260,7 +261,8 @@ export function createRoutineService(deps: RoutineServiceDeps): RoutineService &
           ...(replan && { nextRunAt: enabled ? nextRunAfter(schedule, t) : undefined })
         })
       } else {
-        if (input.enabled !== false && schedule.kind === 'once' && schedule.at <= t) throw new Error('Choose a future date and time.')
+        const issue = onceScheduleIssue(schedule, input.enabled ?? true, undefined, t)
+        if (issue) throw new Error(issue)
         if (repo.list(bot.id).length >= MAX_ROUTINES_PER_BOT) {
           throw new Error(`${bot.name} already has ${MAX_ROUTINES_PER_BOT} routines. Delete one first.`)
         }

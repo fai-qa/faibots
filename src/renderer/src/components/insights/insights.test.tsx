@@ -42,6 +42,21 @@ describe('workspace analytics', () => {
     expect(plot.at(-1)).toMatchObject({ first: '2026-10-27', last: '2026-10-31', value: 0 })
     expect(renderToStaticMarkup(<UsageDetails summary={{ ...history, rows: [] }} />)).toContain('No model activity in this period')
   })
+  it('shows reported dollar subtotals with explicit gaps, including genuinely free calls', () => {
+    const summary = { ...history, rows: [
+      { ...base, day: '2026-12-08', reportedCostUsdTicks: 37_756_000, costReportedTurns: 1 },
+      { ...base, day: '2026-12-09' },
+      { ...base, day: '2026-12-10', reportedCostUsdTicks: 0, costReportedTurns: 2 }
+    ] }
+    const report = analyzeUsage(summary, '', 'model')
+    expect(chartBuckets(report.daily, 'cost').map(bucket => bucket.value)).toEqual([0.0037756, null, 0])
+    expect(report.total.costTurns).toBe(3)
+    const html = renderToStaticMarkup(<UsageDetails summary={summary} />)
+    expect(html).toContain('0.0037756')
+    expect(html).toContain('3 of 6 turns reported USD')
+    expect(html).toContain('Reported cost is a subtotal')
+    expect(renderToStaticMarkup(<UsageDetails summary={history} />)).toContain('No USD cost receipt')
+  })
   it('renders saved text inert and shows the sign and unit of each chart value', () => {
     expect(renderToStaticMarkup(<SavedContent content={{ kind: 'note', text: '<script>unsafe()</script>' }} />)).toContain('&lt;script&gt;')
     const html = renderToStaticMarkup(<SavedContent content={{ kind: 'chart', unit: '%', points: [{ label: 'Mon', value: -7 }, { label: 'Tue', value: 9 }] }} />)

@@ -1,8 +1,8 @@
 # Capability guide
 
-Open the workspace sidebar for Dashboard, Workflows, Threads, Schedule, Analytics, Marketplace and Help. [Try the workspace walkthrough](WORKSPACE.md) to run a brief through a review step and create a dashboard card.
+Open the workspace sidebar for Dashboard, Workflows, Threads, Schedule, Analytics, Library, Marketplace and Help. Use **All modules** to find an unpinned page. [Workspace walkthrough](WORKSPACE.md)
 
-Open a bot’s details to find **Profile**, **Skills**, **Review**, **Activity** and **Meetings**. Plugin bundles are in **Settings → Plugins**. Screen capture is in the message composer.
+Open a bot’s details to find **Profile**, **Skills**, **Review**, **Activity** and **Meetings**. Find plugin bundles under **Settings → Skills & plugins** and screen capture in the message composer.
 
 This guide describes capabilities implemented in this source revision. Provider, model, tool permissions and device support affect which paths you can use. A supported capability is not a claim that every configuration has been tested end to end. See the [public documentation](https://fai-qa.github.io/faibots/#docs) for setup and the [research and evidence guide](https://fai-qa.github.io/faibots/#docs/methodology) for the distinction between supported, tested and illustrative examples. Release notes identify the source behind each download.
 
@@ -59,6 +59,8 @@ Accept or reject an item individually, or select up to 100 for a bulk decision. 
 
 ## Follow activity and organize work
 
+The **Dashboard** can show fai’s open work briefs alongside saved client charts. **Analytics** shows model usage recorded on this device, including reported tokens, costs and errors. **Library** holds the report snapshots you publish. [Dashboard and reporting](WORKSPACE.md#keep-a-result-in-sight) · [Read workspace usage](WORKSPACE.md#read-workspace-usage-in-analytics)
+
 **Activity** shows stored work briefs, model turns, tool actions, assignments and routine runs. Filter by type, recorded status, tag or search text. **Open chat** takes you to the related conversation to review or stop current work.
 
 Cancelled work and unknown outcomes remain visible after reopening. An unknown outcome needs review before retrying the action. **Load older activity** pauses automatic refresh so older records stay in place; **Refresh** returns to the latest activity.
@@ -87,7 +89,7 @@ Audio stays on this computer until you confirm transcription. **Cancel processin
 
 ## Install local plugin bundles
 
-In **Settings → Plugins**, import a JSON file or paste its contents and choose **Preview changes**. You can also review one of the included local bundles. Inspect the resource changes, skill instructions and listed capabilities, confirm that you reviewed them, then install.
+In **Settings → Skills & plugins**, import a JSON file or paste its contents and choose **Preview changes**. You can also review one of the included local bundles. Inspect the resource changes, skill instructions and listed capabilities, confirm that you reviewed them, then install.
 
 Bundles add skills to the local library and can add connector configurations. Assign installed skills from a bot’s **Skills** tab. Connectors require a separate **Review activation** step. Installing a bundle does not install a connector’s executable; set up its required program separately before activation. Configure credentials separately from the manifest.
 

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { ChevronLeft, ChevronRight, Plus } from 'lucide-react'
 import clsx from 'clsx'
 import type { Routine } from '@shared/domain'
-import { describeSchedule, localDateKey as dayKey } from '@shared/routines'
+import { canScheduleOn, describeSchedule, localDateKey as dayKey } from '@shared/routines'
 import { useData } from '../../store/data'
 import { openSettings, navigate } from '../../store/ui'
 import { openBot } from '../../store/actions'
@@ -44,8 +44,12 @@ export function ScheduleView() {
   const period = view === 'month' ? selected.toLocaleDateString(undefined,{month:'long',year:'numeric'}) : view === 'day' ? dayLabel(selected) :
     new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric',year:'numeric'}).formatRange(days[0]!,last)
   const upcoming = scoped.filter(r => !paused && r.enabled && r.nextRunAt !== undefined && r.nextRunAt >= now).sort((a,b)=>a.nextRunAt!-b.nextRunAt!).slice(0,5)
-  const newOn = (d:Date) => { setSelected(d); setEditing('new') }
-  return <WorkspacePageFrame title="Schedule" action={<Button icon={Plus} size="sm" disabled={!bot} onClick={() => setEditing('new')}>New routine</Button>}>
+  const newOn = (day: Date) => {
+    if (!canScheduleOn(day, Date.now())) return
+    setSelected(day)
+    setEditing('new')
+  }
+  return <WorkspacePageFrame title="Schedule" action={<Button icon={Plus} size="sm" disabled={!bot || !canScheduleOn(selected, now)} onClick={() => newOn(selected)}>New routine</Button>}>
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div className="flex items-center gap-1">
         <IconButton icon={ChevronLeft} label={'Previous '+view} onClick={() => advance(-1)} />
@@ -76,7 +80,7 @@ export function ScheduleView() {
           i===current?'bg-active ring-1 ring-inset ring-focus':'bg-pane',d.getMonth()!==selected.getMonth()&&'text-fg-3')}>
           <div className="mb-1 flex items-center justify-between"><button aria-label={dayLabel(d)+', '+plannedCount+' planned, '+past+' recorded'} aria-pressed={i===current}
             onClick={()=>setSelected(d)} className="rounded px-1.5 py-0.5 text-sm font-semibold hover:bg-hover">{d.getDate()}</button>
-            <button aria-label={'New routine on '+dayKey(d)} title={'New routine on '+dayLabel(d)} disabled={!bot} onClick={()=>newOn(d)} className="rounded p-1 text-fg-3 hover:bg-hover"><Plus size={13}/></button></div>
+            <button aria-label={'New routine on '+dayKey(d)} title={'New routine on '+dayLabel(d)} disabled={!bot || !canScheduleOn(d, now)} onClick={()=>newOn(d)} className="rounded p-1 text-fg-3 enabled:hover:bg-hover disabled:opacity-25"><Plus size={13}/></button></div>
           {events.slice(0,limit).map((event,index)=><button key={event.key+index} aria-label={event.name+', '+clock(event.time)+', '+event.detail}
             title={event.name+' · '+clock(event.time)+' · '+event.detail} onClick={()=>setSelected(d)}
             className={clsx('mb-1 block w-full rounded-md border-l-2 bg-pane px-1.5 py-1 text-left hover:bg-hover',event.planned?'border-accent-fg':'border-line')}>
@@ -92,6 +96,7 @@ export function ScheduleView() {
         <span className="text-[13px] font-semibold">{r.name}</span></button>)}</div></section>}
     <section className="space-y-2"><h2 className="text-base font-semibold">{dayLabel(selected)}</h2>
       <p className="text-xs text-fg-3">{Intl.DateTimeFormat().resolvedOptions().timeZone} · Future times are planned. Each routine retains its latest 100 runs.</p>
+      {!canScheduleOn(selected, now) && <p className="text-xs text-fg-3">Choose a day with time remaining to add a routine.</p>}
       {!planned.length && !recorded.length && !routines.loading && !history.loading && !routines.error && !history.error && <p className="py-2 text-ui text-fg-3">No planned or recorded runs for this day.</p>}
       {planned.map(p => <button key={p.routine.id} className="block w-full rounded-lg border border-line-soft px-3 py-2 text-left text-ui hover:bg-hover" onClick={() => setEditing(p.routine)}>
         <strong>{clock(p.first)}</strong> · {p.routine.name}{p.count > 1 && <span className="text-fg-3"> · {p.count} runs</span>}</button>)}

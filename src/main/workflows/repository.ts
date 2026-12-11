@@ -4,17 +4,20 @@ import { validateWorkflow, workflowFolder, type WorkflowOrganizationChange, type
 
 function definition(row: Row): Workflow {
   return { id: String(row.id), name: String(row.name), revision: Number(row.revision), updatedAt: Number(row.updated_at), steps: JSON.parse(String(row.steps)),
-    ...(row.folder ? { folder: String(row.folder) } : {}), ...(row.paused ? { paused: true } : {}) }
+    ...(row.folder ? { folder: String(row.folder) } : {}), ...(row.paused ? { paused: true } : {}),
+    ...(row.webhook_token_hash ? { webhookEnabled: true } : {}) }
 }
 
 function summary(row: Row): WorkflowRunSummary {
   return { id: String(row.id), workflowId: String(row.workflow_id), name: String(row.name), revision: Number(row.revision),
+    ...(row.via === 'webhook' ? { via: 'webhook' as const } : {}),
+    ...(row.test_step ? { testStepId: String(row.test_step) } : {}),
     status: row.status as WorkflowRunSummary['status'], startedAt: Number(row.started_at), updatedAt: Number(row.updated_at) }
 }
 
 function snapshot(run: WorkflowRun): string {
   const { input, steps, receipts, cursor, output } = run
-  return JSON.stringify({ input, steps, receipts, cursor, output })
+  return JSON.stringify({ input, steps, receipts, cursor, output, via: run.via, testStepId: run.testStepId })
 }
 
 const ACTIVE = "status in ('running','waiting','cancelling')"
@@ -66,18 +69,23 @@ export function workflowRepository(db: Db) {
       if (active(id)) throw new Error('Finish or stop the active run first.')
       if (!db.prepare('delete from workflows where id=? and revision=?').run(id, revision).changes) throw new Error('The workflow changed. Reopen it before deleting.')
     },
-    recent: (id: string) => db.prepare('select id,workflow_id,name,revision,status,started_at,updated_at from workflow_runs where workflow_id=? order by started_at desc,rowid desc limit 30').all(id).map(summary),
+    recent: (id: string) => db.prepare("select id,workflow_id,name,revision,status,started_at,updated_at,json_extract(snapshot,'$.testStepId') as test_step,json_extract(snapshot,'$.via') as via from workflow_runs where workflow_id=? order by started_at desc,rowid desc limit 30").all(id).map(summary),
     interrupted: () => db.prepare("select id from workflow_runs where status in ('running','cancelling')").all().map(row => run(String(row.id))),
-    start(workflow: Workflow, input: string): WorkflowRun {
+    start(workflow: Workflow, input: string, event?: { eventHash: string; payloadHash: string }, testStepId?: string): WorkflowRun {
       if (workflow.paused) throw new Error('Resume the workflow before starting another run.')
       if (active(workflow.id)) throw new Error('This workflow already has an active run.')
       const now = Date.now()
       const run: WorkflowRun = { id: randomUUID(), workflowId: workflow.id, revision: workflow.revision, name: workflow.name, startedAt: now, updatedAt: now,
-        status: 'running', cursor: 0, input, steps: workflow.steps, receipts: workflow.steps.map(() => ({ status: 'pending' })), output: input }
+        status: 'running', cursor: 0, input, steps: workflow.steps, receipts: workflow.steps.map(() => ({ status: 'pending' })), output: input,
+        ...(testStepId && { testStepId }), ...(event && { via: 'webhook' as const }) }
       db.exec('begin immediate')
       try {
         db.prepare('insert into workflow_runs(id,workflow_id,name,revision,status,started_at,updated_at,snapshot) values (?,?,?,?,?,?,?,?)')
           .run(run.id, workflow.id, run.name, run.revision, run.status, now, now, snapshot(run))
+        if (event) {
+          db.prepare('insert into workflow_webhook_events(workflow_id,event_hash,payload_hash,run_id,received_at) values (?,?,?,?,?)')
+            .run(workflow.id, event.eventHash, event.payloadHash, run.id, now)
+        }
         db.prepare('delete from workflow_runs where workflow_id=? and id not in (select id from workflow_runs where workflow_id=? order by started_at desc,rowid desc limit 30)').run(workflow.id, workflow.id)
         db.exec('commit')
       } catch (error) { db.exec('rollback'); throw error }

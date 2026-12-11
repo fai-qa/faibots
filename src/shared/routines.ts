@@ -2,7 +2,7 @@
 // Pure functions shared by the main process (scheduler) and the renderer (editor, list).
 // Times are local wall-clock times, so "08:00" stays 08:00 across daylight-saving changes.
 
-import { MIN_ROUTINE_INTERVAL_MINUTES, type RoutineSchedule } from './domain'
+import { MIN_ROUTINE_INTERVAL_MINUTES, type RoutineSchedule, type Routine } from './domain'
 
 export const WEEKDAYS = [1, 2, 3, 4, 5]
 export const EVERY_DAY = [0, 1, 2, 3, 4, 5, 6]
@@ -21,6 +21,18 @@ export function onceAt(date: string, time: string): number {
   const d = new Date(date + 'T' + time + ':00')
   if (!Number.isFinite(+d) || localDateKey(d) !== date || d.getHours() !== Number(time.slice(0,2)) || d.getMinutes() !== Number(time.slice(3))) throw new Error('This local date or time does not exist.')
   return +d
+}
+
+/** A calendar cell can start a one-time routine until its last selectable minute. */
+export function canScheduleOn(day: Date, now: number): boolean {
+  return new Date(day.getFullYear(), day.getMonth(), day.getDate(), 23, 59).getTime() > now
+}
+
+/** A finished routine may still be renamed, annotated or switched off. */
+export function onceScheduleIssue(schedule: RoutineSchedule, enabled: boolean, previous: Pick<Routine, 'schedule' | 'enabled'> | undefined, now: number): string | undefined {
+  if (schedule.kind !== 'once' || schedule.at > now) return
+  const sameInstant = previous?.schedule.kind === 'once' && previous.schedule.at === schedule.at
+  if (!sameInstant || (enabled && !previous?.enabled)) return 'Choose a future date and time.'
 }
 
 export function parseTime(time: string): { hours: number; minutes: number } | undefined {

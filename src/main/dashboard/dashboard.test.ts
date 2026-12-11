@@ -19,6 +19,38 @@ describe('durable dashboard cards', () => {
   const bus = fakeBus()
   beforeEach(() => { db = openDatabase(':memory:'); bus.events.length = 0 })
   afterEach(() => db.close())
+  it('persists a filtered multi-position move and undo across reopen without changing hidden slots or card revisions', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'faibots-placement-'))
+    const path = join(dir, 'board.db')
+    try {
+      const first = openDatabase(path)
+      let before: string[], after: string[], original: string[]
+      try {
+        const api = dashboardHandlers(first, bus)
+        const board = api['dashboard:add']({ title: 'Task board', content: { kind: 'live', feed: 'tasks' } })
+        expect(board.wide).toBe(true)
+        const cards = api['dashboard:list']()
+        original = cards.map(c => c.id)
+        before = [original[0]!, original[2]!, original[4]!]
+        after = [before[1]!, before[2]!, before[0]!]
+        api['dashboard:reorder']({ before, after })
+        expect(api['dashboard:list']().map(c => c.id)).toEqual([after[0], original[1], after[1], original[3], after[2], original[5]])
+        expect(api['dashboard:list']().find(c => c.id === board.id)?.updatedAt).toBe(board.updatedAt)
+        const count = bus.of('dashboard:changed').length
+        expect(() => api['dashboard:reorder']({ before, after })).toThrow(/layout changed/)
+        expect(() => api['dashboard:reorder']({ before: after, after: [after[0]!, after[0]!, after[2]!] })).toThrow(/valid/)
+        expect(bus.of('dashboard:changed')).toHaveLength(count)
+      } finally { first.close() }
+      const reopened = openDatabase(path)
+      try {
+        const api = dashboardHandlers(reopened, bus)
+        expect(api['dashboard:list']().filter(c => before.includes(c.id)).map(c => c.id)).toEqual(after)
+        const added = api['dashboard:add'](note)
+        api['dashboard:reorder']({ before: after, after: before })
+        expect(api['dashboard:list']().map(c => c.id)).toEqual([added.id, ...original])
+      } finally { reopened.close() }
+    } finally { rmSync(dir, { recursive: true, force: true }) }
+  })
   it('persists user cards and their order, width and edits across a database reopen', () => {
     const dir = mkdtempSync(join(tmpdir(), 'faibots-board-'))
     const path = join(dir, 'board.db')

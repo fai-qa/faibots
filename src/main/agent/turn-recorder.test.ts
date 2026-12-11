@@ -54,6 +54,17 @@ it('retains the difference between an explicit zero and a missing provider repor
 
 const messages = (entries: Entry[]) => entries.filter((e) => e.kind === 'message')
 
+it('sums measured USD across steps and retains partial coverage after a missing receipt', () => {
+  const { rec } = setup(undefined)
+  expect(rec.usageTotals.reportedCostUsdTicks).toBeUndefined()
+  rec.addUsage({ reportedCostUsdTicks: 0 })
+  expect(rec.usageTotals).toMatchObject({ reportedCostUsdTicks: 0, partialCost: false })
+  rec.addUsage(undefined)
+  rec.addUsage({ reportedCostUsdTicks: 4 })
+  rec.addUsage({ reportedCostUsdTicks: 6 })
+  expect(rec.usageTotals).toMatchObject({ reportedCostUsdTicks: 10, partialCost: true })
+})
+
 describe('HTML snapshot publication', () => {
   const source = { name: 'index.html', sourcePath: 'index.html', html: '<p>fake-secret</p>', sourceSha256: 'source-hash' }
   it('redacts credentials in live labels and in the saved tool title', () => {

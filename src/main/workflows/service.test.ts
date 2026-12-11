@@ -52,6 +52,71 @@ describe('workflow execution', () => {
     expect(() => service.save({ ...flow, name: 'Stale edit' })).toThrow(/changed/)
   })
 
+  it('tests a single saved step with supplied input without executing adjacent tasks', async () => {
+    const bot = h.bot('Desk')
+    h.engine.script(bot.handle, api => api.say('Checked sample'))
+    const flow = service.save({name:'Desk flow', steps:[
+      step('prepare', bot.id), { ...step('check', bot.id), source:{stepId:'prepare'} }, gate
+    ]})
+    expect(() => service.start(flow.id, 0, 'sample', 'check')).toThrow(/changed/)
+    expect(() => service.start(flow.id, 1, 'sample', 'missing')).toThrow(/no longer exists/)
+    const started = service.start(flow.id, 1, 'sample of upstream output', 'check')
+    expect(() => service.start(flow.id, 1, '', 'prepare')).toThrow(/active/)
+    await service.idle()
+    const result = service.run(started.id)
+    expect(result).toMatchObject({status:'completed', testStepId:'check', output:'Checked sample'})
+    expect(result.steps.map(item => item.id)).toEqual(['check'])
+    expect(service.list()[0]?.steps).toEqual(flow.steps)
+    expect(service.recent(flow.id)[0]?.testStepId).toBe('check')
+    expect(h.engine.turns).toHaveLength(1)
+    expect(h.engine.turns[0]?.newTexts.join(' ')).toContain('sample of upstream output')
+  })
+
+  it('tests conditional routing and approval independently, preserving pause and review gates', async () => {
+    const bot = h.bot('Desk')
+    const flow = service.save({name:'Triage', steps:[
+      {id:'priority', name:'Priority', kind:'condition', contains:'urgent', otherwise:'dispatch'}, gate, step('dispatch',bot.id)
+    ]})
+    const run = service.start(flow.id, 1, 'standard', 'priority')
+    await service.idle()
+    expect(service.run(run.id)).toMatchObject({ status:'completed', receipts:[{detail:'Text did not match.'}] })
+    const review = service.start(flow.id, 1, 'sample', gate.id)
+    await service.idle()
+    expect(service.run(review.id)).toMatchObject({status:'waiting', output:'sample'})
+    service.review(review.id, gate.id, true)
+    await service.idle()
+    expect(service.run(review.id).status).toBe('completed')
+    const paused = service.organize({id:flow.id, revision:1, action:'pause'})
+    expect(() => service.start(flow.id, paused.revision, '', 'dispatch')).toThrow(/Resume/)
+    expect(h.engine.turns).toHaveLength(0)
+  })
+
+  it('uses the drawn flow through bot, approval and both condition exits, retaining skipped receipts', async () => {
+    const bot = h.bot('Routing')
+    h.engine.script(bot.handle, api => api.say('Branch executed'))
+    const flow = service.save({name:'Two paths', steps:[
+      {kind:'condition',name:'Priority',id:'priority',contains:'urgent',next:'approve',otherwise:'normal'},
+      {...step('normal',bot.id),next:'finish'},
+      {...gate,next:'urgent'},
+      {...step('unreachable',bot.id),next:null},
+      {...step('urgent',bot.id),next:null},
+      step('finish',bot.id)
+    ]})
+    const urgent = service.start(flow.id,1,'urgent')
+    await service.idle()
+    expect(service.run(urgent.id)).toMatchObject({status:'waiting',cursor:2})
+    service.review(urgent.id,gate.id,true)
+    await service.idle()
+    expect(service.run(urgent.id).receipts.map(r => r.status)).toEqual(['done','skipped','done','skipped','done','skipped'])
+    const regular = service.start(flow.id,1,'routine')
+    await service.idle()
+    expect(service.run(regular.id).receipts.map(r => r.status)).toEqual(['done','done','skipped','skipped','skipped','done'])
+    expect(h.engine.turns).toHaveLength(3)
+    const test = service.start(flow.id,1,'sample','normal')
+    await service.idle()
+    expect(service.run(test.id)).toMatchObject({status:'completed',testStepId:'normal',receipts:[{status:'done'}]})
+  })
+
   it('routes around steps and fails closed if a selected source never ran', async () => {
     const bot = h.bot('Focus')
     const condition: WorkflowStep = { id: 'check', kind: 'condition', name: 'Filter', contains: 'urgent', otherwise: 'last' }
@@ -95,6 +160,22 @@ describe('workflow execution', () => {
     service = createWorkflowService(store, h.runtime)
     expect(service.run(orphan.id)).toMatchObject({ status: 'interrupted', receipts: [{ status: 'interrupted' }, { status: 'skipped' }] })
     expect(h.engine.turns).toHaveLength(0)
+  })
+
+  it('announces durable starts, reviews, rejection and cancellation to the workflow and dashboard', async () => {
+    await service.shutdown()
+    const events: string[] = []
+    const flow = service.save({name:'Approval',steps:[gate,{...gate,id:'second'}]})
+    service = createWorkflowService(store,h.runtime,undefined,() => events.push(service.recent(flow.id)[0]!.status))
+    const run = service.start(flow.id,flow.revision,'')
+    await service.idle()
+    service.review(run.id,gate.id,true)
+    await service.idle()
+    service.review(run.id,'second',false)
+    const other = service.start(flow.id,flow.revision,'')
+    await service.idle()
+    service.cancel(other.id)
+    expect(events).toEqual(['running','waiting','running','waiting','cancelled','running','waiting','cancelled'])
   })
 
   it('persists workflow folders, rejects stale moves and pauses new starts without stranding an active review', async () => {

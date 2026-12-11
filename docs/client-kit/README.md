@@ -14,10 +14,14 @@ For a chart that follows your weekly file, save a local copy of the CSV and choo
 
 ## Run the same review with a bot
 
-Open **Workflows → Import workflow**. Select the [workflow file](delivery-review.faibots-workflow.json) and choose **Review workflow**. Assign both task steps to a bot with a configured model and save it. Paste the CSV text into **Run input**, add “Report on Doha”, and choose **Run workflow**. Read the figures at the review step. Choose **Approve and continue** or **Decline**. The final brief stays in the run history.
+Open **Workflows → Import workflow**. Select the [workflow file](delivery-review.faibots-workflow.json) and choose **Review workflow**. Select each task card and choose a bot with a configured model. Save the workflow, then choose **Run workflow**. Paste the CSV text into **Run input**, add “Report on Doha”, and choose **Start run**. Read the figures at the review step. Choose **Approve and continue** or **Decline**. The final brief stays in the run history.
+
+After the run, open **Analytics**, select **Today** and choose the bot you assigned. Check **Usage breakdown** for the model turns and any tokens or USD cost the provider reported. The delivery percentage in the client report comes from the CSV. [How to read Analytics](../WORKSPACE.md#read-workspace-usage-in-analytics)
 
 For a conversational version, paste the source rows into a bot chat, followed by this prompt:
 
 > Filter to Doha. Keep all four weeks in order. Save a grouped chart of planned and delivered quantities, a percentage attainment card, and a note listing every week tied for the largest shortfall. Check the saved card values, then publish these three cards to the local Library as a report called Doha delivery review. Use only the figures I supplied.
+
+If you give fai a follow-up work brief to investigate the three shortfalls, choose **Dashboard → Add task board**. **Needs you** shows when fai needs an answer or a decision. For the workflow’s handoff, open its review from the Dashboard’s **Needs attention** card or its run history.
 
 [الدليل المختصر بالعربية](quickstart-ar.md)

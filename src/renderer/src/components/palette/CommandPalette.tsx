@@ -68,7 +68,9 @@ function Palette() {
       })
     }
     for (const page of workspaceLinks) {
-      list.push({ id: page.kind, group: 'Actions', label: page.label, icon: page.icon, run: () => navigate({ kind: page.kind }) })
+        list.push({ id: page.kind, group: 'Actions', label: page.label, icon: page.icon,
+          keywords: page.kind === 'analytics' ? 'usage spend cost billing tokens activity' : undefined,
+          run: () => navigate({ kind: page.kind }) })
     }
     list.push(
       { id: 'a:new-chat', group: 'Actions', label: 'Start a chat', hint: `${modKey}⇧N`, icon: MessageSquarePlus, keywords: 'new group', run: () => navigate({ kind: 'new-chat' }) },
@@ -91,6 +93,7 @@ function Palette() {
       }
     )
     for (const s of SETTINGS_SECTIONS) {
+      if (s.id === 'usage') continue // Usage now opens the Analytics workspace action.
       list.push({ id: `s:${s.id}`, group: 'Settings', label: `Settings: ${s.label}`, icon: s.icon ?? Settings, keywords: s.description, run: () => openSettings(s.id) })
     }
     return list

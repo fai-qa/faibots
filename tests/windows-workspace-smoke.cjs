@@ -1,31 +1,35 @@
-// Exercise the installed renderer bundle and real IPC with synthetic data and a loopback model.
+// Exercise real IPC with synthetic data. FAIBOTS_SMOKE_ASAR selects an installer payload.
 const assert = require('node:assert/strict')
 const { spawn } = require('node:child_process')
-const { existsSync, mkdirSync, mkdtempSync, writeFileSync } = require('node:fs')
+const { createHash } = require('node:crypto')
+const { createReadStream, existsSync, mkdirSync, mkdtempSync, statSync, writeFileSync } = require('node:fs')
 const { tmpdir } = require('node:os')
 const { dirname, join, resolve } = require('node:path')
 const { setTimeout: delay } = require('node:timers/promises')
-const { pathToFileURL } = require('node:url')
+const { fileURLToPath, pathToFileURL } = require('node:url')
 const { startFixture } = require('./fixtures/desktop-metrics-model.cjs')
 const { dashboardTurn, verifyDashboardAgent } = require('./fixtures/dashboard-agent.cjs')
-const { checkGallery, checkLibrary } = require('./fixtures/workflow-library.cjs')
+const { checkWorkflowStudio } = require('./fixtures/workflow-studio.cjs')
 const { calendarReply, verifyCalendar } = require('./fixtures/calendar-once.cjs')
 const { questionTurn, verifyQuestions } = require('./fixtures/user-question.cjs')
 
 const { renderer, until } = require('./fixtures/windows-renderer.cjs')
 
 const root = resolve(__dirname, '..')
+const packagedAsar = process.env.FAIBOTS_SMOKE_ASAR && resolve(process.env.FAIBOTS_SMOKE_ASAR)
+const appSource = packagedAsar || root
 const input = 'The delivery team will collect the shipment at Gate Four.'
 const output = 'Pickup confirmed at Gate Four. The delivery team is ready to proceed.'
 const cardTitle = 'Dispatch brief'
 const workflowTitle = 'Dispatch confirmation'
 const routineTitle = 'Check pickup schedule'
+const workflowsOnly = process.argv.includes('--workflows-only')
 
 async function exercise(view, profile, origin) {
   const { evaluate, invoke, click, fill, select, contains, route } = renderer(view)
   async function screenshot(name, readyText) {
     await contains(readyText)
-    await evaluate('document.fonts.ready.then(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))')
+    await Promise.race([evaluate('document.fonts.ready.then(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))'), delay(1200)])
     // Electron's compositor can still hold the prior page after React commits the new view.
     await delay(550)
     await view.capturePage()
@@ -47,12 +51,23 @@ async function exercise(view, profile, origin) {
   await invoke('bots:update', { id: bot.id, patch: { model: { providerId: provider.id, modelId: 'local-measure' } } })
   await reload()
 
+  const workflowJourney = () => checkWorkflowStudio({ view, profile, renderer, until, reload, screenshot, input, output, workflowTitle })
+  if (workflowsOnly) {
+    const receipt = await workflowJourney()
+    await route('Dashboard')
+    await contains('Needs attention')
+    await invoke('dashboard:list')
+    return receipt
+  }
+
   await require('./fixtures/provider-settings.cjs').verifySettingsPage({ ...renderer(view), screenshot, until })
   await route('Analytics')
   await contains('No model activity in this period')
+  await contains('No USD cost receipt')
   await select('Analytics period', '7')
   await route('Dashboard')
   await contains('Needs attention')
+  await require('./fixtures/dashboard-workflow-review.cjs').checkDashboardWorkflowReview({ ...renderer(view), until })
   await click('Add card')
   await select('Card type', 'note')
   await fill('Title', cardTitle)
@@ -76,44 +91,18 @@ async function exercise(view, profile, origin) {
   await route('Dashboard')
   await contains(input)
 
-  await route('Workflows')
-  await checkGallery({click,evaluate,screenshot})
-  await click('New workflow')
-  await fill('Workflow name', workflowTitle)
-  await fill('Step name', 'Prepare pickup confirmation')
-  await fill('Instructions', 'Confirm the pickup location.')
-  await click('Add review')
-  await fill('Step name', 'Approve dispatch')
-  await click('Save workflow')
-  const workflow = await until(async () => (await invoke('workflows:list')).find(w => w.name === workflowTitle), 'saved workflow')
-  assert.deepEqual(workflow.steps.map(s => s.kind), ['task', 'review'])
-  await checkLibrary({workflow,view,profile,click,fill,evaluate,invoke,contains,until})
-  await until(() => evaluate("document.querySelectorAll('[aria-label=\"Execution order\"] > li').length === 3"), 'workflow map has input and both saved steps')
-  assert.equal(await evaluate("document.querySelector('[aria-label=\"Workflow map\"]').innerText.includes('calls/min')"), false, 'Workflow map omits unmeasured runtime telemetry')
-  await fill('Run input', input)
-  await click('Run workflow')
-  const waiting = await until(async () => (await invoke('workflows:runs', { id: workflow.id })).find(r => r.status === 'waiting'), 'owner review', 35_000)
-  await contains(output)
-  await contains('Approve and continue')
-  // Fit the workflow and pending review in one real desktop view for the release handout.
-  const initialZoom = view.getZoomFactor()
-  view.setZoomFactor(0.72)
-  await evaluate("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))")
-  await evaluate("[...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Approve and continue').scrollIntoView({block:'nearest'})")
-  await screenshot('workflow-review', 'Approve and continue')
-  view.setZoomFactor(initialZoom)
-  await click('Approve and continue')
-  const run = await until(async () => {
-    const item = await invoke('workflows:run', { runId: waiting.id })
-    return item.status === 'completed' && item
-  }, 'completed workflow')
-  assert.deepEqual(run.receipts.map(r => r.status), ['done', 'done'])
-  assert.equal(run.output, output)
-  assert(run.receipts[0].conversationId)
+  const workflow = await workflowJourney()
   await route('Analytics')
   await contains('Activity over time')
   await contains('Usage breakdown')
   await contains('Token usage was unavailable')
+  await contains('Most-used models')
+  assert(await evaluate("document.querySelector('table[aria-label=\"Usage breakdown\"]')?.innerText.includes('local-measure')"), 'Workflow turn appears under the model that ran it')
+  await click('Chart Reported cost')
+  await select('Analytics period', '30')
+  await contains('Most-used models')
+  assert.equal(await evaluate("document.querySelector('[aria-label=\"Chart metric\"]').value"), 'cost', 'Period changes retain the chosen chart metric')
+  assert(await evaluate("document.querySelector('[aria-label=\"Chart Reported cost\"]').innerText.includes('Unavailable')"), 'No USD receipt from the loopback model')
   const chartId = await verifyDashboardAgent({ ...renderer(view), bot, screenshot })
   await verifyQuestions({ ...renderer(view), bot, screenshot, reload })
   await route('Dashboard')
@@ -130,11 +119,11 @@ async function exercise(view, profile, origin) {
   await click('Finish editing')
   await screenshot('dashboard', chartTitle)
   await route('Analytics')
-  await screenshot('analytics', 'Usage breakdown')
   await select('Chart metric', 'tokens')
   await contains('Input')
   await contains('Output')
   await contains('Token usage was unavailable')
+  await screenshot('analytics', 'Usage breakdown')
 
   await route('Threads')
   await select('Thread view', 'unread')
@@ -170,7 +159,7 @@ async function exercise(view, profile, origin) {
   await click('Check Codex')
   await contains('Sign-in required')
   await contains('Copy sign-in command')
-  return { dashboard: cardTitle, workflow: run.status, workflowOutput: run.output, routine: savedRoutine.name, marketplaceReview: pending.entry.name }
+  return { dashboard: cardTitle, workflow, routine: savedRoutine.name, marketplaceReview: pending.entry.name }
 }
 
 function desktop() {
@@ -184,12 +173,15 @@ function desktop() {
   shell.openExternal = async () => { throw Error('Unexpected external account or link') }
   delete process.env.ELECTRON_RENDERER_URL
   app.once('browser-window-created', (_, win) => {
-    win.setSize(1340, 860)
+    if (workflowsOnly) win.setContentSize(1280, 800)
+    else win.setSize(1340, 860)
     const view = win.webContents
+    view.setBackgroundThrottling(false)
     view.once('did-finish-load', async () => {
       try {
+        assert.equal(fileURLToPath(view.getURL()).toLowerCase(), join(appSource, 'out/renderer/index.html').toLowerCase(), 'Renderer loads from the selected build')
         const receipt = await exercise(view, profile, origin)
-        console.log(JSON.stringify({ status: 'passed', profile, ...receipt }))
+        console.log(JSON.stringify({ status: 'passed', profile, appSource, ...receipt }))
         app.exit(0)
       } catch (error) {
         console.error(error)
@@ -199,10 +191,12 @@ function desktop() {
       }
     })
   })
-  import(pathToFileURL(join(root, 'out/main/index.js')).href).catch(err => { console.error(err); app.exit(1) })
+  import(pathToFileURL(join(appSource, 'out/main/index.js')).href).catch(err => { console.error(err); app.exit(1) })
 }
 
 async function smoke() {
+  assert.equal(process.platform, 'win32')
+  if (packagedAsar) assert(packagedAsar.toLowerCase().endsWith('.asar') && statSync(packagedAsar).isFile(), 'FAIBOTS_SMOKE_ASAR must point to the packaged ASAR file')
   const electron = process.env.FAIBOTS_SMOKE_ELECTRON || join(root, 'node_modules/electron/dist/electron.exe')
   assert(existsSync(electron), 'Use an existing Electron runtime via FAIBOTS_SMOKE_ELECTRON')
   const profile = mkdtempSync(join(tmpdir(), 'faibots-workspace-smoke-'))
@@ -223,14 +217,20 @@ async function smoke() {
   })
   try {
     const code = await new Promise((done, fail) => {
-      const child = spawn(electron, [__filename, '--user-data-dir=' + profile, profile, fixture.url], {
+      const flags = workflowsOnly ? ['--workflows-only'] : []
+      const child = spawn(electron, [__filename, ...flags, '--user-data-dir=' + profile, profile, fixture.url], {
         stdio: 'inherit', windowsHide: true, timeout: 160_000, env: { ...process.env, FAIBOTS_SMOKE_ELECTRON: electron, CODEX_HOME: codexProfile }
       })
       child.once('error', fail)
       child.once('close', done)
     })
     assert.equal(code, 0, 'Native workspace smoke failed. Evidence in ' + profile)
-    assert.equal(requests, 9, 'One workflow call, one calendar run, three dashboard exchanges and four question exchanges')
+    assert.equal(requests, workflowsOnly ? 2 : 10, 'Exactly one full workflow model call and one isolated step call, plus eight exchanges for the full workspace suite')
+    if (packagedAsar) {
+      const hash = createHash('sha256')
+      for await (const chunk of createReadStream(packagedAsar)) hash.update(chunk)
+      console.log(JSON.stringify({appAsar:packagedAsar,sha256:hash.digest('hex'),modelExchanges:requests}))
+    }
   } finally {
     fixture.server.closeAllConnections()
     fixture.server.close()

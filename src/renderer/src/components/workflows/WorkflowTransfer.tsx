@@ -35,7 +35,7 @@ export function WorkflowTransfer({ workflow, bots, review, close }: {
       {workflow ? <p className="text-[13px] text-fg-2">The file includes the instructions below, step connections and bot handles. Run history stays in this workspace.</p> :
         <Field label="Workflow file"><input type="file" accept=".json,application/json" onChange={e=>void read(e.target.files?.[0])} /></Field>}
       <Field label="Workflow JSON"><TextArea rows={9} value={text} readOnly={!!workflow} maxLength={WORKFLOW_FILE_MAX} onChange={e=>{setText(e.target.value);setError('')}} /></Field>
-      {!workflow && <p className="text-[12px] text-fg-3">Review the instructions and assign your bots before saving a new workflow.</p>}
+      {!workflow && <p className="text-[12px] text-fg-3">Review the instructions and assign your bots before saving. Rebind any required tools before running.</p>}
       {error && <p className="text-[13px] text-danger-fg" role="alert">{error}</p>}
     </div>
   </Dialog>

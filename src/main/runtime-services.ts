@@ -14,6 +14,7 @@ import { createMissionRunService } from './routines/mission-run'
 import { routineTools } from './routines/routine-tools'
 import { createRoutineService } from './routines/routines'
 import { createWebhookServer } from './routines/webhook-server'
+import { getWorkflowService } from './workflows/service'
 import { publishDashboardReportTool } from './dashboard/reports'
 import { dashboardTool, listDashboardCardsTool } from './dashboard/dashboard'
 import type { PlatformStore } from './store'
@@ -39,6 +40,9 @@ export function createRuntimeServices(deps: Omit<Services, 'providers' | 'runtim
   const missions = createMissionRunService({ store: deps.store as PlatformStore, runtime, providers, skills: deps.skills, attachments: deps.attachments, dataDir: deps.dataDir, bus: deps.bus })
   // Runs left working/waiting_review by a crash are unknown, not success (A20).
   missions.closeInterrupted(Date.now())
-  const webhooks = createWebhookServer({ triggerWebhook: (id, token, payload) => routines.triggerWebhook(id, token, payload) })
+  const webhooks = createWebhookServer({
+    triggerWebhook: (id, token, payload) => routines.triggerWebhook(id, token, payload),
+    triggerWorkflow: (id, token, payload, key) => getWorkflowService(deps.store as PlatformStore, runtime, deps.mcp, deps.bus).webhook.deliver(id, token, payload, key)
+  })
   return { providers, runtime, routines, missions, webhooks }
 }

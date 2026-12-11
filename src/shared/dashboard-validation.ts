@@ -30,7 +30,7 @@ export const authoredContent = z.discriminatedUnion('kind', [
   })
 ])
 export const dashboardContent = z.union([
-  z.object({ kind: z.literal('live'), feed: z.enum(['attention', 'schedule', 'usage', 'activity', 'team']) }),
+  z.object({ kind: z.literal('live'), feed: z.enum(['attention', 'schedule', 'usage', 'activity', 'team', 'tasks']) }),
   authoredContent
 ])
 export const cardFields = z.object({ title: z.string().trim().min(1).max(100), content: dashboardContent })

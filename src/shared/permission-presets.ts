@@ -1,6 +1,7 @@
 import type { AppSettings, Bot, PermissionMode } from './domain'
 
 export const PERMISSION_PRESETS = ['configured', 'review', 'explore'] as const
+export const CONNECTOR_DEFAULT_PERMISSION = 'ask'
 export type PermissionPreset = typeof PERMISSION_PRESETS[number]
 
 export const PERMISSION_PRESET_LABELS: Record<PermissionPreset, string> = {

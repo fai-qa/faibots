@@ -22,6 +22,10 @@ files:
   - package.json
 
 # Installed users can read the distribution notices in licenses/ beside faibots.exe.
+extraResources:
+  - from: build/icon.png
+    to: fai-icon.png
+
 afterPack: scripts/windows-notices.cjs
 
 # Reuse the Electron runtime `npm ci` already downloaded instead of fetching it again.
@@ -61,6 +65,8 @@ win:
 # adds Start menu and desktop shortcuts and an uninstaller. Uninstalling keeps the user's data
 # in %APPDATA%\FaiBots.
 nsis:
+  installerIcon: build/icon.ico
+  uninstallerIcon: build/icon.ico
   oneClick: true
   perMachine: false
   createDesktopShortcut: true

@@ -33,9 +33,25 @@ export const DIRECT_APPS: readonly DirectApp[] = [
   google('google-calendar', 'Google Calendar', 'calendar')
 ]
 
-export function directConfig(app: DirectApp): Omit<McpServerConfig, 'id' | 'createdAt' | 'updatedAt'> {
+export type GitHubAccess = 'read-only' | 'token'
+const githubReadOnlyHeader = 'X-MCP-Readonly'
+
+/** Describe the saved request without resolving credentials or guessing what a token permits. */
+export function savedGitHubAccess(headers: McpServerConfig['headers']): GitHubAccess | 'custom' {
+  const matches = Object.entries(headers ?? {}).filter(([key]) => key.toLowerCase() === githubReadOnlyHeader.toLowerCase())
+  if (matches.length === 0) return 'token'
+  const value = matches[0]?.[1]
+  if (matches.length !== 1 || typeof value !== 'string' || value.includes('${')) return 'custom'
+  // GitHub documents these false values. Any other literal enables the read-only toolset.
+  return ['', 'false', 'f', 'no', 'n', '0', 'off'].includes(value.trim().toLowerCase()) ? 'token' : 'read-only'
+}
+
+export function directConfig(app: DirectApp, githubAccess: GitHubAccess = 'read-only'): Omit<McpServerConfig, 'id' | 'createdAt' | 'updatedAt'> {
   return { name: app.name, url: app.endpoint, transport: 'http', authMode: app.oauth ? 'oauth' : 'none',
-    ...(app.tokenVariable && { headers: { Authorization: 'Bearer ${' + app.tokenVariable + '}' } }),
+    ...(app.tokenVariable && { headers: {
+      Authorization: 'Bearer ${' + app.tokenVariable + '}',
+      ...(app.id === 'github' && githubAccess === 'read-only' && { [githubReadOnlyHeader]: 'true' })
+    } }),
     enabled: false, disabledTools: [], customInstructions: '' }
 }
 

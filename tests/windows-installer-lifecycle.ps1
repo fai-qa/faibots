@@ -27,6 +27,15 @@ if (-not ($hosted -or $sandbox)) { throw 'Refused outside Windows Sandbox or a G
 $hardware = Get-CimInstance Win32_ComputerSystem
 if ($hardware.Model -notmatch 'Virtual Machine') { throw 'Requires a recognized disposable virtual machine.' }
 if ($PreviousSha256 -eq $CurrentSha256) { throw 'The installers must have different expected hashes.' }
+$workspaceTrial = $false
+if ($CurrentVersion) {
+    if ($CurrentVersion -notmatch '^(?<core>\d+\.\d+\.\d+)(?<pre>-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$') {
+        throw "Expected a release version, received '$CurrentVersion'."
+    }
+    $core = [version]$Matches['core']
+    $firstWorkspaceRelease = [version]'1.1.0'
+    $workspaceTrial = $core -gt $firstWorkspaceRelease -or ($core -eq $firstWorkspaceRelease -and -not $Matches['pre'])
+}
 $node = (Get-Command node.exe -CommandType Application | Select-Object -First 1).Source
 & $node -e "if (Number(process.versions.node.split('.')[0]) < 24) process.exit(1); require('node:sqlite')"
 if ($LASTEXITCODE -ne 0) { throw 'The runner must provide Node 24+ with node:sqlite.' }
@@ -316,7 +325,6 @@ if ($currentAsar -eq $previousAsar) { throw 'Upgrade did not replace the previou
 if ($CurrentAsarSha256 -and $currentAsar -ne $CurrentAsarSha256) {
     throw 'The installed application archive differs from the tested release payload.'
 }
-$workspaceTrial = $CurrentVersion -and ([version]$CurrentVersion -ge [version]'1.1.0')
 $firstMode = if ($workspaceTrial) { 'workspace-seed' } else { 'verify' }
 $secondMode = if ($workspaceTrial) { 'workspace-reopen' } else { 'verify' }
 $updated = Invoke-InstalledApp $firstMode $seed.bot $seed.chat

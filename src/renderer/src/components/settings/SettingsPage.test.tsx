@@ -23,6 +23,7 @@ describe('settings discovery', () => {
   })
 
   it('finds business language and account setup without knowing technical labels', () => {
+    expect(findSettings('billing').map(s => s.id)).toEqual(['usage'])
     expect(findSettings('gmail').map((s) => s.id)).toEqual(['connectors'])
     expect(findSettings('google sheets').map((s) => s.id)).toEqual(['connectors'])
     expect(findSettings('figma').map((s) => s.id)).toEqual(['connectors'])
@@ -30,5 +31,19 @@ describe('settings discovery', () => {
     expect(findSettings('codex').map((s) => s.id)).toEqual(['providers'])
     expect(findSettings('unknown setting')).toEqual([])
     expect(findSettings('')).toHaveLength(10)
+  })
+
+  it('routes the old usage destination to Analytics and preserves return navigation', () => {
+    const original = useUi.getState()
+    try {
+      openSettings('providers')
+      openSettings('usage')
+      expect(useUi.getState().route).toEqual({ kind: 'analytics' })
+      goBack()
+      expect(useUi.getState().route).toEqual({ kind: 'settings', section: 'providers' })
+      navigate({ kind: 'settings', section: 'usage' })
+      expect(useUi.getState().route).toEqual({ kind: 'analytics' })
+      expect(useUi.getState().lastSettingsSection).toBe('providers')
+    } finally { useUi.setState(original, true) }
   })
 })

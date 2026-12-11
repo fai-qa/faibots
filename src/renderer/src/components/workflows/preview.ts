@@ -4,6 +4,7 @@ const records = new Map<string, Workflow>()
 const desktopOnly = () => { throw new Error('Open the desktop app to run a workflow with your bots.') }
 
 export const workflowPreviewHandlers = {
+  'workflows:webhook': desktopOnly,
   'workflows:list': () => [...records.values()].sort((a, b) => b.updatedAt - a.updatedAt),
   'workflows:save': (draft: WorkflowDraft): Workflow => {
     const value = validateWorkflow(draft)

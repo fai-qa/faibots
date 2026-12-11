@@ -61,6 +61,17 @@ describe('routine service', () => {
     expect(bus.of('routines:changed').length).toBeGreaterThan(0)
   })
 
+  it('blocks backdating active or paused one-time tasks and preserves completed history', () => {
+    const draft = { botId: bot.id, name: 'Day close', prompt: 'Review the day', schedule: { kind: 'once' as const, at: clock } }
+    expect(() => service.save(draft)).toThrow('future')
+    expect(() => service.save({ ...draft, enabled: false })).toThrow('future')
+    const saved = service.save({ ...draft, enabled: false, schedule: { kind: 'once', at: clock + MIN } })
+    expect(() => service.save({ ...saved, schedule: draft.schedule })).toThrow('future')
+    clock += 2 * MIN
+    expect(service.save({ ...saved, name: 'Archived review' }).name).toBe('Archived review')
+    expect(() => service.save({ ...saved, enabled: true })).toThrow('future')
+  })
+
   it('claims one timed run with its receipt and never replays it after restart or clock rollback', async () => {
     const planned = clock + MIN
     const r = service.save({botId:bot.id,name:'Dispatch review',prompt:'Check deliveries.',schedule:{kind:'once',at:planned}})

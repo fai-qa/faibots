@@ -21,6 +21,8 @@ import { TextArea } from '../ui/Field'
 import { Toggle } from '../ui/Toggle'
 import { statusInfo } from '../details/ConnectorsTab'
 import { McpEditor } from './McpEditor'
+import { ConnectionToolAccess } from './ConnectionToolAccess'
+import { ConnectionHealth } from './ConnectionHealth'
 
 const TRANSPORT_LABELS = { stdio: 'Command', http: 'HTTP', sse: 'SSE' } as const
 const IMPORTS: { source: Exclude<McpImportSource, 'json'>; label: string }[] = [
@@ -117,9 +119,8 @@ function ServerRow({ row, onEdit }: { row: McpRow; onEdit: () => void }) {
           <div className="mt-0.5 truncate font-mono text-[11.5px] text-fg-3" title={target}>
             {target}
           </div>
-          <div className={clsx('mt-0.5 truncate text-[12px]', info.tone === 'danger' ? 'text-danger-fg' : 'text-fg-3')} title={info.text}>
-            {info.text}
-          </div>
+          {status.state !== 'error' && <div className="mt-0.5 truncate text-[12px] text-fg-3" title={info.text}>{info.text}</div>}
+          <ConnectionHealth status={status} />
         </div>
         <Toggle label={server.enabled ? `Turn off ${server.name}` : `Turn on ${server.name}`} checked={server.enabled} onChange={(enabled) => void saveServer(server, { enabled })} />
       </div>
@@ -144,6 +145,7 @@ function ServerRow({ row, onEdit }: { row: McpRow; onEdit: () => void }) {
         <IconButton size="sm" icon={Trash} label={`Remove ${server.name}`} tone="danger" onClick={() => void remove()} />
       </div>
       {open && <ServerDetails server={server} ready={status.state === 'ready'} />}
+      <div className="px-3 pb-2"><ConnectionToolAccess row={row} /></div>
     </li>
   )
 }

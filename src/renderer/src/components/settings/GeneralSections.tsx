@@ -11,6 +11,7 @@ import { Badge } from '../ui/Badge'
 import { Field, Select, TextInput } from '../ui/Field'
 import { Segmented, SettingRow, Toggle } from '../ui/Toggle'
 import { ToolPermissionList } from '../details/ToolPermissionList'
+import { AppUpdate } from './AppUpdate'
 
 function useSettings(): AppSettings | null {
   return useData((s) => s.settings)
@@ -210,6 +211,7 @@ export function AboutSection() {
           <div className="text-[12.5px] text-fg-3">Version {info.version}</div>
         </div>
       </div>
+      <AppUpdate />
       <dl className="divide-y divide-line-soft rounded-xl border border-line-soft text-ui">
         <div className="flex gap-4 px-4 py-2.5">
           <dt className="w-24 shrink-0 text-fg-3">OS</dt>

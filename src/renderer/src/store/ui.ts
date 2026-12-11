@@ -5,7 +5,9 @@ import type { Id } from '@shared/domain'
 
 export type WorkspacePage = 'dashboard' | 'workflows' | 'tasks' | 'schedules' | 'analytics' | 'marketplace' | 'library' | 'help'
 
-export type Route = { kind: Exclude<WorkspacePage, 'tasks'> } | { kind: 'tasks'; view?: 'activity' } | { kind: 'conversation'; id: Id } | { kind: 'project'; id: Id; pageId?: Id } | { kind: 'new-chat' } | { kind: 'home' } | { kind: 'settings'; section: SettingsSection }
+export type Route = { kind: Exclude<WorkspacePage, 'tasks' | 'workflows'> } | { kind: 'tasks'; view?: 'activity' }
+  | { kind: 'workflows'; workflowId?: Id; runId?: Id } | { kind: 'conversation'; id: Id } | { kind: 'project'; id: Id; pageId?: Id }
+  | { kind: 'new-chat' } | { kind: 'home' } | { kind: 'settings'; section: SettingsSection }
 
 export type DetailsTab = 'review' | 'activity' | 'meetings' | 'profile' | 'memory' | 'skills' | 'routines' | 'tools' | 'connectors'
 
@@ -84,7 +86,7 @@ export const useUi = create<UiState>()(() => ({
   detailsOpen: persisted.detailsOpen ?? true,
   detailsTab: 'profile',
   detailsBotId: null,
-  lastSettingsSection: persisted.lastSettingsSection && settingsSections.includes(persisted.lastSettingsSection) ? persisted.lastSettingsSection : 'general',
+  lastSettingsSection: persisted.lastSettingsSection && persisted.lastSettingsSection !== 'usage' && settingsSections.includes(persisted.lastSettingsSection) ? persisted.lastSettingsSection : 'general',
   paletteOpen: false,
   findOpen: false,
   newBotOpen: false,
@@ -120,11 +122,13 @@ useUi.subscribe((s) => {
 const sameRoute = (a: Route, b: Route) => {
   if (a.kind !== b.kind) return false
   if (a.kind === 'tasks' && b.kind === 'tasks') return a.view === b.view
+  if (a.kind === 'workflows' && b.kind === 'workflows') return a.workflowId === b.workflowId && a.runId === b.runId
   if (a.kind === 'conversation' || a.kind === 'project') return b.kind === a.kind && a.id === b.id
   return true
 }
 
 export function navigate(route: Route): void {
+  if (route.kind === 'settings' && route.section === 'usage') route = { kind: 'analytics' }
   useUi.setState((s) => {
     if (route.kind === 'settings' && s.route.kind === 'settings') {
       return { route, lastSettingsSection: route.section, sidebarOverlayOpen: false }

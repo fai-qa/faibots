@@ -11,7 +11,7 @@ import {
   type RoutineRun,
   type RoutineSchedule
 } from '@shared/domain'
-import { describeSchedule, EVERY_DAY, EVERY_MONTH, localDateKey, onceAt, WEEKDAYS } from '@shared/routines'
+import { describeSchedule, EVERY_DAY, EVERY_MONTH, localDateKey, onceAt, onceScheduleIssue, WEEKDAYS } from '@shared/routines'
 import { invoke } from '../../lib/bridge'
 import { duration, relative, upcoming } from '../../lib/format'
 import { useAsync } from '../../lib/hooks'
@@ -335,7 +335,8 @@ export function RoutineEditor({ bot, routine, initialDay, ready, onClose, onSave
   const issuedToken = useRef<{ token: string; url: string } | null>(null)
 
   const schedule = (): RoutineSchedule =>
-    mode === 'once' ? {kind:'once',at:onceAt(date,time)} : mode === 'manual'
+    mode === 'once' ? { kind: 'once', at: routine?.schedule.kind === 'once' && date === localDateKey(when) &&
+      time === when.toTimeString().slice(0, 5) ? routine.schedule.at : onceAt(date, time) } : mode === 'manual'
       ? { kind: 'manual' }
       : mode === 'interval'
         ? { kind: 'interval', everyMinutes: Math.round(every * (unit === 'hours' ? 60 : 1)) }
@@ -354,7 +355,20 @@ export function RoutineEditor({ bot, routine, initialDay, ready, onClose, onSave
   }
 
   const startsSchedule = mode !== 'manual' && (!routine || routine.schedule.kind === 'manual')
+  const enabled = startsSchedule && !ready ? false : (routine?.enabled ?? true)
+  const validateOnce = () => {
+    if (mode !== 'once') return
+    try {
+      return onceScheduleIssue(schedule(), enabled, routine, Date.now())
+    } catch (cause) {
+      return cause instanceof Error ? cause.message : 'Choose a valid date and time.'
+    }
+  }
+  const dateIssue = validateOnce()
+  const earliest = new Date((Math.floor(Date.now() / 60_000) + 1) * 60_000)
   const save = async () => {
+    const issue = validateOnce()
+    if (issue) { setError(issue); return }
     setSaving(true)
     setError(null)
     try {
@@ -365,7 +379,7 @@ export function RoutineEditor({ bot, routine, initialDay, ready, onClose, onSave
         prompt,
         schedule: schedule(),
         webhookEnabled: webhook && !needsToken,
-        enabled: startsSchedule && !ready ? false : (routine?.enabled ?? true)
+        enabled
       }
       const saved = await invoke('routines:save', { ...input, id: savedId.current })
       savedId.current = saved.id
@@ -398,7 +412,7 @@ export function RoutineEditor({ bot, routine, initialDay, ready, onClose, onSave
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" onClick={() => void save()} disabled={saving || !name.trim() || !prompt.trim() || invalidMonthly}>
+          <Button variant="primary" onClick={() => void save()} disabled={saving || !name.trim() || !prompt.trim() || invalidMonthly || !!dateIssue}>
             {saving ? 'Saving…' : routine ? 'Save' : 'Create routine'}
           </Button>
         </>
@@ -440,9 +454,10 @@ export function RoutineEditor({ bot, routine, initialDay, ready, onClose, onSave
             />
           </div>
           {mode === 'once' && <div className="flex flex-wrap items-center gap-3 rounded-xl border border-line-soft p-3">
-            <TextInput type="date" aria-label="Routine date" value={date} onChange={e => setDate(e.target.value)} className="!w-40" />
-            <TextInput type="time" aria-label="Routine time" value={time} onChange={e => setTime(e.target.value)} className="!w-32" />
+            <TextInput type="date" aria-label="Routine date" min={localDateKey(earliest)} value={date} onChange={e => setDate(e.target.value)} className="!w-40" />
+            <TextInput type="time" aria-label="Routine time" min={date === localDateKey(earliest) ? earliest.toTimeString().slice(0, 5) : undefined} value={time} onChange={e => setTime(e.target.value)} className="!w-32" />
             <span className="text-xs text-fg-3">{Intl.DateTimeFormat().resolvedOptions().timeZone}</span>
+            {dateIssue && <p role="status" className="w-full text-xs text-danger-fg">{dateIssue}</p>}
           </div>}
           {mode === 'daily' && (
             <div className="space-y-3 rounded-xl border border-line-soft p-3">

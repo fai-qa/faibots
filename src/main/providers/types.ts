@@ -60,7 +60,7 @@ export interface StepResult {
   /** All text the model wrote in this step. */
   text: string
   toolCalls: ToolCallRequest[]
-  usage?: { inputTokens?: number; outputTokens?: number }
+  usage?: { inputTokens?: number; outputTokens?: number; reportedCostUsdTicks?: number }
   /** Extra words for a refusal or an odd stop, safe to show the user. */
   detail?: string
 }

@@ -1,9 +1,10 @@
-import { FileOutput, FileSpreadsheet, ListFilter, ArrowDown, ArrowRight, ArrowUp, CalendarClock, ChartColumn, Columns2, Maximize2, MessageSquare, Pencil, Plus, Trash2 } from 'lucide-react'
+import { FileOutput, FileSpreadsheet, ListFilter, ArrowRight, CalendarClock, ChartColumn, Columns2, Maximize2, MessageSquare, PanelsTopLeft, Pencil, Plus, Trash2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import type { DashboardCard, DashboardContent, LayoutAction } from '@shared/dashboard'
+import type { DashboardCard, DashboardContent, DashboardWorkflowReview, LayoutAction } from '@shared/dashboard'
 import type { ActivityRecord } from '@shared/activity'
 import { errorMessage, invoke } from '../../lib/bridge'
 import { formatFull } from '../../lib/format'
+import { findDm } from '../../lib/bots'
 import { useAsync } from '../../lib/hooks'
 import { openBot } from '../../store/actions'
 import { useData } from '../../store/data'
@@ -20,6 +21,8 @@ import { DashboardStarter } from './DashboardStarter'
 import { starterFields, type StarterKind } from './chart-editor'
 import { displayNumber } from './chart-model'
 import { DashboardEditor } from './DashboardEditor'
+import { DashboardCardGrid } from './DashboardCardGrid'
+import { DashboardTaskBoard } from './DashboardTaskBoard'
 import { analyzeUsage, chartBuckets } from './insight-model'
 import { DailyPlot, InsightPage, linkClass, panel, QueryResult, useInsightRefresh } from './insight-ui'
 export { AnalyticsPage } from './AnalyticsPage'
@@ -74,6 +77,26 @@ function WorkRows({ rows, empty }: { rows: ActivityRecord[]; empty: string }) {
   </ul>
 }
 
+export function WorkflowReviewRows({ reviews }: { reviews: DashboardWorkflowReview[] }) {
+  const [showAll, setShowAll] = useState(false)
+  if (!reviews.length) return null
+  const shown = showAll ? reviews : reviews.slice(0, 4)
+  return <section aria-label="Workflow reviews" className="space-y-1">
+    <p role="status" className="text-[12px] font-semibold text-fg-2">{reviews.length} workflow {reviews.length === 1 ? 'review' : 'reviews'} waiting</p>
+    <ul className="divide-y divide-line-soft">{shown.map(review => <li key={review.runId} className="py-1">
+      <button type="button" className="block w-full rounded-control px-1 py-1 text-left hover:bg-hover"
+        aria-label={`Review ${review.workflowName}, ${review.stepName}`}
+        onClick={() => navigate({ kind: 'workflows', workflowId: review.workflowId, runId: review.runId })}>
+        <strong className="block break-words text-[13px] font-medium">{review.workflowName}</strong>
+        <span className="block break-words text-[12px] text-fg-2">{review.stepName} · {review.webhook ? 'Webhook run' : 'Manual run'}</span>
+      </button>
+    </li>)}</ul>
+    {reviews.length > 4 && <button type="button" className={linkClass} aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>
+      {showAll ? 'Show fewer workflow reviews' : `Show all ${reviews.length} workflow reviews`}
+    </button>}
+  </section>
+}
+
 export function SavedContent({ content, title }: { content: Exclude<DashboardContent, { kind: 'live' }>; title?: string }) {
   if (content.kind === 'note') return <p className="selectable whitespace-pre-wrap break-words text-[14px] leading-relaxed">{content.text}</p>
   if (content.kind === 'chart') return <DashboardChart chart={content} label={title ?? 'Chart'} />
@@ -125,8 +148,16 @@ export function DashboardPage() {
   const live = useInsightRefresh('activity')
   const board = useAsync(() => invoke('dashboard:list', undefined), [layout.version])
   const feeds = new Set(board.data?.flatMap(card => card.content.kind === 'live' ? [card.content.feed] : []))
+  const primaryId = useData(s => s.bots.find(bot => bot.isPrimary && !bot.hidden)?.id)
+  const primaryChat = useData(s => primaryId ? findDm(s.conversations, primaryId)?.id : undefined)
+  const loadTasks = feeds.has('tasks')
+  const tasks = useAsync(() => loadTasks && primaryChat ? invoke('work:list', { conversationId: primaryChat }) : Promise.resolve([]), [loadTasks, primaryChat, live.version])
   const loadAttention = feeds.has('attention'), loadActivity = feeds.has('activity'), loadSchedule = feeds.has('schedule'), loadUsage = feeds.has('usage')
-  const attention = useAsync(() => loadAttention ? invoke('activity:list', { status: 'attention', limit: 4 }) : Promise.resolve({ records: [] }), [loadAttention, live.version])
+  const attention = useAsync(async () => {
+    if (!loadAttention) return { records: [], reviews: [] }
+    const [activity, reviews] = await Promise.all([invoke('activity:list', { status: 'attention', limit: 4 }), invoke('dashboard:workflow-reviews', undefined)])
+    return { records: activity.records, reviews }
+  }, [loadAttention, live.version])
   const recent = useAsync(() => loadActivity ? invoke('activity:list', { limit: 4 }) : Promise.resolve({ records: [] }), [loadActivity, live.version])
   const schedule = useAsync(() => loadSchedule ? invoke('routines:list', {}) : Promise.resolve([]), [loadSchedule, live.version])
   const usage = useAsync(() => loadUsage ? invoke('usage:summary', { days: 7 }) : Promise.resolve(undefined), [loadUsage, live.version])
@@ -208,6 +239,15 @@ export function DashboardPage() {
   const [editingCard, setEditingCard] = useState<DashboardCard>()
   const [asking, setAsking] = useState(false)
   const [changing, setChanging] = useState(false)
+  async function addTaskBoard() {
+    if (changing) return
+    setChanging(true)
+    try {
+      await invoke('dashboard:add', { title: 'Task board', content: { kind: 'live', feed: 'tasks' } })
+      setCategory('all'); setQuery(''); board.reload()
+    } catch (err) { toast(errorMessage(err), 'error') }
+    finally { setChanging(false) }
+  }
   const change = async (card: DashboardCard, action: LayoutAction) => {
     if (action === 'remove' && !await confirmDialog({ title: 'Remove dashboard card?', body: card.title, confirmLabel: 'Remove', danger: true })) return
     setChanging(true)
@@ -219,11 +259,14 @@ export function DashboardPage() {
     if (card.content.kind !== 'live') return <><SavedContent content={card.content} title={card.title} />
       <CardSource card={card} importCsv={() => setImporting(true)} retry={() => void refresh(true, card.id)} checking={refreshing} /></>
     switch (card.content.feed) {
-      case 'attention': case 'activity': {
-        const alert = card.content.feed === 'attention'
-        return <><QueryResult keepLast query={alert ? attention : recent}>{page => <WorkRows rows={page.records} empty={alert ? 'Nothing needs review right now.' : 'Saved work will appear here after your bots run.'} />}</QueryResult>
-          <button className={linkClass} onClick={() => navigate({ kind: 'tasks', view: 'activity' })}>View tasks <ArrowRight size={13} className="inline" /></button></>
-      }
+      case 'tasks': return <QueryResult keepLast query={tasks}>{briefs => <DashboardTaskBoard cardId={card.id}
+        primaryId={primaryId} briefs={briefs.filter(brief => brief.conversationId === primaryChat)} />}</QueryResult>
+      case 'attention': return <><QueryResult keepLast query={attention}>{({ records, reviews }) => <div className="space-y-2">
+        <WorkflowReviewRows reviews={reviews} />
+        {(records.length > 0 || !reviews.length) && <WorkRows rows={records} empty="Nothing needs review right now." />}
+      </div>}</QueryResult><button className={linkClass} onClick={() => navigate({ kind: 'tasks', view: 'activity' })}>View tasks <ArrowRight size={13} className="inline" /></button></>
+      case 'activity': return <><QueryResult keepLast query={recent}>{page => <WorkRows rows={page.records} empty="Saved work will appear here after your bots run." />}</QueryResult>
+        <button className={linkClass} onClick={() => navigate({ kind: 'tasks', view: 'activity' })}>View tasks <ArrowRight size={13} className="inline" /></button></>
       case 'schedule': return <><QueryResult keepLast query={schedule}>{routines => {
         const next = routines.filter(r => r.enabled && r.nextRunAt !== undefined).sort((a, b) => a.nextRunAt! - b.nextRunAt!).slice(0, 4)
         return next.length ? <ul className="divide-y divide-line-soft">{next.map(r => <li key={r.id} className="py-2 first:pt-0">
@@ -248,6 +291,7 @@ export function DashboardPage() {
     <Button size="sm" icon={MessageSquare} variant="primary" disabled={!bots.length} onClick={() => setAsking(true)}>Create with a bot</Button>
   </>}>
     <div className="flex flex-wrap items-center gap-2">
+      {board.data && !board.error && !loadTasks && <Button size="sm" icon={PanelsTopLeft} disabled={changing} onClick={() => void addTaskBoard()}>Add task board</Button>}
       <Button size="sm" icon={FileSpreadsheet} onClick={() => setImporting(true)}>Import CSV</Button>
       <Button size="sm" icon={FileOutput} disabled={refreshing || !board.data?.some(card => card.content.kind !== 'live' && matches(card)) || !!board.error}
         onClick={() => setReportCards(board.data?.filter(card => card.content.kind !== 'live' && matches(card)) ?? [])}
@@ -263,22 +307,11 @@ export function DashboardPage() {
         </div><TextInput type="search" aria-label="Find cards by title" placeholder="Find a card…" className="max-w-48" value={query} onChange={e => setQuery(e.target.value)} />
       </div>
       {!cards.some(matches) && <div className={panel}><p className="mb-2 text-ui">No cards match these filters.</p><Button size="sm" onClick={() => { setCategory('all'); setQuery('') }}>Clear filters</Button></div>}
-      <div className="grid grid-cols-1 gap-4 @2xl:grid-cols-2">
-      {cards.map((card, i) => matches(card) && <article key={card.id} aria-label={card.title} className={panel + (card.wide ? ' @2xl:col-span-2' : '')}>
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-          <h2 className="min-w-0 break-words text-[16px] font-semibold">{card.title}</h2>
-          <span className="text-[11px] text-fg-2">{card.linkedSource ? 'Linked CSV' : card.content.kind === 'live' ? 'Live workspace data' : 'Saved snapshot'}</span>
-        </div>
-        <div className="space-y-3">{cardBody(card)}</div>
-        {edit && <div className="mt-4 flex flex-wrap gap-1 border-t border-line-soft pt-2">
+      <DashboardCardGrid cards={cards.filter(matches)} edit={edit} changing={changing} body={cardBody} reload={board.reload} editControls={card => <>
           {!card.origin && !card.linkedSource && <IconButton icon={Pencil} label={`Edit ${card.title}`} onClick={() => setEditingCard(card)} />}
-          <IconButton icon={ArrowUp} label={`Move ${card.title} earlier`} disabled={changing || i === 0} onClick={() => void change(card, 'earlier')} />
-          <IconButton icon={ArrowDown} label={`Move ${card.title} later`} disabled={changing || i === cards.length - 1} onClick={() => void change(card, 'later')} />
           <IconButton icon={card.wide ? Columns2 : Maximize2} label={`Make ${card.title} ${card.wide ? 'narrower' : 'wider'}`} disabled={changing} onClick={() => void change(card, card.wide ? 'narrower' : 'wider')} />
           <IconButton icon={Trash2} tone="danger" label={`Remove ${card.title}`} disabled={changing} onClick={() => void change(card, 'remove')} />
-        </div>}
-      </article>)}
-    </div></> : <div className={panel}><ChartColumn aria-hidden size={25} className="mb-3 text-accent-fg" /><h2 className="font-medium">Your dashboard is empty</h2><p className="mt-1 text-[13px] text-fg-2">Add a card or ask a bot to create one from your work.</p></div>}</QueryResult>
+        </>} /></> : <div className={panel}><ChartColumn aria-hidden size={25} className="mb-3 text-accent-fg" /><h2 className="font-medium">Your dashboard is empty</h2><p className="mt-1 text-[13px] text-fg-2">Add a card or ask a bot to create one from your work.</p></div>}</QueryResult>
     {(adding || editingCard || starter) && <DashboardEditor card={editingCard} template={starter ? starterFields(starter) : undefined} onClose={() => { setAdding(false); setEditingCard(undefined); setStarter(undefined) }}
       onSaved={() => { setAdding(false); setEditingCard(undefined); setStarter(undefined); board.reload() }} />}
     {importing && <DashboardImport onClose={() => setImporting(false)} onPublished={() => { setImporting(false); setCategory('all'); setQuery(''); board.reload() }} />}
