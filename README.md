@@ -14,7 +14,7 @@ Recorded in a faibots development build with a test model.
 
 Download the latest release from the [Releases page](https://github.com/fai-qa/faibots/releases/latest). [Watch the 33-second film](https://fai-qa.github.io/faibots/assets/proof/faibots-demo-film.mp4)
 
-The Windows installer is unsigned and may trigger SmartScreen. You can check your download against the release’s [SHA-256 checksums](https://github.com/fai-qa/faibots/releases/latest/download/SHA256SUMS.txt).
+The Windows installer is unsigned, so Windows SmartScreen may warn you: choose **More info**, then **Run anyway**. You can check your download against the release’s [SHA-256 checksums](https://github.com/fai-qa/faibots/releases/latest/download/SHA256SUMS.txt).
 
 Your chosen model receives your messages and the context included with them. When a bot calls a connected service, that service receives the data used in the action. [Connection permissions and data](docs/CONNECTIONS.md#your-credentials-and-data)
 
