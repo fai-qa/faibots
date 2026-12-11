@@ -25,6 +25,39 @@ function SourceBadge({ skill }: { skill: Skill }) {
   return null
 }
 
+/** Home-relative root only, so two skills with one name can be told apart without a username. */
+function skillSourceLabel(skill: Pick<Skill, 'source' | 'dir'>): string {
+  if (skill.source === 'library') return 'Library'
+  if (skill.source === 'bot') return 'Private'
+  const parts = skill.dir.split(/[\\/]+/).filter((part) => part.length > 0)
+  const parent = parts.at(-2)
+  const above = parent?.toLowerCase() === 'skills' ? parts.at(-3) : undefined
+  const root = isDotRoot(above) ? above : [...parts].reverse().find(isDotRoot)
+  return root ? `~/${root}` : 'External'
+}
+
+function isDotRoot(part: string | undefined): part is string {
+  return !!part && part.startsWith('.') && part !== '.' && part !== '..'
+}
+
+function namesSharedBy(skills: Skill[]): Set<string> {
+  const counts = new Map<string, number>()
+  for (const skill of skills) counts.set(skill.name, (counts.get(skill.name) ?? 0) + 1)
+  return new Set([...counts].flatMap(([name, count]) => (count > 1 ? [name] : [])))
+}
+
+function SkillName({ skill, shared, nameClass }: { skill: Skill; shared: boolean; nameClass: string }) {
+  // Private already reads as the source. Library and external roots do not.
+  const source = shared && skill.source !== 'bot' ? skillSourceLabel(skill) : null
+  return (
+    <span className="flex items-center gap-1.5">
+      <span className={nameClass}>{skill.name}</span>
+      {source && <Badge>{source}</Badge>}
+      <SourceBadge skill={skill} />
+    </span>
+  )
+}
+
 export function SkillsTab({ bot }: { bot: Bot }) {
   const version = useData((s) => s.versions.skills)
   const usable = useAsync(() => invoke('skills:list', { botId: bot.id }), [bot.id, version, bot.skillIds.join(',')])
@@ -32,8 +65,10 @@ export function SkillsTab({ bot }: { bot: Bot }) {
   const [editing, setEditing] = useState<Id | null | 'new'>(null)
   const [importing, setImporting] = useState(false)
 
-  const usableIds = new Set((usable.data ?? []).map((s) => s.id))
+  const list = usable.data ?? []
+  const usableIds = new Set(list.map((s) => s.id))
   const library = (all.data ?? []).filter((s) => !usableIds.has(s.id) && s.source !== 'bot')
+  const sharedNames = namesSharedBy([...list, ...library])
 
   const assign = (id: Id) => {
     if (bot.skillIds.length >= MAX_SKILLS_PER_BOT) return toast(`A bot can use up to ${MAX_SKILLS_PER_BOT} skills`, 'error')
@@ -76,7 +111,6 @@ export function SkillsTab({ bot }: { bot: Bot }) {
     }
   }
 
-  const list = usable.data ?? []
   return (
     <div className="space-y-6 p-4">
       <section>
@@ -107,10 +141,7 @@ export function SkillsTab({ bot }: { bot: Bot }) {
               <li key={s.id} className="group flex items-start gap-2.5 px-3 py-2.5">
                 <BookOpen size={14} className="mt-0.5 shrink-0 text-fg-3" />
                 <button type="button" onClick={() => setEditing(s.id)} className="min-w-0 flex-1 text-left">
-                  <span className="flex items-center gap-1.5">
-                    <span className="truncate font-mono text-[12.5px] font-medium text-fg">{s.name}</span>
-                    <SourceBadge skill={s} />
-                  </span>
+                  <SkillName skill={s} shared={sharedNames.has(s.name)} nameClass="truncate font-mono text-[12.5px] font-medium text-fg" />
                   <span className="mt-0.5 line-clamp-2 block text-[12px] text-fg-3">{s.description}</span>
                 </button>
                 <IconButton
@@ -135,10 +166,7 @@ export function SkillsTab({ bot }: { bot: Bot }) {
             {library.map((s) => (
               <li key={s.id} className="flex items-start gap-2.5 px-3 py-2.5">
                 <button type="button" onClick={() => setEditing(s.id)} className="min-w-0 flex-1 text-left">
-                  <span className="flex items-center gap-1.5">
-                    <span className="truncate font-mono text-[12.5px] font-medium text-fg-2">{s.name}</span>
-                    <SourceBadge skill={s} />
-                  </span>
+                  <SkillName skill={s} shared={sharedNames.has(s.name)} nameClass="truncate font-mono text-[12.5px] font-medium text-fg-2" />
                   <span className="mt-0.5 line-clamp-2 block text-[12px] text-fg-3">{s.description}</span>
                 </button>
                 <Button size="sm" icon={Plus} onClick={() => assign(s.id)}>
