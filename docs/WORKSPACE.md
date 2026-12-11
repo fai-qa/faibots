@@ -10,9 +10,9 @@ Version 1.2 brings specialist bots, app connections and plugin bundles together 
 
 ## Choose the model for a chat
 
-Open the model control in a bot’s chat. Select an enabled provider, search its model list and choose **Use this model**. If a local or compatible service uses an unlisted model, choose **Enter a model ID** and enter the exact ID from that service. In a group, choose the member first. Your choice applies to that bot’s future replies across its chats.
+Open the model control in a bot’s chat. Select an enabled provider, search its model list and choose **Use this model**. In a group, choose the member first. Your choice applies to that bot’s future replies across its chats.
 
-Models that advertise reasoning effort or speed offer those choices in the same picker. **Provider default** uses the provider’s own setting. To add a connection, open **Settings → Models & providers**.
+Open **More options** for effort and speed when your model supports them, or to enter a custom model ID. **Provider default** uses the provider’s own setting. To add a connection, open **Settings → Models & providers**.
 
 ## Choose a permission mode
 

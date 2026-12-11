@@ -36,6 +36,15 @@ async function personalizeForCoding(win, botId, profile) {
   press('Space')
   await until(async () => (await invoke('settings:get')).hiddenWorkspaceModules?.includes('analytics'), 'saved sidebar choice')
   assert(await evaluate('document.activeElement.matches(' + JSON.stringify(pin) + ')'), 'focus remains on the changed toggle')
+  // Two input events can arrive before the first disk write completes.
+  await evaluate(`(() => {
+    document.querySelector('button[aria-label="Pin Threads"]').click()
+    document.querySelector('button[aria-label="Pin Schedule"]').click()
+  })()`)
+  await until(async () => {
+    const hidden = (await invoke('settings:get')).hiddenWorkspaceModules ?? []
+    return ['analytics', 'tasks', 'schedules'].every(name => hidden.includes(name))
+  }, 'rapid pin choices are all retained')
   await capture('workspace-module-pins')
   // The current page is still accessible from an unpinned module, including after reload.
   await click('Open Analytics')

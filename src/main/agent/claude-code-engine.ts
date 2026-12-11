@@ -206,7 +206,14 @@ function gate(turn: EngineTurn, deps: ClaudeCodeEngineDeps, readableFiles: strin
     if (toolName === 'AskUserQuestion') return deny('Ask your question in your reply instead; the user answers in the chat.')
     const permission = PERMISSION_OF[toolName] ?? toolName
     const bot = deps.store.bots.get(turn.bot.id) ?? turn.bot
-    const access = () => resolveToolAccess(deps.store.settings.get(), deps.store.bots.get(bot.id) ?? bot, permission, defaults.get(permission) ?? 'ask')
+    const access = () => {
+      const settings = deps.store.settings.get()
+      const currentBot = deps.store.bots.get(bot.id) ?? bot
+      // TodoWrite updates Claude's own checklist. If its SDK requests permission, honor the
+      // configured choice or ask as before. Action presets only constrain external effects.
+      if (toolName === 'TodoWrite') return { mode: currentBot.toolPermissions.TodoWrite ?? settings.toolPermissions.TodoWrite ?? 'ask', limit: undefined }
+      return resolveToolAccess(settings, currentBot, permission, defaults.get(permission) ?? 'ask')
+    }
     const { mode, limit } = access()
     if (mode === 'never') return deny(`${toolName} is turned off for you. Do not try it again; tell the user if you need it.`)
     if (toolName === 'WebFetch') {
@@ -265,7 +272,13 @@ function permissionHook(turn: EngineTurn, deps: ClaudeCodeEngineDeps, readableFi
   const check = gate(turn, deps, readableFiles)
   return async (input, toolUseID, options) => {
     if (input.hook_event_name !== 'PreToolUse' || isOwnTool(input.tool_name)) return {}
-    if (!(input.tool_name in PERMISSION_OF) && activePermissionPreset(deps.store.settings.get(), turn.bot.id) === 'configured') return {}
+    if (!(input.tool_name in PERMISSION_OF)) {
+      const settings = deps.store.settings.get()
+      if (input.tool_name === 'TodoWrite') {
+        const bot = deps.store.bots.get(turn.bot.id) ?? turn.bot
+        if (!(bot.toolPermissions.TodoWrite ?? settings.toolPermissions.TodoWrite)) return {}
+      } else if (activePermissionPreset(settings, turn.bot.id) === 'configured') return {}
+    }
     const args = (input.tool_input && typeof input.tool_input === 'object' ? input.tool_input : {}) as Record<string, unknown>
     const decision = await check(input.tool_name, args, toolUseID ?? input.tool_use_id, options.signal)
     return {

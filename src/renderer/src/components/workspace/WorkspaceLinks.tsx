@@ -1,6 +1,6 @@
 import clsx from 'clsx'
 import { LayoutGrid, Pin, PinOff } from 'lucide-react'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useData } from '../../store/data'
 import { saveSettings } from '../../store/actions'
 import { navigate, useUi } from '../../store/ui'
@@ -12,12 +12,15 @@ export function WorkspaceLinks({ compact }: { compact: boolean }) {
   const current = useUi(s => s.route.kind)
   const hidden = useData(s => s.settings?.hiddenWorkspaceModules) ?? []
   const [picker, setPicker] = useState(false)
-  const [saving, setSaving] = useState(false)
-  const storeHidden = async (next: string[]) => {
-    if (saving) return
-    setSaving(true)
-    try { await saveSettings({ hiddenWorkspaceModules: next }) }
-    finally { setSaving(false) }
+  const pendingSave = useRef(Promise.resolve())
+  function changePin(kind: string | null) {
+    pendingSave.current = pendingSave.current.then(async () => {
+      const current = useData.getState().settings?.hiddenWorkspaceModules ?? []
+      const hiddenWorkspaceModules = kind === null ? [] : current.includes(kind)
+        ? current.filter(item => item !== kind)
+        : [...current, kind]
+      await saveSettings({ hiddenWorkspaceModules })
+    })
   }
   return <section aria-label="Workspace" className="mb-2 border-b border-line-soft pb-2">
     <div className={clsx('flex items-center pb-1 pt-1', compact ? 'justify-center' : 'justify-between px-2')}>
@@ -36,7 +39,7 @@ export function WorkspaceLinks({ compact }: { compact: boolean }) {
       </button>)}
     </div>
     {picker && <Dialog title="Workspace modules" description="Open any module or pin it to the sidebar." onClose={() => setPicker(false)} width={430}
-      footer={<><Button disabled={saving || !hidden.length} onClick={() => void storeHidden([])}>Restore default pins</Button>
+      footer={<><Button disabled={!hidden.length} onClick={() => changePin(null)}>Restore default pins</Button>
         <Button variant="primary" onClick={() => setPicker(false)}>Done</Button></>}>
       <ul className="divide-y divide-line-soft">
         {workspaceLinks.map(({ kind, label, icon: Icon }) => {
@@ -48,9 +51,9 @@ export function WorkspaceLinks({ compact }: { compact: boolean }) {
               className="flex min-w-0 flex-1 items-center gap-2.5 rounded-control px-2 py-2 text-left text-ui font-medium text-fg hover:bg-hover focus-visible:ring-2 focus-visible:ring-focus">
               <Icon size={16} aria-hidden="true" />{label}
             </button>
-            <button type="button" disabled={saving} aria-label={'Pin ' + label} aria-pressed={pinned}
-              title={(pinned ? 'Unpin ' : 'Pin ') + label} onClick={() => void storeHidden(pinned ? [...hidden, kind] : hidden.filter(item => item !== kind))}
-              className="flex items-center gap-1.5 rounded-control px-2 py-2 text-[12px] text-fg-2 disabled:cursor-wait disabled:opacity-60 hover:bg-hover focus-visible:ring-2 focus-visible:ring-focus">
+            <button type="button" aria-label={'Pin ' + label} aria-pressed={pinned}
+              title={(pinned ? 'Unpin ' : 'Pin ') + label} onClick={() => changePin(kind)}
+              className="flex items-center gap-1.5 rounded-control px-2 py-2 text-[12px] text-fg-2 hover:bg-hover focus-visible:ring-2 focus-visible:ring-focus">
               <PinIcon size={14} aria-hidden="true" />{pinned ? 'Pinned' : 'Pin'}
             </button>
           </li>

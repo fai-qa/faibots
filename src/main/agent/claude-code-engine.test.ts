@@ -254,6 +254,40 @@ describe('Claude Code engine', () => {
     expect(options.maxTurns).toBe(50)
   })
 
+  it.each(['review', 'explore'] as const)('keeps Claude’s internal checklist under SDK handling in %s and enforces exact overrides', async preset => {
+    const decisions: Record<string, unknown> = {}
+    const requests: string[] = []
+    const dm = setup([async function* ({ options }) {
+      const hook = options.hooks!.PreToolUse![0]!.hooks[0]!
+      const signal = new AbortController().signal
+      const call = (tool: string, id: string) => hook({ hook_event_name: 'PreToolUse', tool_name: tool,
+        tool_input: { todos: [] }, tool_use_id: id, session_id: 's', transcript_path: '', cwd: options.cwd! } as never, id, { signal })
+      decisions.default = await call('TodoWrite', 'default')
+      decisions.unknown = await call('TodoWriteAndPublish', 'unknown')
+      h.services.tools.setPermission('TodoWrite', 'never')
+      decisions.never = await call('TodoWrite', 'never')
+      decisions.callbackNever = await options.canUseTool!('TodoWrite', { todos: [] }, { toolUseID: 'cli-never', requestId: 'r1', signal })
+      h.services.tools.setPermission('TodoWrite', 'ask', bot.id)
+      decisions.ask = await call('TodoWrite', 'ask')
+      decisions.callbackAsk = await options.canUseTool!('TodoWrite', { todos: [] }, { toolUseID: 'cli-ask', requestId: 'r2', signal })
+      yield init('s')
+      yield result('s')
+    }])
+    h.services.approvals.subscribe(event => {
+      if (event.state === 'pending') {
+        requests.push(event.toolName)
+        h.services.approvals.resolve(event.approvalId, 'deny')
+      }
+    })
+    h.services.store.settings.update({ permissionPreset: preset })
+    await h.send(dm.id, 'Plan the review')
+    expect(decisions.default).toEqual({})
+    for (const key of ['unknown', 'never', 'ask']) expect(decisions[key]).toMatchObject({ hookSpecificOutput: { permissionDecision: 'deny' } })
+    expect(decisions.callbackNever).toMatchObject({ behavior: 'deny' })
+    expect(decisions.callbackAsk).toMatchObject({ behavior: 'deny' })
+    expect(requests).toEqual([...(preset === 'review' ? ['TodoWriteAndPublish'] : []), 'TodoWrite', 'TodoWrite'])
+  })
+
   it('blocks Claude native mutations in Explore only even with an earlier grant', async () => {
     const decisions: Record<string, unknown> = {}
     const dm = setup([async function* ({ options }) {
