@@ -1,8 +1,8 @@
 import type { DashboardReport, ReportInvoke } from '@shared/dashboard-report'
 import { cardFields } from '@shared/dashboard-validation'
-import { initialDashboardCards, type DashboardInvoke } from '@shared/dashboard'
+import { initialDashboardCards, type DashboardInvoke, type LinkedCsvInvoke } from '@shared/dashboard'
 
-type Ops = DashboardInvoke & ReportInvoke
+type Ops = DashboardInvoke & LinkedCsvInvoke & ReportInvoke
 type Handlers = { [C in keyof Ops]: (req: Ops[C]['req']) => Ops[C]['res'] }
 export function dashboardMockHandlers(changed: () => void): Handlers {
   const cards = initialDashboardCards()
@@ -27,6 +27,9 @@ export function dashboardMockHandlers(changed: () => void): Handlers {
     },
     'reports:remove': ({id}) => {reports.delete(id); changed()},
     'dashboard:list': () => structuredClone(cards),
+    'dashboard:choose-csv': () => { throw Error('Open the desktop app to link a local CSV file. You can import a snapshot here.') },
+    'dashboard:add-linked': () => { throw Error('Linked files require the desktop app.') },
+    'dashboard:refresh-linked': () => ({ status: 'failed', message: 'Linked files require the desktop app.' }),
     'dashboard:add': req => {
       if (cards.length >= 200) throw new Error('The dashboard holds 200 cards.')
       const card = { ...cardFields.parse(req), id: crypto.randomUUID(), wide: req.content.kind === 'chart' && !!req.content.series?.length, updatedAt: Date.now() }

@@ -273,7 +273,7 @@ export async function probeCodex(opts: { hasStoredKey: boolean; timeoutMs?: numb
 /** Read only selectable model identities from the bundled CLI's account catalog. */
 export async function listCodexModels(): Promise<ModelInfo[]> {
   const bin = findCodexBinary()
-  if (!bin) return []
+  if (!bin) throw new Error('The Codex CLI is unavailable. Select its default model or retry after restoring the connection.')
   const env = withPathDirs(codexEnv(), bin.pathDirs)
   try {
     return await withCodexMetadata(bin.path, env, 12_000, readCodexModelCatalog)
@@ -289,7 +289,8 @@ export async function listCodexModels(): Promise<ModelInfo[]> {
       slug?: string; display_name?: string; visibility?: string
       service_tiers?: unknown; supported_reasoning_levels?: Array<{ effort?: string }>
     }[] }
-    return (data.models ?? []).flatMap((model) => model.visibility === 'list' && typeof model.slug === 'string' && model.slug
+    if (!Array.isArray(data.models)) throw new Error('Missing Codex model catalog.')
+    return data.models.flatMap((model) => model.visibility === 'list' && typeof model.slug === 'string' && model.slug
       ? [{
         id: model.slug,
         label: typeof model.display_name === 'string' ? model.display_name : model.slug,
@@ -297,7 +298,6 @@ export async function listCodexModels(): Promise<ModelInfo[]> {
         ...codexModelPreferences(model.supported_reasoning_levels?.map(row => row.effort), model.service_tiers)
       }] : [])
   } catch {
-    // Older or offline CLIs can still use a manually selected model or their configured default.
-    return []
+    throw new Error('The Codex model list is unavailable. Retry or use the configured default model.')
   }
 }

@@ -21,16 +21,31 @@ export function codexModelPreferences(efforts: unknown, tiers: unknown): Pick<Mo
   return { ...modelEfforts(efforts), ...(speedTiers.length > 0 && { speedTiers }) }
 }
 
+/** A listing failed; a successful list with no matching capability has a different meaning. */
+export class ModelCatalogUnavailable extends Error {}
+
 /** Keep optional controls tied to this connection and model, including after a restart. */
 export async function checkModelPreferences(
   route: ModelRoute,
   provider: ProviderConfig | undefined,
-  models: (providerId: string) => Promise<ModelInfo[]>
+  models: (providerId: string) => Promise<ModelInfo[]>,
+  purpose: 'selection' | 'turn' = 'selection'
 ) {
   if (route.effort === undefined && route.speed === undefined) return
   if (!provider || !provider.enabled) throw new Error('Choose an enabled provider for these model settings.')
   const modelId = resolveModelId(provider, route.modelId)
-  const model = (await models(provider.id)).find(row => row.id === modelId)
+  let available: ModelInfo[]
+  try {
+    available = await models(provider.id)
+  } catch (error) {
+    // Only a stored, already validated route can survive an unavailable list. A changed
+    // connection or provider default requires fresh confirmation of optional paid tiers.
+    const binding = route.preferencesContext
+    const sameRoute = binding ? binding.modelId === modelId && binding.providerUpdatedAt === provider.updatedAt : Boolean(route.modelId)
+    if (error instanceof ModelCatalogUnavailable && purpose === 'turn' && route.preferencesVersion === 1 && sameRoute) return
+    throw error
+  }
+  const model = available.find(row => row.id === modelId)
   if (route.effort !== undefined && !model?.effortLevels?.includes(route.effort)) {
     throw new Error('This model does not advertise that reasoning effort. Choose an available effort or Provider default.')
   }
@@ -48,5 +63,6 @@ export async function selectedModelRoute(
   const { providerId, modelId, effort, speed } = route
   if (effort === undefined && speed === undefined) return { providerId, modelId }
   await checkModelPreferences(route, provider, models)
-  return { providerId, modelId, ...(effort && { effort }), ...(speed && { speed }), preferencesVersion: 1 }
+  return { providerId, modelId, ...(effort && { effort }), ...(speed && { speed }), preferencesVersion: 1,
+    preferencesContext: { modelId: resolveModelId(provider!, modelId), providerUpdatedAt: provider!.updatedAt } }
 }

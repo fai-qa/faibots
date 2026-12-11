@@ -152,3 +152,14 @@ it('offers connection recovery immediately when the saved connection is unavaila
   expect(control('Manage connections')).toBeDefined()
   expect(mocks.invoke).not.toHaveBeenCalled()
 })
+
+it('keeps confirmed effort and speed when applying an unchanged route while the catalog is offline', async () => {
+  const bot: Bot = { ...researcher, model: { ...researcher.model, preferencesVersion: 1 } }
+  mocks.invoke.mockRejectedValueOnce(Error('Catalog offline'))
+  const close = vi.fn()
+  await act(async () => root.render(<BotModelDialog members={[bot]} onClose={close} />))
+  expect(control('Retry')).toBeDefined()
+  await click('Use this model')
+  expect(mocks.updateBot).not.toHaveBeenCalled()
+  expect(close).toHaveBeenCalledOnce()
+})

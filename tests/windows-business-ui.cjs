@@ -172,24 +172,30 @@ function runDesktop() {
           await fill('input[aria-label="Search apps"]', 'no-such-fixture-app')
           await until(() => evaluate("document.body.textContent.includes('No apps match this search')"), 'search empty state')
           await click('Show all apps')
+          const customBrowser = await invoke('mcp:save', { name: 'Browser', transport: 'http', url: 'http://127.0.0.1:1/custom',
+            enabled: false, disabledTools: [], customInstructions: '' })
           await clickSelector('button[aria-label="Explore Browser"]')
           await click('Add Browser')
           const rows = await until(async () => {
             const rows = await invoke('mcp:list')
-            return rows.some(row => row.server.name === 'browser') && rows
+            return rows.some(row => row.server.name === 'Playwright Browser') && rows
           }, 'saved local browser connector')
-          const browser = rows.find(row => row.server.name === 'browser')
+          const browser = rows.find(row => row.server.name === 'Playwright Browser')
+          assert.deepEqual(rows.find(row => row.server.id === customBrowser.id).server, customBrowser, 'A custom Browser keeps its own settings')
           assert.equal(browser.server.enabled, false, 'Discovery must save the connector off')
           assert.equal(browser.status.state, 'stopped', 'Adding a guide must not launch its command')
-          assert(browser.server.args.includes('@playwright/mcp@0.0.83'), 'Browser tool remains version pinned')
+          assert.deepEqual(browser.server.args, ['-y', '@playwright/mcp@0.0.83', '--isolated'])
+          await until(() => evaluate("document.body.innerText.includes('Browser added · Off')"), 'discovery shows the saved Browser is off')
+          await click('Review bot access')
+          await until(() => exists('[aria-label="Every enabled connector"]'), 'chosen bot connector permissions')
           assert.equal(await requestCount(), 0, 'Settings browsing must not call a model')
-          await clickSelector('button[aria-label="Close settings"]')
-          await until(() => exists('textarea[aria-label="Message fai"]'), 'settings returns to the originating conversation')
+          await until(() => exists('textarea[aria-label="Message fai"]'), 'bot access opens the chosen conversation')
           await key(',', 'Comma', 188, 2)
           await until(() => evaluate(`${query('#settings-heading')}?.textContent==='Apps & connections'`), 'shortcut opens the last settings section')
           await key('Escape', 'Escape', 27)
           await until(() => exists('textarea[aria-label="Message fai"]'), 'Escape leaves settings')
-          receipt.settings = { search: true, categories: true, detail: true, emptyState: true, newConnectorOff: true }
+          receipt.settings = { search: true, categories: true, detail: true, emptyState: true, newConnectorOff: true,
+            browserIsolated: true, customBrowserPreserved: true, browserBotAccess: true }
 
           const chief = (await invoke('bots:list')).find(bot => bot.isPrimary)
           const conv = await invoke('conv:open-dm', { botId: chief.id })

@@ -53,6 +53,7 @@ const LATEST = MIGRATIONS.length
 const TABLES: { name: string; since: number; cols: string[]; order: string }[] = [
   { name: 'workflows', since: WORKFLOW_VERSION, cols: ['id','name','revision','steps','updated_at'], order: 'id' },
   { name: 'workflow_runs', since: WORKFLOW_VERSION, cols: ['id','workflow_id','name','revision','status','started_at','updated_at','snapshot'], order: 'id' },
+  { name: 'dashboard_csv_sources', since: 39, cols: ['card_id','path','filename','recipe','digest','last_successful_at','last_attempt_at','error','generation'], order: 'card_id' },
   { name: 'dashboard_reports', since: 38, cols: ['id','title','summary','created_at','card_count','cards','request_key'], order: 'id' },
   { name: 'dashboard_report_receipts', since: 38, cols: ['request_key'], order: 'request_key' },
   { name: 'dashboard_cards', since: DASHBOARD_VERSION, cols: ['id','title','content','position','wide','updated_at','bot_id','conversation_id','turn_id'], order: 'id' },
@@ -270,6 +271,7 @@ function seed(db: DatabaseSync, v: number): void {
     run(`insert into dashboard_cards(id,title,content,position,wide,updated_at,bot_id,conversation_id,turn_id)
       values (?,?,?,50,1,2,?,?,?)`, `card-${t}`, 'Review progress', JSON.stringify(chart), origin[1]!, origin[0]!, origin[2]!)
     run('insert into dashboard_tool_receipts(invocation,card_id) values (?,?)', JSON.stringify(origin), `card-${t}`)
+    if (v >= 39) run('insert into dashboard_csv_sources values (?,?,?,?,?,?,?,?,?)', `card-${t}`, 'fixture.csv', 'fixture.csv', '{}', 'fixture', 1, 2, null, 0)
   }
   if (v >= USAGE_COVERAGE_VERSION) run('update turns set usage_coverage=? where id=?', 'complete', `turn-${t}`)
 }

@@ -1,22 +1,32 @@
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
-import type { CardFields, DashboardCard, DashboardInvoke } from '@shared/dashboard'
+import type { CardFields, DashboardCard, DashboardInvoke, LinkedCsvInvoke } from '@shared/dashboard'
 import { authoredContent, cardFields, dashboardContent, layoutAction } from '@shared/dashboard-validation'
 import type { EventBus } from '../contracts'
 import { num, str, transaction, type Db, type Row } from '../store/db'
 import { defineTool, errorResult, textResult } from '../tools/define'
 
-type Handlers = { [C in keyof DashboardInvoke]: (req: DashboardInvoke[C]['req']) => DashboardInvoke[C]['res'] }
+type Handlers = { [C in Exclude<keyof DashboardInvoke, keyof LinkedCsvInvoke>]: (req: DashboardInvoke[C]['req']) => DashboardInvoke[C]['res'] }
+
+const cardSelect = `select c.*, s.filename, s.last_successful_at, s.last_attempt_at, s.error as source_error
+  from dashboard_cards c left join dashboard_csv_sources s on s.card_id=c.id`
+
+export function getDashboardCard(db: Db, id: string): DashboardCard | undefined {
+  const row = db.prepare(cardSelect + ' where c.id=?').get(id)
+  return row && record(row)
+}
 
 function record(row: Row): DashboardCard {
   return {
     id: str(row.id), title: str(row.title), wide: !!row.wide, updatedAt: num(row.updated_at),
     content: dashboardContent.parse(JSON.parse(str(row.content))),
+    ...(row.filename && { linkedSource: { filename: str(row.filename), lastSuccessfulAt: num(row.last_successful_at),
+      lastAttemptAt: num(row.last_attempt_at), ...(row.source_error && { error: str(row.source_error) }) } }),
     ...(row.bot_id && { origin: { botId: str(row.bot_id), conversationId: str(row.conversation_id), turnId: str(row.turn_id) } })
   }
 }
 
-function addCard(db: Db, fields: CardFields, origin?: DashboardCard['origin']): string {
+export function addCard(db: Db, fields: CardFields, origin?: DashboardCard['origin']): string {
   if (num(db.prepare('select count(*) as count from dashboard_cards').get()?.count) >= 200) {
     throw new Error('The dashboard holds 200 cards. Remove a card before adding another.')
   }
@@ -29,7 +39,7 @@ function addCard(db: Db, fields: CardFields, origin?: DashboardCard['origin']): 
 
 export function dashboardHandlers(db: Db, bus: EventBus): Handlers {
   return {
-    'dashboard:list': () => db.prepare('select * from dashboard_cards order by position,id').all().map(record),
+    'dashboard:list': () => db.prepare(cardSelect + ' order by c.position,c.id').all().map(record),
     'dashboard:add': req => {
       const fields = cardFields.parse(req)
       const id = transaction(db, () => addCard(db, fields))
@@ -38,6 +48,8 @@ export function dashboardHandlers(db: Db, bus: EventBus): Handlers {
     },
     'dashboard:edit': req => {
       const { id, fields } = z.object({ id: z.string().min(1).max(128), fields: cardFields }).parse(req)
+      if (db.prepare('select 1 from dashboard_csv_sources where card_id=?').get(id))
+        throw new Error('Refresh this linked chart from its CSV file.')
       const result = db.prepare('update dashboard_cards set title=?, content=?, updated_at=max(updated_at+1,?) where id=? and bot_id is null')
         .run(fields.title, JSON.stringify(fields.content), Date.now(), id)
       if (!result.changes) throw new Error('This card is unavailable for manual editing. Use its source chat to update a bot-authored card.')

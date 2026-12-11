@@ -50,6 +50,22 @@ describe('IPC handlers', () => {
       store.close()
     }
   })
+  it('validates optional workspace defaults before future bots can inherit a confirmation', async () => {
+    const store = openStore(':memory:', { homeDir: tmpdir() })
+    try {
+      const provider = store.providers.save({ kind: 'codex', label: 'Fixture', enabled: true, defaultModelId: 'one', hasApiKey: false })
+      const models = vi.fn(async () => [{ id: 'one', label: 'One', supportsTools: true, speedTiers: ['fast'] }])
+      const handlers = buildHandlers({ store, providers: { models }, bus: { emit: vi.fn() } } as unknown as Services, () => null)
+      const forged = { providerId: provider.id, modelId: '', speed: 'ultrafast' as const, preferencesVersion: 1 as const }
+      await expect(handlers['settings:update']({ defaultModel: forged })).rejects.toThrow('speed')
+      expect(store.settings.get().defaultModel).toBeNull()
+      await handlers['settings:update']({ defaultModel: { ...forged, speed: 'fast' } })
+      expect(store.settings.get().defaultModel).toMatchObject({ speed: 'fast', preferencesContext: { modelId: 'one', providerUpdatedAt: provider.updatedAt } })
+    } finally {
+      store.close()
+    }
+  })
+
   it('cover exactly the allowlisted invoke channels, and register only those', () => {
     const store = openStore(':memory:', { homeDir: tmpdir() })
     try {

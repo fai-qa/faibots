@@ -85,7 +85,7 @@ export function visibleToolLabel(toolName: string, title?: string): string {
 /** Fallback title when a tool-call entry has none. */
 export function toolTitle(name: string): string {
   const mcp = parseMcpName(name)
-  if (mcp) return `Using ${mcp.server}`
+  if (mcp) return /^[a-f0-9]{32}$/.test(mcp.tool) ? 'Connected app' : `Using ${mcp.server}`
   const titles: Record<string, string> = {
     ask_user: 'Asking you a question',
     publish_dashboard_report: 'Publishing a report to Library',
@@ -117,7 +117,7 @@ export function plainApprovalSummary(summary: string): string {
 /** "Allow Atlas to …?" */
 export function approvalQuestion(botName: string, toolName: string): string {
   const mcp = parseMcpName(toolName)
-  if (mcp) return `Allow ${botName} to use ${mcp.server}?`
+  if (mcp) return /^[a-f0-9]{32}$/.test(mcp.tool) ? `Allow ${botName} to take this action?` : `Allow ${botName} to use ${mcp.server}?`
   switch (toolName) {
     case 'save_dashboard_card':
       return `Allow ${botName} to save this dashboard card?`

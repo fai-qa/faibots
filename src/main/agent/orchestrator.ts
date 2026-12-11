@@ -839,7 +839,7 @@ export class Orchestrator implements Runtime, CollabRuntime {
     try {
       const selected = providers.resolve(bot.model)
       if (bot.model.speed !== undefined || bot.model.preferencesVersion === 1) {
-        await checkModelPreferences(bot.model, selected.provider, providers.models)
+        await checkModelPreferences(bot.model, selected.provider, id => providers.models(id, { background: true }), 'turn')
       }
       route = selected
     } catch (err) {

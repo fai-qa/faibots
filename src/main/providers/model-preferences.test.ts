@@ -7,7 +7,7 @@ import { createNativeEngine } from '../agent/native-engine'
 import { createHarness } from '../agent/testing/fakes'
 import { readCodexModelCatalog } from './codex-account'
 import { claudeCodeModelList } from './models'
-import { checkModelPreferences, codexSpeedConfig, selectedModelRoute } from './model-preferences'
+import { checkModelPreferences, codexSpeedConfig, ModelCatalogUnavailable, selectedModelRoute } from './model-preferences'
 
 it('lists only selectable, advertised controls for each subscription model', async () => {
   const codex = await readCodexModelCatalog(async () => ({ data: [
@@ -29,9 +29,17 @@ it('lists only selectable, advertised controls for each subscription model', asy
 
 it('reopens the saved route and sends its model and effort through the native Anthropic adapter', async () => {
   const home = mkdtempSync(join(tmpdir(), 'faibots-model-prefs-'))
+  let catalogDown = false
+  let catalogReads = 0
   const requests: Array<{ model: string; output_config: { effort: string }; speed?: string }> = []
   const server = createServer(async (req, res) => {
     if (req.url?.startsWith('/v1/models')) {
+      catalogReads++
+      if (catalogDown) {
+        res.writeHead(503, { 'content-type': 'application/json', 'x-should-retry': 'false' })
+          .end(JSON.stringify({ type: 'error', error: { type: 'overloaded_error', message: 'Catalog unavailable' } }))
+        return
+      }
       const data = [{
         id: 'fixture-reviewer', display_name: 'Reviewer', max_tokens: 2048,
         capabilities: { effort: { supported: true, low: { supported: true }, high: { supported: true } } }
@@ -73,7 +81,8 @@ it('reopens the saved route and sends its model and effort through the native An
     })
     const model = { providerId: provider.id, modelId: 'fixture-reviewer', effort: 'low' as const }
     const chosen = await selectedModelRoute(model, provider, h.providers.models)
-    expect(chosen).toEqual({ ...model, preferencesVersion: 1 })
+    expect(chosen).toEqual({ ...model, preferencesVersion: 1,
+      preferencesContext: { modelId: 'fixture-reviewer', providerUpdatedAt: provider.updatedAt } })
     await expect(checkModelPreferences({ ...model, speed: 'fast' }, provider, h.providers.models)).rejects.toThrow('speed')
     const bot = h.bot('Reviewer', { model: chosen })
     const chat = h.runtime.openDm(bot.id)
@@ -82,7 +91,15 @@ it('reopens the saved route and sends its model and effort through the native An
     h = open()
     h.services.secrets.setProviderKey(provider.id, 'local-fixture-only')
     expect(h.services.store.bots.get(bot.id)?.model).toEqual(chosen)
+    // Cold start: a best-effort metadata read fails while message generation still works.
+    catalogDown = true
+    expect(await h.providers.modelInfo(provider.id, model.modelId)).toBeUndefined()
+    await expect(selectedModelRoute(chosen, provider, h.providers.models)).rejects.toBeInstanceOf(ModelCatalogUnavailable)
+    const beforeTurn = catalogReads
     await h.send(chat.id, 'Review the deliveries.')
+    expect(catalogReads).toBe(beforeTurn)
+    catalogDown = false
+    await h.providers.models(provider.id)
     expect(h.transcript(chat.id)).toContain('reviewer: Delivery review saved.')
     expect(requests).toHaveLength(1)
     expect(requests[0]).toMatchObject({ model: 'fixture-reviewer', output_config: { effort: 'low' } })
@@ -106,5 +123,25 @@ it('reopens the saved route and sends its model and effort through the native An
     server.closeAllConnections()
     await new Promise<void>(resolve => server.close(() => resolve()))
     rmSync(home, { recursive: true, force: true, maxRetries: 3 })
+  }
+})
+
+it('only falls back for confirmed turns on the same model and connection, and never for a successful empty list', async () => {
+  const h = createHarness()
+  try {
+    const provider = h.providers.save({ kind: 'codex', label: 'Fixture', enabled: true, defaultModelId: 'one' })
+    const confirmed = await selectedModelRoute({ providerId: provider.id, modelId: '', speed: 'fast' }, provider,
+      async () => [{ id: 'one', label: 'One', supportsTools: true, speedTiers: ['fast'] }])
+    const unavailable = async (): Promise<never> => { throw new ModelCatalogUnavailable('Catalog offline') }
+    await expect(checkModelPreferences(confirmed, provider, unavailable, 'turn')).resolves.toBeUndefined()
+    for (const changed of [{ ...provider, defaultModelId: 'two' }, { ...provider, updatedAt: provider.updatedAt + 1 }]) {
+      await expect(checkModelPreferences(confirmed, changed, unavailable, 'turn')).rejects.toThrow('Catalog offline')
+    }
+    await expect(checkModelPreferences({ ...confirmed, preferencesVersion: undefined }, provider, unavailable, 'turn')).rejects.toThrow('Catalog offline')
+    await expect(checkModelPreferences(confirmed, provider, async () => [], 'turn')).rejects.toThrow('speed')
+    await expect(selectedModelRoute(confirmed, provider, unavailable)).rejects.toThrow('Catalog offline')
+  } finally {
+    await h.runtime.shutdown()
+    h.cleanup()
   }
 })

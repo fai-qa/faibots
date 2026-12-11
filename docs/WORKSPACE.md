@@ -24,6 +24,8 @@ Open **More options** for effort and speed when your model supports them, or to 
 
 For one specialist, open its **Tools** tab and choose **Bot permission mode**. The stricter workspace or bot mode applies. Individual tool settings are kept when you switch. Choose **Use workspace mode** to remove the bot-specific choice.
 
+A pending approval shows the active permission mode. Select it to open **Settings → Permissions**. On a browser request, review the proposed action, such as opening a site, selecting a filter or submitting text. **Allow once** applies to that call. **Deny** leaves the action undone.
+
 To add public documentation, a work account or a plugin to that bot, follow [Connect your work apps](CONNECTIONS.md).
 
 ## Arrange the sidebar
@@ -68,6 +70,10 @@ Open **Schedule**, choose the bot and click the plus on the date you want. Name 
 A dashboard card can show a note, a number with a unit, a chart, or live workspace activity. Use **Add card** to enter a value yourself. To create a chart from a conversation, give the bot the figures and say what the axes mean. For the chart below, ask for grouped bars comparing four weeks of planned deliveries (40, 48, 52, 60) and actual deliveries (38, 46, 54, 58). Ask for a separate attainment card. It should show 196 out of 200, or 98%. Use the arrow keys on the chart to inspect each week, or expand **Chart values** for a table. Use bars, lines or areas for comparisons and trends. Use a donut to show how parts contribute to one total. A bot-authored card is a saved result. Follow its source chat to request a revision. Live activity cards update from the workspace.
 
 ![A dashboard chart created through a faibots conversation](media/workspace-dashboard.png)
+
+**Refresh** reloads the board, its live workspace feeds and any linked CSV charts. Activity, upcoming runs and usage also update after relevant workspace events. Under **Import CSV**, use **Link a CSV file** to keep a chart connected to a file on this computer. While the dashboard is visible, fai checks the file once a minute and applies the saved columns, grouping and filters. If the file is missing or the columns have changed, the chart keeps its last successful values and shows the problem.
+
+A **Saved snapshot** keeps the figures last saved by you or a bot. To update a bot’s card, choose **Ask for an update** and send the draft in its source chat. Each published Library report keeps the snapshot you shared.
 
 ## Import data and publish a report
 

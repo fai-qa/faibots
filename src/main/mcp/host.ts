@@ -3,6 +3,7 @@
 // is restarted with backoff. Bots see tools as mcp__<server>__<tool>.
 
 import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto'
+import { browserActionSummary } from './browser-action'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
@@ -460,6 +461,8 @@ export function createMcpHost(deps: {
         defaultPermission: 'ask',
         activityLabel: `Using ${server.name}`,
         summarize: (input) => {
+          const browserAction = browserActionSummary(tool.name, input)
+          if (browserAction) return browserAction
           const args = JSON.stringify(input ?? {})
           return `Use ${tool.name} on ${server.name}${args === '{}' ? '' : ` with ${args.length > 500 ? `${args.slice(0, 500)}…` : args}`}`
         },

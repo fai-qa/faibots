@@ -27,12 +27,12 @@ export function encryptionAvailable(): boolean {
 
 export async function pickFiles(
   win: BrowserWindow | null,
-  opts: { title?: string; filters?: { name: string; extensions: string[] }[]; directories?: boolean }
+  opts: { title?: string; filters?: { name: string; extensions: string[] }[]; directories?: boolean; single?: boolean }
 ): Promise<string[]> {
   // Windows and Linux cannot show one dialog for both files and folders, so the caller picks.
   const options: Electron.OpenDialogOptions = {
     title: opts.title ?? (opts.directories ? 'Choose folders' : 'Choose files'),
-    properties: [opts.directories ? 'openDirectory' : 'openFile', 'multiSelections'],
+    properties: opts.single ? ['openFile'] : [opts.directories ? 'openDirectory' : 'openFile', 'multiSelections'],
     ...(!opts.directories && { filters: opts.filters })
   }
   const result = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options)

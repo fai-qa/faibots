@@ -220,6 +220,7 @@ export function createToolRegistry(deps: {
             decision = await deps.approvals.request({
               ctx,
               toolName: name,
+                ...(isConnector && { toolLabel: deps.secrets.redact(def.activityLabel) }),
               summary: deps.secrets.redact(summary),
               toolInput: redactDeep(input, deps.secrets.redact)
             })

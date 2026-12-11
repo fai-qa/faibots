@@ -38,6 +38,8 @@ export interface ModelRoute {
   speed?: 'fast' | 'ultrafast'
   /** Present on preferences saved against this model's catalog. Older effort settings retain their original behavior. */
   preferencesVersion?: 1
+  /** Effective model and connection when these preferences were verified, for temporary catalog outages. */
+  preferencesContext?: { modelId: string; providerUpdatedAt: number }
 }
 
 export interface Bot {
@@ -191,6 +193,8 @@ export type ApprovalDecision = 'allow_once' | 'always' | 'deny' | 'never'
 export interface ApprovalInfo {
   approvalId: Id
   toolName: string
+  /** Connector display label captured when the request was made. */
+  toolLabel?: string
   /** What will happen, in plain words: "Run `npm test` in C:\\work". */
   summary: string
   /** Raw input for the details expander. */

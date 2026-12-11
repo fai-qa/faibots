@@ -32,8 +32,8 @@ export function useInsightRefresh(source: 'board' | 'activity' | 'usage') {
   return { version, refresh }
 }
 
-export function InsightPage({ title, controls, children, refresh }: {
-  title: string; controls?: ReactNode; children: ReactNode; refresh: () => void
+export function InsightPage({ title, controls, children, refresh, refreshHint, refreshing = false }: {
+  title: string; controls?: ReactNode; children: ReactNode; refresh: () => void; refreshHint?: string; refreshing?: boolean
 }) {
   return <section aria-label={title} className="@container min-w-0 flex-1 overflow-y-auto bg-pane">
     <div className="drag h-8" />
@@ -41,7 +41,8 @@ export function InsightPage({ title, controls, children, refresh }: {
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-5">
         <h1 className="text-[28px] font-semibold leading-tight tracking-tight">{title}</h1>
         <div className="flex flex-wrap items-center gap-2">{controls}
-          <Button size="sm" icon={RefreshCw} onClick={refresh} aria-label={`Refresh ${title.toLowerCase()}`}>Refresh</Button>
+          <Button size="sm" icon={RefreshCw} onClick={refresh} title={refreshHint} aria-description={refreshHint}
+            disabled={refreshing} aria-busy={refreshing} aria-label={`Refresh ${title.toLowerCase()}`}>{refreshing ? 'Refreshing…' : 'Refresh'}</Button>
         </div>
       </header>
       {children}

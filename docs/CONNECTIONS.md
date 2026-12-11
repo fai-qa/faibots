@@ -42,7 +42,11 @@ Prompts and selected context go to the model you choose. Connected services rece
 
 ## Browser and custom connections
 
-The Browser guide adds a pinned Microsoft Playwright MCP configuration. It starts disabled; review it under Your connections before turning it on. Node.js and the browser tool's dependencies are required. This is separate from faibots' generated HTML preview.
+Open **Marketplace → Apps → Browser**. Choose **Add Browser**, open **Review browser setup**, then choose **Connect and check browser tools**. Install Node.js and Google Chrome first. The initial connection downloads the pinned Microsoft Playwright MCP package through npm. A ready status shows how many tools it discovered. [Microsoft Playwright MCP guide](https://github.com/microsoft/playwright-mcp)
+
+New connections open Chrome in an isolated session. Closing the browser session clears its cookies and sign-ins. Earlier saved presets keep their dedicated persistent profile. Both run separately from your personal Chrome tabs. A custom connection with the name “browser” stays available under **Your connections**.
+
+Choose a bot under **Bot access**. **Review bot access** opens its Connectors tab, where you can grant or remove Browser. Ask it to open a chosen page, take a page snapshot, click a filter and read the resulting rows. **Configured tools** asks by default and honors individual overrides. **Review actions** asks for every browser call. **Explore only** withholds browser tools, including snapshots. Denying a call leaves that action unexecuted.
 
 Use **Add MCP server** for a team-provided MCP endpoint, local command or imported configuration. A custom HTTPS MCP server can use browser OAuth when it supports compatible public-client discovery and registration. Servers with other authentication requirements can use headers. SSE and local command connections retain their existing setup paths.
 

@@ -411,7 +411,7 @@ export interface ApprovalService {
    * Post an approval card into the conversation and wait for the user's decision.
    * Resolves 'deny' if the signal aborts.
    */
-  request(input: { ctx: ToolContext; toolName: string; summary: string; toolInput: unknown }): Promise<ApprovalDecision>
+  request(input: { ctx: ToolContext; toolName: string; toolLabel?: string; summary: string; toolInput: unknown }): Promise<ApprovalDecision>
   resolve(approvalId: Id, decision: ApprovalDecision): void
   /**
    * Hear when a card is posted ('pending') and when it is answered or expires. The runtime uses it

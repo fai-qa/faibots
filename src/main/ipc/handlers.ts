@@ -5,6 +5,7 @@ import { calendarHistory } from '../routines/calendar-history'
 import { workflowHandlers } from '../workflows/service'
 import { contentLibraryHandlers } from '../content-library/files'
 import { reportHandlers } from '../dashboard/reports'
+import { linkedCsvHandlers } from '../dashboard/linked-csv'
 import { dashboardHandlers } from '../dashboard/dashboard'
 import { taskMetadataHandlers } from '../activity/task-metadata'
 import { listActivity } from '../activity/activity'
@@ -36,6 +37,7 @@ type HandlerTable = { [C in InvokeChannel]: Handler<C> }
 export function buildHandlers(s: Services, getWindow: () => BrowserWindow | null): HandlerTable {
   const emitBots = () => s.bus.emit('bots:changed', { bots: s.store.bots.list() })
   const pendingModelChanges = new Map<string, symbol>()
+  let defaultModelChange = 0
 
   // The journey repositories live on the concrete PlatformStore (added in M1a); the base
   // Store contract does not declare them, so narrow once for the journey channels below.
@@ -44,6 +46,12 @@ export function buildHandlers(s: Services, getWindow: () => BrowserWindow | null
   return {
     ...workflowHandlers(s, store),
     ...dashboardHandlers(store.db, s.bus),
+    ...linkedCsvHandlers(store.db, s.bus, async () => {
+      const win = getWindow()
+      if (!win || win.isDestroyed()) throw new Error('Open faibots to choose a CSV file.')
+      const files = await pickFiles(win, { title: 'Link a local CSV file', filters: [{ name: 'CSV files', extensions: ['csv'] }], single: true })
+      return files[0]
+    }),
     ...reportHandlers(store.db, s.bus),
     ...contentLibraryHandlers(store.db),
     'preview:html-open': (request) => {
@@ -299,7 +307,16 @@ export function buildHandlers(s: Services, getWindow: () => BrowserWindow | null
 
     // Settings
     'settings:get': () => s.store.settings.get(),
-    'settings:update': (patch) => {
+    'settings:update': async (patch) => {
+      if (patch.defaultModel !== undefined) {
+        const choice = ++defaultModelChange
+        if (patch.defaultModel) {
+          const route = patch.defaultModel
+          const model = await selectedModelRoute(route, store.providers.get(route.providerId), id => s.providers.models(id))
+          if (choice !== defaultModelChange) throw new Error('A newer default model replaced this choice.')
+          patch = { ...patch, defaultModel: model }
+        }
+      }
       const settings = s.store.settings.update(patch)
       s.bus.emit('settings:changed', { settings })
       return settings

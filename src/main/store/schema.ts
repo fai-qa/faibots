@@ -424,5 +424,13 @@ export const MIGRATIONS: string[] = [
       card_count integer not null, cards text not null, request_key text not null unique
     );
     create table dashboard_report_receipts (request_key text primary key);
+  `,
+  /* 39: explicit local CSV links. Imported dashboard snapshots keep their existing behavior. */ `
+    create table dashboard_csv_sources (
+      card_id text primary key references dashboard_cards(id) on delete cascade,
+      path text not null, filename text not null, recipe text not null, digest text not null,
+      last_successful_at integer not null, last_attempt_at integer not null, error text,
+      generation integer not null default 0
+    );
   `
 ]

@@ -22,6 +22,7 @@ import {
   type ListedModel
 } from './models'
 import { ProviderError, type ModelAdapter } from './types'
+import { ModelCatalogUnavailable } from './model-preferences'
 
 const MODEL_CACHE_MS = 10 * 60_000
 
@@ -39,6 +40,8 @@ export interface RuntimeProviders extends ProviderService {
   resolve(route: ModelRoute): ResolvedRoute
   /** A native-engine adapter (anthropic, openai, google, xai, openai-compatible). */
   adapterFor(provider: ProviderConfig): ModelAdapter
+  /** A background lookup can reuse a brief failure cooldown. User-triggered requests can retry immediately. */
+  models(id: string, options?: { background: boolean }): Promise<ModelInfo[]>
   /** Listed details of one model (context window…), from a cached list; undefined when unknown. */
   modelInfo(providerId: string, modelId: string): Promise<ListedModel | undefined>
   /** The stored key of a provider (main process only; never sent to the renderer or logged). */
@@ -73,10 +76,12 @@ export function createProviderService(deps: ProviderServiceDeps): RuntimeProvide
     codex: (hasStoredKey: boolean) => probeCodex({ hasStoredKey })
   }
   const cache = new Map<string, { at: number; models: ListedModel[] }>()
+  const failedCatalogs = new Map<string, { retryAt: number; error: ModelCatalogUnavailable }>()
   const catalogRevision = new Map<string, symbol>()
   const invalidateCatalog = (id: string) => {
     catalogRevision.set(id, Symbol())
     cache.delete(id)
+    failedCatalogs.delete(id)
   }
 
   const changed = () => deps.bus.emit('providers:changed', { at: Date.now() })
@@ -134,12 +139,23 @@ export function createProviderService(deps: ProviderServiceDeps): RuntimeProvide
     }
   }
 
-  const cachedModels = async (provider: ProviderConfig): Promise<ListedModel[]> => {
+  const cachedModels = async (provider: ProviderConfig, background: boolean): Promise<ListedModel[]> => {
     const hit = cache.get(provider.id)
     if (hit && Date.now() - hit.at < MODEL_CACHE_MS) return hit.models
+    const failed = failedCatalogs.get(provider.id)
+    if (background && failed && Date.now() < failed.retryAt) throw failed.error
     const revision = catalogRevision.get(provider.id)
-    const models = await fetchModels(provider)
+    let models: ListedModel[]
+    try {
+      models = await fetchModels(provider)
+    } catch (cause) {
+      if (revision !== catalogRevision.get(provider.id)) throw new ProviderError('The model provider changed. Open its model list again.')
+      const error = new ModelCatalogUnavailable(cause instanceof Error ? cause.message : 'The provider model list is unavailable.')
+      failedCatalogs.set(provider.id, { retryAt: Date.now() + 60_000, error })
+      throw error
+    }
     if (revision !== catalogRevision.get(provider.id)) throw new ProviderError('The model provider changed. Open its model list again.')
+    failedCatalogs.delete(provider.id)
     cache.set(provider.id, { at: Date.now(), models })
     return models
   }
@@ -216,9 +232,9 @@ export function createProviderService(deps: ProviderServiceDeps): RuntimeProvide
       }
     },
 
-    async models(id) {
+    async models(id, options) {
       const provider = getProvider(id)
-      return (await cachedModels(provider)).map(strip)
+      return (await cachedModels(provider, options?.background ?? false)).map(strip)
     },
 
     resolve(route) {
@@ -257,14 +273,12 @@ export function createProviderService(deps: ProviderServiceDeps): RuntimeProvide
     async modelInfo(providerId, modelId) {
       const provider = deps.store.providers.get(providerId)
       if (!provider || provider.kind === 'claude-code' || provider.kind === 'codex') return undefined
-      const revision = catalogRevision.get(provider.id)
       try {
-        return (await cachedModels(provider)).find((m) => m.id === modelId)
+        return (await cachedModels(provider, true)).find((m) => m.id === modelId)
       } catch (err) {
         console.warn(`[providers] could not list models of ${provider.label}:`, err instanceof Error ? err.message : String(err))
-        // Remember the failure briefly so every turn does not wait on a dead endpoint.
-        if (revision === catalogRevision.get(provider.id)) cache.set(provider.id, { at: Date.now() - MODEL_CACHE_MS + 60_000, models: [] })
-        return undefined
+        // Older metadata is still useful for context sizing. It cannot validate a new preference.
+        return cache.get(providerId)?.models.find(model => model.id === modelId)
       }
     },
 

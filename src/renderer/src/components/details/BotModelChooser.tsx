@@ -162,6 +162,11 @@ function ProviderModelChoices({ provider, bot, route, onRoute, saving, onSaving,
   }
   const save = async () => {
     if (!effective || pending.current) return
+    if (error && route.providerId === bot.model.providerId && route.modelId === bot.model.modelId
+      && route.effort === bot.model.effort && route.speed === bot.model.speed) {
+      onClose()
+      return
+    }
     if (legacyEffort) {
       if (route.speed === bot.model.speed) onClose()
       else setSaveError('Reset the saved effort or select an available effort before changing speed.')
