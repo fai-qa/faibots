@@ -47,6 +47,9 @@ const ESCALATION_VERSION = MIGRATIONS.indexOf(ESCALATION_SCHEMA) + 1
 const WORK_PAGE_VERSION = 22
 const RESULT_REQUEST_VERSION = 19
 const LATEST = MIGRATIONS.length
+// A real upgrade may flush up to LATEST WAL commits on a shared Windows disk.
+// Keep the longer budget local to these file-backed integration tests.
+const DISK_TIMEOUT = 20_000
 
 // Every user-data table, the version that introduced it, and the columns we seed and hash
 // (new columns are included only when comparing a version that already contains them).
@@ -315,11 +318,15 @@ function build(path: string, version: number): DatabaseSync {
   try {
     db.exec('pragma journal_mode = wal')
     db.exec('pragma foreign_keys = on')
-    for (let v = 1; v <= version; v++) {
-      migrate(db, MIGRATIONS.slice(0, v))
-      transaction(db, () => seed(db, v))
-    }
-    return db
+    // Build each disposable starting point with one durable commit. migrate uses
+    // nested savepoints. The upgrade or rollback being tested runs after commit.
+    transaction(db, () => {
+      for (let v = 1; v <= version; v++) {
+        migrate(db, MIGRATIONS.slice(0, v))
+        seed(db, v)
+      }
+    })
+    return track(db)
   } catch (error) {
     db.close()
     throw error
@@ -335,9 +342,11 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
 })
 
-describe('migration rehearsal (disposable data)', () => {
+describe('migration rehearsal (disposable data)', { timeout: DISK_TIMEOUT }, () => {
   it('upgrades a chain of populated versions to latest without losing or altering rows', () => {
-    const db = track(build(join(dir, 'chain.db'), LATEST - 1))
+    const db = build(join(dir, 'chain.db'), LATEST - 1)
+    expect(db.isTransaction).toBe(false)
+    expect(db.prepare('pragma synchronous').get()).toEqual({ synchronous: 2 })
     expect(schemaVersion(db)).toBe(LATEST - 1)
     const before = snapshot(db, LATEST - 1)
     for (const t of TABLES.filter((x) => x.since <= LATEST - 1)) expect(before.counts[t.name]).toBeGreaterThan(0)
@@ -357,12 +366,13 @@ describe('migration rehearsal (disposable data)', () => {
   })
 
   it('reopens the fully populated current schema without altering any user table', () => {
-    const path = join(dir, 'current.db'), db = track(build(path, LATEST))
+    const path = join(dir, 'current.db'), db = build(path, LATEST)
     const before = snapshot(db, LATEST)
     for (const table of TABLES) expect(before.counts[table.name]).toBeGreaterThan(0)
     assertClean(db)
     db.close()
     const reopened = track(openDatabase(path))
+    expect(reopened.prepare('pragma synchronous').get()).toEqual({ synchronous: 2 })
     expect(schemaVersion(reopened)).toBe(LATEST)
     expect(snapshot(reopened, LATEST)).toEqual(before)
     const fixture = `v${LATEST}`
@@ -378,7 +388,7 @@ describe('migration rehearsal (disposable data)', () => {
   })
 
   it.each(Array.from({ length: LATEST }, (_, v) => v))('upgrades from version %i to latest cleanly', (from) => {
-    const db = track(build(join(dir, `from-${from}.db`), from))
+    const db = build(join(dir, `from-${from}.db`), from)
     expect(schemaVersion(db)).toBe(from)
     const before = snapshot(db, from)
     migrate(db)
@@ -388,10 +398,11 @@ describe('migration rehearsal (disposable data)', () => {
   })
 
   it('rolls back a failing last migration, keeps data, then succeeds with the correct list', () => {
-    const db = track(build(join(dir, 'fail.db'), LATEST - 1))
+    const db = build(join(dir, 'fail.db'), LATEST - 1)
     const before = snapshot(db, LATEST - 1)
     const broken = [...MIGRATIONS.slice(0, LATEST - 1), 'create table partial_change (a integer); insert into no_such_table values (1);']
-    expect(() => migrate(db, broken)).toThrow()
+    expect(() => migrate(db, broken)).toThrow(/no such table: no_such_table/)
+    expect(db.isTransaction).toBe(false)
     expect(schemaVersion(db)).toBe(LATEST - 1)
     expect(db.prepare(`select name from sqlite_master where name = 'partial_change'`).all()).toEqual([])
     expect(snapshot(db, LATEST - 1)).toEqual(before)
