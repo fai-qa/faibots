@@ -49,9 +49,9 @@ export function GeneralSection() {
         <SettingRow title="Notifications" description="Show a desktop notification when a bot finishes or is waiting for you. Each bot can turn this off.">
           <Toggle label="Notifications" checked={s.notifications.enabled} onChange={(enabled) => void saveSettings({ notifications: { ...s.notifications, enabled } })} />
         </SettingRow>
-        <SettingRow title="Play sound for notifications" description="A short sound when a notification shows up.">
+        <SettingRow title="Play a sound for approval requests" description="Reply notifications stay silent.">
           <Toggle
-            label="Play sound for notifications"
+            label="Play a sound for approval requests"
             checked={s.notifications.sound}
             disabled={!s.notifications.enabled}
             onChange={(sound) => void saveSettings({ notifications: { ...s.notifications, sound } })}

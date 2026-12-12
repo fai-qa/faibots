@@ -26,7 +26,7 @@ async function until(check, label) {
 }
 
 async function desktop() {
-  const { app, BrowserWindow, nativeTheme, screen, shell } = require('electron')
+  const { app, BrowserWindow, nativeTheme, Notification, screen, shell } = require('electron')
   const profile = process.argv.at(-1)
   const restore = process.argv.includes('--verify-dock')
   assert.equal(dirname(resolve(profile)), resolve(tmpdir()))
@@ -34,6 +34,13 @@ async function desktop() {
   useProfile(app, profile)
   app.setAsDefaultProtocolClient = () => { throw Error('Unexpected protocol registration') }
   shell.openExternal = async () => { throw Error('Unexpected external action') }
+  // Exercise the dispatch path even on runners with toasts disabled. Inspect
+  // the Electron object without writing test messages to notification history.
+  const notifications = []
+  Notification.isSupported = () => true
+  Notification.prototype.show = function () {
+    notifications.push({ title: this.title, body: this.body, silent: this.silent })
+  }
   delete process.env.ELECTRON_RENDERER_URL
   const first = release(), second = release()
   let count = 0
@@ -57,6 +64,7 @@ async function desktop() {
     view.once('did-finish-load', async () => {
       try {
         await until(() => run('Boolean(document.querySelector(\'textarea[aria-label="Message fai"]\'))'), 'initial chat')
+        await invoke('settings:update', { notifications: { enabled: true, sound: false } })
         const provider = await invoke('providers:save', {kind:'openai-compatible',label:'Local demo',baseUrl:url,defaultModelId:'local-measure',enabled:true})
         if (restore) {
           const settings=await invoke('settings:get')
@@ -158,6 +166,9 @@ async function desktop() {
         key('Enter')
         await until(()=>panel('!!document.querySelector(".review-link")'),'full-app permission review')
         assert(!main.isVisible())
+        assert.equal(notifications.length, 1)
+        assert.equal(notifications[0].title, 'Dispatch needs your OK')
+        assert.equal(notifications[0].silent, true, 'Muted approvals must stay silent')
         await panel('document.querySelector(".full-chat").click()')
         await until(() => run('!!document.querySelector(\'textarea[aria-label="Message Dispatch"]\')'), 'explicit full-chat routing')
         assert(main.isVisible())
@@ -167,6 +178,7 @@ async function desktop() {
         main.hide()
         await invoke('approval:resolve',{approvalId:pending.approval.approvalId,decision:'allow_once'})
         await until(() => panel('document.querySelector(".excerpt")?.textContent === ' + JSON.stringify(result)), 'actual completed reply')
+        assert.deepEqual(notifications.slice(1), [{ title: 'Dispatch replied', body: result, silent: true }])
         assert(await panel('window.eventsSeen.some(s=>s.items.some(i=>i.detail==="Saving a dashboard card"))'))
         assert(!(await panel('JSON.stringify(window.eventsSeen.filter(s=>!s.chat))')).includes(secretQuestion))
         assert(!main.isVisible(), 'Background completion does not raise the chat')
@@ -207,6 +219,7 @@ async function desktop() {
         second.done()
         await until(() => panel('document.querySelector(".excerpt")?.textContent === "Reply ready"'), 'completion with previews disabled')
         assert(!(await panel('document.body.textContent')).includes('Confidential'))
+        assert.deepEqual(notifications.slice(2), [{ title: 'Dispatch replied', body: 'Open faibots to read the reply.', silent: true }])
         await invoke('bots:update',{id:specialist.id,patch:{notify:false}})
         await until(()=>!popup(),'muted bot disappears from desktop')
         await invoke('bots:update',{id:specialist.id,patch:{notify:true}})
