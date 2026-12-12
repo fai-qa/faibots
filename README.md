@@ -8,9 +8,9 @@ faibots is an open-source (MIT) Windows x64 app. Use a supported AI provider or 
 
 **New in 1.3.0** · Build a workflow on the canvas. Drag a line from a bot step, add an approval, then choose which app action runs after you approve. You can test a saved step with sample input and see its result before running the whole workflow. [Try it with a short delivery brief](docs/WORKSPACE.md#try-it-with-a-short-brief)
 
-**Give your launch an AI team.**
+**Give any repeatable work an AI team.**
 
-See the Dashboard and follow a launch brief through specialist bots, conditional routing and human approval. The demo was recorded in faibots 1.3.0 using a fictional launch.
+See the Dashboard and follow the work through specialist bots, conditions, checks and human approval. The demo shows a fictional product launch in faibots 1.3.0.
 
 [Download faibots for Windows](https://github.com/fai-qa/faibots/releases/latest) · [Watch the full demo](https://fai-qa.github.io/faibots/assets/proof/faibots-dashboard-workflows-v1-3.mp4)
 
