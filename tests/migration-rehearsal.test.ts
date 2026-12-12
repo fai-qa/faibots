@@ -512,6 +512,28 @@ describe('migration rehearsal (disposable data)', { timeout: DISK_TIMEOUT }, () 
     assertClean(copy)
   })
 
+  it('removes only new copies when a later sidecar backup already exists', () => {
+    const path = join(dir, 'collision.db')
+    const db = build(path, 1)
+    const existing = 'collision.db-shm.backup-repeat'
+    appendFileSync(join(dir, existing), 'preserve this file')
+    expect(() => createVerifiedBackup(db, path, { stamp: 'repeat' })).toThrow(/EEXIST/)
+    expect(readdirSync(dir).filter(name => name.includes('.backup-'))).toEqual([existing])
+    expect(readFileSync(join(dir, existing), 'utf8')).toBe('preserve this file')
+    expect(db.prepare('select count(*) as n from bots').get()).toEqual({ n: 1 })
+    assertClean(db)
+  })
+
+  it('preserves an entire prior backup when a stamp is reused', () => {
+    const path = join(dir, 'same-stamp.db')
+    const db = build(path, 1)
+    const original = createVerifiedBackup(db, path, { stamp: 'same' })
+    db.exec("update bots set name = 'Later change'")
+    expect(() => createVerifiedBackup(db, path, { stamp: 'same' })).toThrow(/EEXIST/)
+    for (const file of original.files) expect(fileHash(file.backup)).toBe(file.hash)
+    expect(db.prepare('select name from bots').get()).toEqual({ name: 'Later change' })
+  })
+
   it.each(['', '-wal', '-shm'])('refuses a damaged db%s backup before replacing any live file', (suffix) => {
     const path = join(dir, 'damaged.db')
     const db = build(path, 1)

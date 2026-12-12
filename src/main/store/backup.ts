@@ -3,7 +3,7 @@
 // alone cannot prevent another writer from changing the files during a copy.
 
 import { createHash } from 'node:crypto'
-import { copyFileSync, existsSync, readFileSync, rmSync } from 'node:fs'
+import { constants, copyFileSync, existsSync, readFileSync, unlinkSync } from 'node:fs'
 import type { Db } from './db'
 
 export interface VerifiedBackup {
@@ -21,12 +21,8 @@ export function sha256File(path: string): string {
   return createHash('sha256').update(readFileSync(path)).digest('hex')
 }
 
-/** Copy `from` over `to`, then prove the copy is byte-for-byte identical (by hash). */
-function copyAndVerify(from: string, to: string, action: 'Backup' | 'Restore', expectedHash?: string): string {
-  copyFileSync(from, to)
-  const hash = expectedHash ?? sha256File(from)
+function verifyCopy(from: string, to: string, action: 'Backup' | 'Restore', hash = sha256File(from)): string {
   if (sha256File(to) !== hash) {
-    if (action === 'Backup') rmSync(to, { force: true }) // drop the bad copy; the source is untouched
     throw new Error(`${action} verification failed: ${to} is not a byte-for-byte copy of ${from}`)
   }
   return hash
@@ -49,15 +45,27 @@ export function createVerifiedBackup(db: Db, path: string, opts: { stamp?: strin
   }
   const stamp = opts.stamp ?? new Date().toISOString().replace(/[:.]/g, '-')
   const files: VerifiedBackup['files'] = []
-  for (const sidecar of SIDECARS) {
-    const live = `${path}${sidecar}`
-    if (!existsSync(live)) continue
-    const backup = `${live}.backup-${stamp}`
-    files.push({ backup, live, hash: copyAndVerify(live, backup, 'Backup') })
+  const created: string[] = []
+  try {
+    for (const sidecar of SIDECARS) {
+      const live = `${path}${sidecar}`
+      if (!existsSync(live)) continue
+      const backup = `${live}.backup-${stamp}`
+      copyFileSync(live, backup, constants.COPYFILE_EXCL)
+      created.push(backup)
+      files.push({ backup, live, hash: verifyCopy(live, backup, 'Backup') })
+    }
+    const main = files.find(f => f.live === path)
+    if (!main) throw new Error(`Database file ${path} is missing`)
+    return { stamp, files, hash: main.hash }
+  } catch (error) {
+    // A stamp can collide with an earlier backup. Only remove copies this
+    // attempt created, including one whose hash could not be read.
+    for (const file of created) {
+      try { unlinkSync(file) } catch { /* Preserve the original backup error. */ }
+    }
+    throw error
   }
-  const main = files.find(f => f.live === path)
-  if (!main) throw new Error(`Database file ${path} is missing`)
-  return { stamp, files, hash: main.hash }
 }
 
 /** Check the complete set before replacing even the first file, then verify each restored copy. */
@@ -65,5 +73,8 @@ export function restoreVerifiedBackup(backup: VerifiedBackup): void {
   for (const { backup: from, hash } of backup.files) {
     if (sha256File(from) !== hash) throw new Error(`Backup changed before restore: ${from}`)
   }
-  for (const { backup: from, live: to, hash } of backup.files) copyAndVerify(from, to, 'Restore', hash)
+  for (const { backup: from, live: to, hash } of backup.files) {
+    copyFileSync(from, to)
+    verifyCopy(from, to, 'Restore', hash)
+  }
 }
