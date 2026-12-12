@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import type { AppSettings } from '@shared/domain'
 import type { EventBus, Services } from './contracts'
 import { buildHandlers, registerHandlers } from './ipc/handlers'
-import { createSafeStorageCipher, encryptionAvailable, notify } from './platform/electron'
+import { createSafeStorageCipher, encryptionAvailable, isChatWindowFocused, notify } from './platform/electron'
 import { createNotifier } from './platform/notifier'
 import { createActivityCompanion } from './companion/window'
 import { companionChat } from './companion/chat'
@@ -214,7 +214,7 @@ function startServices(): Services {
   const notifier = createNotifier({
     store: all.store,
     redact: text => all.secrets.redact(text),
-    isWindowFocused: () => !!mainWindow && !mainWindow.isDestroyed() && mainWindow.isFocused(),
+    isWindowFocused: () => isChatWindowFocused(mainWindow),
     show: ({ title, body, urgent, conversationId }) =>
       notify({
         title,

@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { notify } from './electron'
+import { isChatWindowFocused, notify } from './electron'
 
 const shown = vi.hoisted(() => vi.fn())
 vi.mock('electron', () => ({
@@ -10,6 +10,16 @@ vi.mock('electron', () => ({
     show() { shown(this.options) }
   }
 }))
+
+it('suppresses notifications only for a visible, focused chat even when Windows reports stale focus', () => {
+  const active = { isDestroyed: () => false, isVisible: () => true, isMinimized: () => false, isFocused: () => true }
+  expect(isChatWindowFocused(active)).toBe(true)
+  expect(isChatWindowFocused({ ...active, isMinimized: () => true })).toBe(false)
+  expect(isChatWindowFocused({ ...active, isVisible: () => false })).toBe(false)
+  expect(isChatWindowFocused({ ...active, isFocused: () => false })).toBe(false)
+  expect(isChatWindowFocused({ ...active, isDestroyed: () => true })).toBe(false)
+  expect(isChatWindowFocused(null)).toBe(false)
+})
 
 it('keeps urgent approval notifications silent when sound is disabled', () => {
   const input = { title: 'Approval', body: 'Review the request' }
