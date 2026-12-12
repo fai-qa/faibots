@@ -8,6 +8,7 @@ const { setTimeout: delay } = require('node:timers/promises')
 const { pathToFileURL } = require('node:url')
 const { startFixture } = require('./fixtures/desktop-metrics-model.cjs')
 const { moveCompanion } = require('./fixtures/companion-dock.cjs')
+const { captureRendered } = require('./fixtures/windows-renderer.cjs')
 const root = resolve(__dirname, '..')
 const result = 'Done. The weekly delivery summary is ready for your team.'
 const quitWorkflow = 'Queued workflow at quit'
@@ -74,6 +75,11 @@ async function desktop() {
         const prefs = overlay.webContents.getLastWebPreferences()
         assert(prefs.contextIsolation && prefs.sandbox && !prefs.nodeIntegration)
         assert(overlay.isAlwaysOnTop())
+        // showInactive can finish before the renderer receives its initial state.
+        await until(() => panel(restore
+          ? 'document.querySelector("main")?.dataset.edge === "left"'
+          : 'Boolean(document.querySelector(\'.pill\') && document.querySelector(\'[aria-label^="Open Dispatch"]\'))'
+        ), 'companion contents after show')
         const area = screen.getDisplayMatching(main.getBounds()).workArea, bounds = overlay.getBounds()
         if (restore) {
           assert.deepEqual(bounds,JSON.parse(readFileSync(join(profile,'dock-smoke.json'),'utf8')),'dock restored after full process relaunch')
@@ -90,10 +96,7 @@ async function desktop() {
         assert(await panel('window.faiCompanion.open("unknown").then(()=>false,()=>true)'))
         await panel('window.eventsSeen=[];window.faiCompanion.subscribe(s=>window.eventsSeen.push(s));true')
         const capture = async name => {
-          await delay(350)
-          await overlay.webContents.capturePage()
-          await delay(150)
-          writeFileSync(join(profile,name+'.png'), (await overlay.webContents.capturePage()).toPNG())
+          writeFileSync(join(profile,name+'.png'), await captureRendered(overlay.webContents, name))
         }
         const theme = async (setting,dark,checkMainChat=false) => {
           if (setting) await invoke('settings:update',{theme:setting})

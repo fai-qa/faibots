@@ -41,6 +41,9 @@ async function verifyCalendar({bot,click,fill,evaluate,invoke,screenshot,contain
   routine=(await invoke('routines:list',{botId:bot.id})).find(r=>r.id===routine.id)
   assert.equal(routine.nextRunAt,undefined)
   assert.equal((await invoke('routines:runs',{routineId:routine.id})).length,1)
+  // The scheduled run may have crossed midnight since opening the day view.
+  await click('Today')
+  if (new Date(receipt.startedAt).toDateString() !== new Date().toDateString()) await click('Previous day')
   await until(()=>evaluate('document.querySelector(\'[aria-label="Routine calendar"]\').innerText.includes("done")'),'recorded day card')
   await screenshot('calendar-history',name)
 }
