@@ -1088,7 +1088,7 @@ export class Orchestrator implements Runtime, CollabRuntime {
       endedAt: Date.now(),
       ...(error && { error })
     })
-    const lastPost = posts.at(-1)
+    const lastPost = recorder.finalReply
     if (outcome.status === 'sent' && lastPost) bus.emit('turn:replied', {
       botId, conversationId, entryId: lastPost.id, ...(req.triggerEntryId && { triggerEntryId: req.triggerEntryId })
     })

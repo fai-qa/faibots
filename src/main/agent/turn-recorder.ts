@@ -85,6 +85,7 @@ export function resultPreview(result: ToolResult): string {
 export class TurnRecorder {
   /** Finalised message entries of this turn, in order. */
   readonly posts: Entry[] = []
+  private postsBeforeTool = 0
   private current: { entry: Entry; text: string } | undefined
   private pending = ''
   private readonly tools = new Map<string, Entry>()
@@ -111,6 +112,11 @@ export class TurnRecorder {
 
   get conversationId(): Id {
     return this.opts.conversation.id
+  }
+
+  /** Text before a tool call stays in the transcript, even if no final answer follows. */
+  get finalReply(): Entry | undefined {
+    return this.posts.length > this.postsBeforeTool ? this.posts.at(-1) : undefined
   }
 
   streamingText(entryId: Id): string | undefined {
@@ -263,6 +269,7 @@ export class TurnRecorder {
 
   toolStart(callId: string, toolName: string, title: string, input: unknown, actionId?: string): Entry | undefined {
     this.endText()
+    if (!this.tools.has(callId)) this.postsBeforeTool = this.posts.length
     if (SILENT_TOOLS.has(toolName) || this.opts.signal?.aborted || this.held?.closed) return undefined
     if (this.held) {
       title = toolName === 'read_project_result' ? 'Checking the selected project result' : 'Using a tool for this project request'
