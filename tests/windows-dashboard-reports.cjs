@@ -1,12 +1,12 @@
 // Runs the production renderer and IPC twice against a disposable Windows profile.
 // Set FAIBOTS_REPORT_APP_ROOT to the installer payload's app.asar to qualify the packaged build.
 const assert = require('node:assert/strict')
-const { spawnSync } = require('node:child_process')
 const { createHash } = require('node:crypto')
-const { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } = require('node:fs')
+const { mkdtempSync, readFileSync, statSync, writeFileSync } = require('node:fs')
 const { tmpdir } = require('node:os')
 const { basename, dirname, join, resolve } = require('node:path')
 const { pathToFileURL } = require('node:url')
+const { useProfile, finishSmoke, runElectron } = require('./fixtures/windows-electron.cjs')
 const { renderer, until } = require('./fixtures/windows-renderer.cjs')
 const { verifyReportJourney } = require('./fixtures/dashboard-report-journey.cjs')
 
@@ -18,11 +18,9 @@ async function nativeRun() {
   const { app, shell } = require('electron')
   const [dir, mode] = process.argv.slice(-2)
   assert(['publish', 'reopen'].includes(mode) && dirname(resolve(dir)) === resolve(tmpdir()) && basename(dir).startsWith('faibots-report-'))
-  assert(process.argv.includes('--user-data-dir=' + dir))
-  app.setPath('userData', dir)
+  useProfile(app, dir)
   app.setAsDefaultProtocolClient = () => { throw Error('Fixture must not register a protocol') }
   shell.openExternal = async () => { throw Error('Fixture must not open an external application') }
-  delete process.env.ELECTRON_RENDERER_URL
   app.once('browser-window-created', (_, win) => {
     const view = win.webContents
     win.setSize(1340, 860)
@@ -46,7 +44,7 @@ async function nativeRun() {
           rendererTaskMs: Math.round(await rendererMs()-rendererStart) }
         writeFileSync(reportFile(dir, mode), JSON.stringify(receipt, null, 2))
         view.debugger.detach()
-        app.exit(0)
+        finishSmoke(app, true)
       } catch (error) {
         console.error(error)
         try { writeFileSync(join(dir, 'failure-' + mode + '.png'), (await view.capturePage()).toPNG()) } catch {}
@@ -57,19 +55,17 @@ async function nativeRun() {
   await import(pathToFileURL(join(appRoot, 'out/main/index.js')).href)
 }
 
-function run() {
+async function run() {
   assert.equal(process.platform, 'win32')
-  const electron = process.env.FAIBOTS_SMOKE_ELECTRON || join(root, 'node_modules/electron/dist/electron.exe')
-  assert(existsSync(electron), 'Use the locked Electron runtime')
   const dir = mkdtempSync(join(tmpdir(), 'faibots-report-'))
   for (const mode of ['publish','reopen']) {
-    const child = spawnSync(electron, [__filename, '--user-data-dir=' + dir, dir, mode], {
-      timeout: 75_000, stdio: 'inherit', windowsHide: true, env: { ...process.env, CODEX_HOME: join(dir,'codex-fixture') }
+    await runElectron(__filename, dir, [dir, mode], {
+      stage: mode, timeout: 75_000, env: { FAIBOTS_REPORT_APP_ROOT: appRoot }
     })
-    if (child.error) throw child.error
-    assert.equal(child.status, 0, mode + ' failed. Evidence in ' + dir)
   }
   const [first, second] = ['publish','reopen'].map(mode => JSON.parse(readFileSync(reportFile(dir, mode), 'utf8')))
+  assert.equal(first.source, appRoot)
+  assert.equal(second.source, appRoot)
   assert.equal(first.cardId, second.cardId)
   assert.equal(first.reportId, second.reportId)
   assert.equal(first.exportSha256, second.exportSha256)
@@ -78,4 +74,4 @@ function run() {
 }
 
 if (process.versions.electron) nativeRun().catch(error => { console.error(error); require('electron').app.exit(1) })
-else run()
+else run().catch(error => { console.error(error); process.exitCode = 1 })

@@ -39,10 +39,15 @@ function finishSmoke(app, immediate = false) {
   else app.quit()
 }
 
-async function runElectron(script, profile, args, { timeout, stage = 'main', env, interrupt } = {}) {
+function electronExecutable() {
   const bin = process.env.FAIBOTS_SMOKE_ELECTRON || resolve(__dirname, '../../node_modules/electron/dist/electron.exe')
-  assert(Number.isSafeInteger(timeout) && timeout > 0, 'Each Windows launch needs a deadline')
   assert(existsSync(bin), 'Set FAIBOTS_SMOKE_ELECTRON to the locked Electron executable.')
+  return bin
+}
+
+async function runElectron(script, profile, args, { timeout, stage = 'main', env, interrupt } = {}) {
+  const bin = electronExecutable()
+  assert(Number.isSafeInteger(timeout) && timeout > 0, 'Each Windows launch needs a deadline')
   const childEnv = smokeEnvironment(profile, env)
   const label = basename(script) + ' (' + stage + ')'
   const start = performance.now()
@@ -82,4 +87,4 @@ async function runElectron(script, profile, args, { timeout, stage = 'main', env
   assert(existsSync(join(profile, childEnv.FAIBOTS_SMOKE_RUN + '.passed')), result + ' before completing its checks')
 }
 
-module.exports = { useProfile, finishSmoke, runElectron }
+module.exports = { useProfile, finishSmoke, runElectron, electronExecutable }
