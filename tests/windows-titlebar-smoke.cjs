@@ -65,6 +65,7 @@ async function native() {
   app.setAsDefaultProtocolClient=()=>{throw Error('Unexpected protocol registration')}
   app.once('browser-window-created',(_,win)=>{
     const web=win.webContents, {evaluate,invoke,click,fill,route}=renderer(web)
+    web.setBackgroundThrottling(false)
     web.once('did-finish-load',async()=>{
       const receipt={menus:[],themes:[]}
       try {
@@ -81,17 +82,24 @@ async function native() {
         key('Right');await until(async()=>await active()==='Edit','arrow navigates menu')
         let opened
         const popup=Menu.prototype.popup
-        Menu.prototype.popup=function(opts){opened=this;this.once('menu-will-show',()=>{receipt.menus.push(this.items.filter(i=>i.type!=='separator').map(i=>i.label||i.role))});return popup.call(this,opts)}
+        Menu.prototype.popup=function(opts){
+          const state = { menu: this, shown: false, closed: false }
+          opened = state
+          this.once('menu-will-show', () => {
+            state.shown = true
+            receipt.menus.push(this.items.filter(i=>i.type!=='separator').map(i=>i.label||i.role))
+          })
+          this.once('menu-will-close', () => { state.closed = true })
+          return popup.call(this,opts)
+        }
         async function menu(group,action) {
           opened=null
           await evaluate('[...document.querySelectorAll(\'[role="menuitem"]\')].find(b=>b.textContent==='+JSON.stringify(group)+').click()')
-          await until(()=>opened,'open native '+group+' menu')
-          const item=opened.items.find(i=>i.label===action||i.role?.toLowerCase()===action.toLowerCase())
+          const state=await until(()=>opened?.shown && opened,'open native '+group+' menu')
+          const item=state.menu.items.find(i=>i.label===action||i.role?.toLowerCase()===action.toLowerCase())
           assert(item,'missing '+group+'/'+action)
-          let closed=false
-          opened.once('menu-will-close',()=>{closed=true})
-          opened.closePopup(win)
-          await until(()=>closed,'close native '+group+' menu')
+          if (!state.closed) state.menu.closePopup(win)
+          await until(()=>state.closed,'close native '+group+' menu')
           return item
         }
         const newChat=await menu('File','New chat');newChat.click({},win,web)
