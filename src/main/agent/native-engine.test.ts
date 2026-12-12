@@ -331,8 +331,15 @@ describe('native engine end to end (AI SDK adapter, mock model, no network)', ()
         return { stream: simulateReadableStream({ chunks: streams.shift()! }) } as never
       }
     })
+    const catalogRequests: string[] = []
     const h = createHarness({
-      providers: { languageModel: () => () => model },
+      providers: {
+        languageModel: () => () => model,
+        fetch: async (url) => {
+          catalogRequests.push(String(url))
+          return Response.json({ data: [{ id: 'test-model' }] })
+        }
+      },
       engines: (services, providers) => ({ native: createNativeEngine({ store: services.store, providers, attachments: services.attachments }) })
     })
     try {
@@ -340,6 +347,7 @@ describe('native engine end to end (AI SDK adapter, mock model, no network)', ()
       h.bot('Helper', { description: 'Helps' })
       const dm = h.runtime.openDm(bot.id)
       await h.send(dm.id, 'who can help?')
+      expect(catalogRequests).toEqual(['http://localhost:11434/v1/models'])
       const entries = h.services.store.entries.page(dm.id, { limit: 20 }).entries
       expect(entries.map((e) => [e.kind, e.text])).toEqual([
         ['message', 'who can help?'],
