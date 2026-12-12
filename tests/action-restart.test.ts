@@ -14,31 +14,40 @@ beforeAll(async () => {
     ssr: { noExternal: true }, build: { ssr: resolve('tests/fixtures/action-worker.ts'), target: 'node24',
       outDir: root, emptyOutDir: false, rollupOptions: { output: { entryFileNames: 'worker.mjs' } } } })
 }, 30_000)
-afterAll(() => rmSync(root, { recursive: true, force: true }))
+afterAll(() => rmSync(root, { recursive: true, force: true, maxRetries: 5 }))
 
-async function child(dir: string, mode: string, supported: boolean, terminate: boolean): Promise<Record<string, any>> {
-  const p = fork(bundle, [dir, mode, supported ? 'yes' : 'no'], { stdio: ['ignore', 'pipe', 'pipe', 'ipc'] })
+// The deadline covers both the IPC reply and shutdown. A stuck worker that
+// already sent its result must fail the test and release its SQLite handles.
+const WORKER_TIMEOUT = 15_000
+async function child(dir: string, mode: string, supported: boolean, terminate: boolean): Promise<unknown> {
+  const p = fork(bundle, [dir, mode, supported ? 'yes' : 'no'], {
+    stdio: ['ignore', 'ignore', 'pipe', 'ipc'], timeout: WORKER_TIMEOUT, killSignal: 'SIGKILL'
+  })
   let stderr = ''
-  p.stderr?.on('data', (data) => { stderr += String(data).slice(0, 2000) })
-  try {
-    const message = await new Promise<Record<string, any>>((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error(`worker timeout: ${stderr}`)), 15_000)
-      p.once('message', (m) => { clearTimeout(timer); resolve(m as Record<string, any>) })
-      p.once('error', (err) => { clearTimeout(timer); reject(err) })
-      p.once('exit', (code) => { clearTimeout(timer); reject(new Error(`worker exited ${code}: ${stderr}`)) })
-    })
-    const exited = once(p, 'exit')
-    if (terminate) p.kill('SIGKILL')
-    await exited
-    return message
-  } finally { if (p.exitCode === null && p.signalCode === null) p.kill('SIGKILL') }
+  p.stderr?.on('data', (data) => { stderr = (stderr + String(data)).slice(-2000) })
+  let message: unknown
+  let interrupted = false
+  p.once('message', (value) => {
+    message = value
+    if (terminate && !p.killed) interrupted = p.kill('SIGKILL')
+  })
+  const [code, signal] = await once(p, 'close')
+  const detail = `${mode} worker closed (${signal ?? code}, limit ${WORKER_TIMEOUT}ms): ${stderr}`
+  expect(message, detail).toBeDefined()
+  if (terminate) {
+    expect(message, detail).toEqual({ ready: true })
+    expect(interrupted, detail).toBe(true)
+    expect(code, detail).not.toBe(0)
+  } else expect(code, detail).toBe(0)
+  return message
 }
 const effects = (dir: string) => existsSync(join(dir, 'effects.jsonl')) ?
   readFileSync(join(dir, 'effects.jsonl'), 'utf8').trim().split('\n').filter(Boolean) : []
 const record = (dir: string) => { const store = openStore(join(dir, 'test.db'), { homeDir: dir });
   try { return store.actions.get('stable-action')! } finally { store.close() } }
 
-describe('process crash and restart', () => {
+// The longest case starts three consecutive processes.
+describe('process crash and restart', { timeout: 3 * WORKER_TIMEOUT + 5000 }, () => {
   it('before dispatch: retains intent, has zero effects, and safely dispatches once on retry', async () => {
     const dir = mkdtempSync(join(root, 'before-'))
     await child(dir, 'before', false, true)
@@ -75,7 +84,8 @@ describe('process crash and restart', () => {
     // Startup recovery has one owner; competing workers must not reset active claims.
     const store = openStore(join(dir, 'test.db'), { homeDir: dir })
     store.actions.recoverInterrupted(); store.close()
-    await Promise.all([child(dir, 'concurrent', false, false), child(dir, 'concurrent', false, false)])
+    const workers = await Promise.allSettled([child(dir, 'concurrent', false, false), child(dir, 'concurrent', false, false)])
+    for (const worker of workers) if (worker.status === 'rejected') throw worker.reason
     expect(effects(dir)).toHaveLength(1)
   })
 })
