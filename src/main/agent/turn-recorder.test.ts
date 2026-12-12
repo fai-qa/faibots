@@ -67,6 +67,34 @@ it('sums measured USD across steps and retains partial coverage after a missing 
 
 describe('HTML snapshot publication', () => {
   const source = { name: 'index.html', sourcePath: 'index.html', html: '<p>fake-secret</p>', sourceSha256: 'source-hash' }
+  it('keeps progress before a preview out of replies even when the snapshot is reused', () => {
+    const { rec, entries } = setup(undefined)
+    for (const text of ['Preparing', 'Checking again']) {
+      rec.textDelta(text)
+      expect(rec.htmlPreview(source)).toBe(true)
+      expect(rec.finalReply).toBeUndefined()
+    }
+    expect(entries.filter(entry => entry.toolCall?.htmlPreview)).toHaveLength(1)
+    rec.textDelta('Ready')
+    rec.finish(false)
+    expect(rec.finalReply?.text).toBe('Ready')
+  })
+
+  it('distinguishes a repeated native invocation from a replayed SDK event', () => {
+    const { rec, entries } = setup(undefined)
+    rec.toolStart('native', 'preview_html', 'Preview', {}, 'action')
+    rec.textDelta('Refreshing the preview')
+    rec.toolStart('native', 'preview_html', 'Preview', {}, 'action')
+    expect(rec.finalReply).toBeUndefined()
+    rec.toolStart('external', 'search', 'Searching', {})
+    rec.textDelta('The full ')
+    rec.toolStart('external', 'search', 'Searching', {})
+    rec.textDelta('answer')
+    rec.endText()
+    expect(rec.finalReply?.text).toBe('The full answer')
+    expect(entries.filter(entry => entry.toolCall)).toHaveLength(2)
+  })
+
   it('redacts credentials in live labels and in the saved tool title', () => {
     const { rec, entries } = setup(undefined, {}, text => text.replaceAll('fixture-credential', '[redacted]'))
     rec.phase('tool', 'Looking up fixture-credential')

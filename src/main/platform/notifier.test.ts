@@ -46,6 +46,15 @@ describe('notifier', () => {
     expect(shown).toEqual([{ title: 'Researcher replied', body: 'Found three sources', urgent: false, conversationId: dm.id }])
   })
 
+  it('uses a readable fallback when formatting leaves an empty preview', () => {
+    const bot = store.bots.create({ name: 'Ops' })
+    const conversation = store.conversations.create({ kind: 'dm', title: '', botIds: [bot.id] })
+    deliver(reply(conversation.id, bot.id, '***'))
+    const ctx = { bot, conversation, turnId: 't', callId: 'c', signal: new AbortController().signal, chain: [], inGroup: false, workspaceDir: '/w' }
+    notifier.onApproval({ approvalId: '1', state: 'pending', ctx, toolName: 'shell', summary: '___' })
+    expect(shown.map(n => n.body)).toEqual(['Open faibots to read the reply.', 'Open faibots to review this request.'])
+  })
+
   it('names the routine when its run finishes', () => {
     const bot = store.bots.create({ name: 'Stark' })
     const dm = store.conversations.create({ kind: 'dm', title: '', botIds: [bot.id] })

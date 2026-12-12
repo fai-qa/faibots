@@ -62,7 +62,7 @@ export function createNotifier(deps: NotifierDeps) {
       if (!post) return
       deps.show({
         title: post.title,
-        body: post.text ? preview(post.text) : 'Open faibots to read the reply.',
+        body: preview(post.text ?? '') || 'Open faibots to read the reply.',
         urgent: false,
         conversationId: ids.conversationId
       })
@@ -72,10 +72,10 @@ export function createNotifier(deps: NotifierDeps) {
       if (event.state !== 'pending' || deps.isWindowFocused() || !store.settings.get().notifications.enabled ||
           !store.bots.get(event.ctx.bot.id)?.notify) return
       const root = rootOf(store.conversations.get(event.ctx.conversation.id)) ?? event.ctx.conversation
+      const summary = event.ctx.projectScoped || event.ctx.projectResultTrigger ? '' : preview(deps.redact(event.summary))
       deps.show({
         title: `${event.ctx.bot.name} needs your OK`,
-        body: event.ctx.projectScoped || event.ctx.projectResultTrigger
-          ? 'Open faibots to review this request.' : preview(deps.redact(event.summary)),
+        body: summary || 'Open faibots to review this request.',
         urgent: true,
         conversationId: root.id
       })

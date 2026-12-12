@@ -268,14 +268,19 @@ export class TurnRecorder {
   }
 
   toolStart(callId: string, toolName: string, title: string, input: unknown, actionId?: string): Entry | undefined {
-    this.endText()
-    if (!this.tools.has(callId)) this.postsBeforeTool = this.posts.length
+    // Native invocations can reuse a call ID. Replayed SDK events for an
+    // existing card must leave any answer currently streaming intact.
+    const prior = this.tools.get(callId)
+    if (actionId || !prior) {
+      this.endText()
+      this.postsBeforeTool = this.posts.length
+    }
     if (SILENT_TOOLS.has(toolName) || this.opts.signal?.aborted || this.held?.closed) return undefined
+    if (prior) return prior
     if (this.held) {
       title = toolName === 'read_project_result' ? 'Checking the selected project result' : 'Using a tool for this project request'
       input = {}
     }
-    if (this.tools.has(callId)) return this.tools.get(callId)
     title = this.deps.redact(title)
     const entry = this.append({
       conversationId: this.opts.conversation.id,
@@ -296,6 +301,8 @@ export class TurnRecorder {
   htmlPreview(source: HtmlArtifactSource): boolean {
     if (this.opts.signal?.aborted || this.held || this.refused || !this.deps.store.conversations.get(this.opts.conversation.id)) return false
     this.endText()
+    // A live read via the bridge can reuse the snapshot without a new SDK card.
+    this.postsBeforeTool = this.posts.length
     const html = this.deps.redact(source.html)
     const sha256 = createHash('sha256').update(html).digest('hex')
     const prior = [...this.tools.values()].find(e => e.toolCall?.htmlPreview?.sha256 === sha256 && e.toolCall.htmlPreview.sourcePath === source.sourcePath)
