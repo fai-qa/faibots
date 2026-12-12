@@ -76,6 +76,7 @@ async function native() {
         const overlay=await evaluate('(()=>{const o=navigator.windowControlsOverlay,r=o.getTitlebarAreaRect();return {visible:o.visible,x:r.x,y:r.y,width:r.width,height:r.height,innerWidth}})()')
         assert(overlay.visible&&overlay.width>400&&overlay.width<overlay.innerWidth-70&&overlay.height>=28)
         receipt.nativeOverlay=overlay
+        receipt.scale=await evaluate('devicePixelRatio')
         const key=(code,modifiers=[])=>{web.sendInputEvent({type:'keyDown',keyCode:code,modifiers});web.sendInputEvent({type:'keyUp',keyCode:code,modifiers})}
         const active=()=>evaluate('document.activeElement.textContent.trim()')
         key('F10');await until(async()=>await active()==='File','F10 focuses menu')
@@ -121,11 +122,18 @@ async function native() {
         await checkThemes(win,profile,receipt,{invoke,evaluate})
         await until(()=>win.isMaximized(),'Windows handles a non-client title bar double click')
         win.unmaximize();await until(()=>!win.isMaximized(),'restore for smaller window')
+        // Windows rounds the frame and content bounds separately at fractional
+        // DPI. A 900 DIP window can report 902 CSS pixels at 125% scaling.
+        const waitForWidth = (target, tolerance, label) => until(async () => {
+          const width = await evaluate('innerWidth')
+          return Math.abs(width - target) <= tolerance && width
+        }, label)
         win.setSize(900,650)
-        await until(()=>evaluate('innerWidth<=900'),'smaller Windows viewport')
+        receipt.compactWidth = await waitForWidth(900, 2, 'smaller Windows viewport')
         const buttonsFit=()=>evaluate('(()=>{const r=s=>document.querySelector(s).getBoundingClientRect(), overlay=navigator.windowControlsOverlay.getTitlebarAreaRect();return r(".fai-window-command").left>=r(".fai-window-history").right && r(".fai-window-command").right<=overlay.right})()')
         assert(await buttonsFit(),'menu, history, commands and caption controls fit the compact window')
-        web.setZoomFactor(1.5);await until(()=>evaluate('innerWidth<=600'),'150% zoom')
+        web.setZoomFactor(1.5)
+        receipt.zoomedWidth = await waitForWidth(receipt.compactWidth / 1.5, 1, '150% zoom')
         assert(await buttonsFit(),'all title bar controls fit at 150% zoom')
         receipt.checks=['F10 and arrow menu navigation','Native Edit > Select All retains editor focus','File > New chat','Workspace back/forward','Command menu','Maximize and restore','Windows double-click caption','900px and 150% zoom layout']
         fs.writeFileSync(path.join(profile,'receipt.json'),JSON.stringify(receipt,null,2))
@@ -135,10 +143,16 @@ async function native() {
   })
   await import(pathToFileURL(path.join(root,'out/main/index.js')).href)
 }
-if(process.versions.electron)native().catch(e=>{console.error(e);require('electron').app.exit(1)})
-else {
-  const profile=fs.mkdtempSync(path.join(os.tmpdir(),'faibots-titlebar-'))
-  runElectron(__filename, profile, [profile], { timeout: 100_000 }).then(() => {
-    assert.equal(JSON.parse(fs.readFileSync(path.join(profile,'receipt.json'),'utf8')).themes.length,2)
-  }).catch(error => { console.error(error); process.exitCode = 1 })
+async function smoke() {
+  for (const scale of [undefined, 1.25]) {
+    const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'faibots-titlebar-'))
+    const args = scale ? ['--force-device-scale-factor=' + scale, profile] : [profile]
+    await runElectron(__filename, profile, args, { timeout: 100_000, stage: scale ? '125% scaling' : 'system scaling' })
+    const receipt = JSON.parse(fs.readFileSync(path.join(profile, 'receipt.json'), 'utf8'))
+    assert.equal(receipt.themes.length, 2)
+    if (scale) assert.equal(receipt.scale, scale, 'Electron must apply fractional scaling')
+  }
 }
+
+if(process.versions.electron)native().catch(e=>{console.error(e);require('electron').app.exit(1)})
+else smoke().catch(error => { console.error(error); process.exitCode = 1 })

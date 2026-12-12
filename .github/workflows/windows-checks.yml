@@ -111,8 +111,9 @@ jobs:
         run: |
           node tests/windows-theme-smoke.cjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Check the native Windows title bar, menus and snapping
-        timeout-minutes: 3
+      - name: Check the native Windows title bar, menus and snapping at system and 125% scaling
+        # Two sequential, independently bounded Electron launches (100 seconds each).
+        timeout-minutes: 4
         shell: pwsh
         run: |
           # Use the runner's PowerShell 7 host for in-process C# compilation.
