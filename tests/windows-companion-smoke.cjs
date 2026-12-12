@@ -1,7 +1,7 @@
 // Real Windows companion, production main/preloads/renderer and loopback model in a disposable profile.
 const assert = require('node:assert/strict')
-const { spawnSync } = require('node:child_process')
-const { mkdirSync, mkdtempSync, readFileSync, writeFileSync } = require('node:fs')
+const { useProfile, finishSmoke, runElectron } = require('./fixtures/windows-electron.cjs')
+const { mkdtempSync, readFileSync, writeFileSync } = require('node:fs')
 const { tmpdir } = require('node:os')
 const { dirname, join, resolve } = require('node:path')
 const { setTimeout: delay } = require('node:timers/promises')
@@ -30,7 +30,7 @@ async function desktop() {
   const restore = process.argv.includes('--verify-dock')
   assert.equal(dirname(resolve(profile)), resolve(tmpdir()))
   assert(profile.startsWith(join(tmpdir(), 'faibots-companion-smoke-')) && process.argv.includes('--user-data-dir=' + profile))
-  app.setPath('userData', profile)
+  useProfile(app, profile)
   app.setAsDefaultProtocolClient = () => { throw Error('Unexpected protocol registration') }
   shell.openExternal = async () => { throw Error('Unexpected external action') }
   delete process.env.ELECTRON_RENDERER_URL
@@ -78,7 +78,7 @@ async function desktop() {
         if (restore) {
           assert.deepEqual(bounds,JSON.parse(readFileSync(join(profile,'dock-smoke.json'),'utf8')),'dock restored after full process relaunch')
           assert.equal(await panel('document.querySelector("main").dataset.edge'),'left')
-          first.done();server.close();app.quit();return
+          first.done();server.close();finishSmoke(app);return
         }
         assert.equal(bounds.x + bounds.width, area.x + area.width)
         assert(await panel('Math.abs(document.querySelector(".pill").getBoundingClientRect().right-innerWidth)<1'),'visible capsule is flush right')
@@ -240,7 +240,7 @@ async function desktop() {
         await until(async()=> (await invoke('conv:entries',{conversationId:chat.id})).entries.some(e=>e.trigger?.runId===queued.id),'workflow queued behind held ordinary turn')
         assert.equal(count,9,'The queued workflow must not reach the model')
         server.close()
-        app.quit()
+        finishSmoke(app)
       } catch (error) {
         console.error(error)
         const w = popup()
@@ -253,17 +253,10 @@ async function desktop() {
   await import(pathToFileURL(join(root,'out/main/index.js')).href)
 }
 
-if (process.versions.electron) desktop().catch(error => { console.error(error); require('electron').app.exit(1) })
-else {
-  const electron = process.env.FAIBOTS_SMOKE_ELECTRON || join(root,'node_modules/electron/dist/electron.exe')
+async function smoke() {
   const profile = mkdtempSync(join(tmpdir(),'faibots-companion-smoke-'))
-  const codexHome = join(profile,'disposable-codex')
-  mkdirSync(codexHome)
-  writeFileSync(join(codexHome,'config.toml'),'cli_auth_credentials_store = "ephemeral"\ncheck_for_update_on_startup = false\n')
-  for (const flags of [[],['--verify-dock']]) {
-    const child=spawnSync(electron,[__filename,'--user-data-dir='+profile,...flags,profile],{stdio:'inherit',windowsHide:true,timeout:95_000,env:{...process.env,FAIBOTS_SMOKE_ELECTRON:electron,CODEX_HOME:codexHome}})
-    if (child.error) throw child.error
-    assert.equal(child.status,0,'Native companion evidence in '+profile)
+  for (const flags of [[], ['--verify-dock']]) {
+    await runElectron(__filename, profile, [...flags, profile], { stage: flags.length ? 'restore' : 'initial', timeout: 95_000 })
   }
   const { DatabaseSync } = require('node:sqlite')
   const db = new DatabaseSync(join(profile,'faibots.db'),{readOnly:true})
@@ -273,3 +266,6 @@ else {
   } finally { db.close() }
   console.log(JSON.stringify({status:'passed',profile,window:'fai compact chat',checks:['no passive focus theft','private preload','hidden main window','compact chat history, keyboard and questions','full-chat permission review','recent launcher and individual group dismissal','mute, preview and reset privacy','light, dark and system match the main chat','queued workflow and pending question settled on quit']}))
 }
+
+if (process.versions.electron) desktop().catch(error => { console.error(error); require('electron').app.exit(1) })
+else smoke().catch(error => { console.error(error); process.exitCode = 1 })

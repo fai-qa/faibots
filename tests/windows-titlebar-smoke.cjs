@@ -1,7 +1,8 @@
 // Real Windows window controls and menus, using a fresh app profile and no model calls.
 const assert=require('node:assert/strict')
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os')
-const {spawn,spawnSync}=require('node:child_process')
+const { spawn } = require('node:child_process')
+const { useProfile, finishSmoke, runElectron } = require('./fixtures/windows-electron.cjs')
 const {createInterface}=require('node:readline')
 const {pathToFileURL}=require('node:url')
 const {renderer,until}=require('./fixtures/windows-renderer.cjs')
@@ -60,7 +61,7 @@ async function native() {
   const {app,Menu}=require('electron')
   const profile=process.argv.at(-1)
   assert(path.dirname(profile)===os.tmpdir()&&path.basename(profile).startsWith('faibots-titlebar-')&&process.argv.includes('--user-data-dir='+profile))
-  app.setPath('userData',profile);delete process.env.ELECTRON_RENDERER_URL
+  useProfile(app, profile);delete process.env.ELECTRON_RENDERER_URL
   app.setAsDefaultProtocolClient=()=>{throw Error('Unexpected protocol registration')}
   app.once('browser-window-created',(_,win)=>{
     const web=win.webContents, {evaluate,invoke,click,fill,route}=renderer(web)
@@ -120,7 +121,7 @@ async function native() {
         assert(await buttonsFit(),'all title bar controls fit at 150% zoom')
         receipt.checks=['F10 and arrow menu navigation','Native Edit > Select All retains editor focus','File > New chat','Workspace back/forward','Command menu','Maximize and restore','Windows double-click caption','900px and 150% zoom layout']
         fs.writeFileSync(path.join(profile,'receipt.json'),JSON.stringify(receipt,null,2))
-        console.log(JSON.stringify({profile,...receipt}));app.exit(0)
+        console.log(JSON.stringify({profile,...receipt}));finishSmoke(app, true)
       }catch(e){console.error(e);fs.writeFileSync(path.join(profile,'failure.png'),(await web.capturePage()).toPNG());app.exit(1)}
     })
   })
@@ -129,9 +130,7 @@ async function native() {
 if(process.versions.electron)native().catch(e=>{console.error(e);require('electron').app.exit(1)})
 else {
   const profile=fs.mkdtempSync(path.join(os.tmpdir(),'faibots-titlebar-'))
-  const bin=process.env.FAIBOTS_SMOKE_ELECTRON||path.join(root,'node_modules/electron/dist/electron.exe')
-  const run=spawnSync(bin,[__filename,'--user-data-dir='+profile,profile],{env:{...process.env,CODEX_HOME:path.join(profile,'codex-fixture')},stdio:'inherit',windowsHide:true,timeout:100_000})
-  if(run.error)throw run.error
-  assert.equal(run.status,0,'Native evidence in '+profile)
-  assert.equal(JSON.parse(fs.readFileSync(path.join(profile,'receipt.json'),'utf8')).themes.length,2)
+  runElectron(__filename, profile, [profile], { timeout: 100_000 }).then(() => {
+    assert.equal(JSON.parse(fs.readFileSync(path.join(profile,'receipt.json'),'utf8')).themes.length,2)
+  }).catch(error => { console.error(error); process.exitCode = 1 })
 }

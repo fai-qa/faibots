@@ -1,6 +1,6 @@
 // Exercises the real preload, services and renderer using fictional profiles and synthetic audio.
 const assert = require('node:assert/strict')
-const { spawn } = require('node:child_process')
+const { useProfile, finishSmoke, runElectron } = require('./fixtures/windows-electron.cjs')
 const { mkdtempSync, readFileSync, readdirSync, writeFileSync } = require('node:fs')
 const { tmpdir } = require('node:os')
 const { join, resolve } = require('node:path')
@@ -11,7 +11,7 @@ const { setTimeout: delay } = require('node:timers/promises')
 async function desktop() {
   const { app, desktopCapturer, nativeImage } = require('electron')
   const [mode, profile, endpoint] = process.argv.slice(-3)
-  app.setPath('userData', profile)
+  useProfile(app, profile)
   app.commandLine.appendSwitch('use-fake-device-for-media-stream')
   app.commandLine.appendSwitch('use-fake-ui-for-media-stream')
   delete process.env.ELECTRON_RENDERER_URL
@@ -52,7 +52,7 @@ async function desktop() {
           assert.equal((await invoke('plugins:list')).length, 1)
           assert((await invoke('bots:list')).some(b => b.name === 'Notes helper'))
           console.log('Capability restart passed: transcript, reviewed Page, plugin ownership and imported bot retained.')
-          app.quit(); return
+          finishSmoke(app); return
         }
         if (!await evaluate('Boolean(document.querySelector("aside[aria-label=Details]"))'))
           await evaluate(`document.querySelector('button[aria-label^="Toggle details"]').click()`)
@@ -140,7 +140,7 @@ async function desktop() {
         writeFileSync(proofPath, JSON.stringify({ meetingId: meeting.id, projectId: project.id, pageId: page.pageId,
           capture: { synthetic: true, selectedSize: { width, height }, crop: region, exactPixels: true, persistentFooter: true, viewport: { width: footer.width, height: footer.height } } }))
         console.log('Capability desktop passed: synthetic audio capture/transcription, reviewed Page, recipe import, plugin install, stale skill edit rejection, Activity, full-size capture selection, exact numeric crop and persistent footer.')
-        app.quit()
+        finishSmoke(app)
       } catch (error) { console.error(error); app.exit(1) }
     })
   })
@@ -157,11 +157,9 @@ async function main() {
   const profile = mkdtempSync(join(tmpdir(), 'faibots-capabilities-'))
   try {
     for (const mode of ['create', 'reopen']) {
-      const code = await new Promise((resolve, reject) => {
-        const child = spawn(process.env.FAIBOTS_SMOKE_ELECTRON || require('electron'), [__filename, mode, profile, `http://127.0.0.1:${server.address().port}/v1`], { stdio: 'inherit', timeout: 90_000 })
-        child.on('error', reject); child.on('close', resolve)
+      await runElectron(__filename, profile, [mode, profile, 'http://127.0.0.1:' + server.address().port + '/v1'], {
+        stage: mode, timeout: 90_000
       })
-      assert.equal(code, 0, `Capability stage ${mode} failed`)
     }
   } finally { server.closeAllConnections(); server.close() }
 }

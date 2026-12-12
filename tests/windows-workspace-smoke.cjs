@@ -1,8 +1,8 @@
 // Exercise real IPC with synthetic data. FAIBOTS_SMOKE_ASAR selects an installer payload.
 const assert = require('node:assert/strict')
-const { spawn } = require('node:child_process')
+const { useProfile, finishSmoke, runElectron } = require('./fixtures/windows-electron.cjs')
 const { createHash } = require('node:crypto')
-const { createReadStream, existsSync, mkdirSync, mkdtempSync, statSync, writeFileSync } = require('node:fs')
+const { createReadStream, mkdtempSync, statSync, writeFileSync } = require('node:fs')
 const { tmpdir } = require('node:os')
 const { dirname, join, resolve } = require('node:path')
 const { setTimeout: delay } = require('node:timers/promises')
@@ -168,7 +168,7 @@ function desktop() {
   assert.equal(dirname(resolve(profile)), resolve(tmpdir()))
   assert(profile.startsWith(join(tmpdir(), 'faibots-workspace-smoke-')) && process.argv.includes('--user-data-dir=' + profile))
   assert.equal(new URL(origin).hostname, '127.0.0.1')
-  app.setPath('userData', profile)
+  useProfile(app, profile)
   app.setAsDefaultProtocolClient = () => { throw Error('Unexpected protocol registration') }
   shell.openExternal = async () => { throw Error('Unexpected external account or link') }
   delete process.env.ELECTRON_RENDERER_URL
@@ -182,7 +182,7 @@ function desktop() {
         assert.equal(fileURLToPath(view.getURL()).toLowerCase(), join(appSource, 'out/renderer/index.html').toLowerCase(), 'Renderer loads from the selected build')
         const receipt = await exercise(view, profile, origin)
         console.log(JSON.stringify({ status: 'passed', profile, appSource, ...receipt }))
-        app.exit(0)
+        finishSmoke(app, true)
       } catch (error) {
         console.error(error)
         const snapshot = await view.executeJavaScript('document.body.innerText').catch(() => '')
@@ -197,12 +197,7 @@ function desktop() {
 async function smoke() {
   assert.equal(process.platform, 'win32')
   if (packagedAsar) assert(packagedAsar.toLowerCase().endsWith('.asar') && statSync(packagedAsar).isFile(), 'FAIBOTS_SMOKE_ASAR must point to the packaged ASAR file')
-  const electron = process.env.FAIBOTS_SMOKE_ELECTRON || join(root, 'node_modules/electron/dist/electron.exe')
-  assert(existsSync(electron), 'Use an existing Electron runtime via FAIBOTS_SMOKE_ELECTRON')
   const profile = mkdtempSync(join(tmpdir(), 'faibots-workspace-smoke-'))
-  const codexProfile = join(profile, 'disposable-codex')
-  mkdirSync(codexProfile)
-  writeFileSync(join(codexProfile, 'config.toml'), 'cli_auth_credentials_store = "ephemeral"\ncheck_for_update_on_startup = false\n')
   let requests = 0
   const fixture = await startFixture(messages => {
     requests++
@@ -216,15 +211,8 @@ async function smoke() {
     return output
   })
   try {
-    const code = await new Promise((done, fail) => {
-      const flags = workflowsOnly ? ['--workflows-only'] : []
-      const child = spawn(electron, [__filename, ...flags, '--user-data-dir=' + profile, profile, fixture.url], {
-        stdio: 'inherit', windowsHide: true, timeout: 160_000, env: { ...process.env, FAIBOTS_SMOKE_ELECTRON: electron, CODEX_HOME: codexProfile }
-      })
-      child.once('error', fail)
-      child.once('close', done)
-    })
-    assert.equal(code, 0, 'Native workspace smoke failed. Evidence in ' + profile)
+    const flags = workflowsOnly ? ['--workflows-only'] : []
+    await runElectron(__filename, profile, [...flags, profile, fixture.url], { timeout: 160_000 })
     assert.equal(requests, workflowsOnly ? 2 : 10, 'Exactly one full workflow model call and one isolated step call, plus eight exchanges for the full workspace suite')
     if (packagedAsar) {
       const hash = createHash('sha256')

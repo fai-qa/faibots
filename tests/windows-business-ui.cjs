@@ -2,7 +2,7 @@
 // Production Electron/IPC in a disposable profile. The model is a loopback fixture,
 // not an external account. No connector is enabled and no browser sign-in is opened.
 const assert = require('node:assert/strict')
-const { spawn } = require('node:child_process')
+const { useProfile, finishSmoke, runElectron } = require('./fixtures/windows-electron.cjs')
 const { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } = require('node:fs')
 const { createServer } = require('node:http')
 const { tmpdir } = require('node:os')
@@ -75,7 +75,7 @@ function runDesktop() {
   const [mode, profile, origin] = process.argv.slice(-3)
   assert(process.argv.includes(`--user-data-dir=${profile}`), 'Disposable profile must be explicit')
   assert(profile.startsWith(join(tmpdir(), 'faibots-business-ui-')), 'Refuse a non-fixture profile')
-  app.setPath('userData', profile)
+  useProfile(app, profile)
   app.setAsDefaultProtocolClient = () => { throw new Error('Fixture must not register a protocol') }
   shell.openExternal = async () => { throw new Error('Fixture must not open account sign-in') }
   const attachment = join(profile, 'unsent-attachment.txt')
@@ -307,7 +307,7 @@ function runDesktop() {
         writeFileSync(join(profile, `business-ui-${mode}.json`), JSON.stringify(receipt, null, 2))
         console.log(`Native business UI ${mode}: passed.`)
         view.debugger.detach()
-        app.quit()
+        finishSmoke(app)
       } catch (error) {
         try {
           writeFileSync(join(profile, 'business-ui-failure.png'), (await view.capturePage()).toPNG())
@@ -325,8 +325,6 @@ function runDesktop() {
 
 async function runSmoke() {
   assert.equal(process.platform, 'win32')
-  const electron = process.env.FAIBOTS_SMOKE_ELECTRON || join(root, 'node_modules/electron/dist/electron.exe')
-  assert(existsSync(electron), 'Set FAIBOTS_SMOKE_ELECTRON to an installed Electron executable.')
   assert(existsSync(join(root, 'out/main/index.js')), 'Run npm run build first.')
   const profile = mkdtempSync(join(tmpdir(), 'faibots-business-ui-'))
   mkdirSync(join(profile, 'workspaces'))
@@ -334,15 +332,7 @@ async function runSmoke() {
   const fixture = await startFixture()
   try {
     for (const mode of ['initial', 'restart']) {
-      const code = await new Promise((done, fail) => {
-        const child = spawn(electron, [__filename, `--user-data-dir=${profile}`, mode, profile, fixture.origin], {
-          stdio: 'inherit', windowsHide: true, timeout: 100_000,
-          env: { ...process.env, FAIBOTS_SMOKE_ELECTRON: electron }
-        })
-        child.once('error', fail)
-        child.once('close', done)
-      })
-      assert.equal(code, 0, `Native ${mode} failed; evidence: ${profile}`)
+      await runElectron(__filename, profile, [mode, profile, fixture.origin], { stage: mode, timeout: 100_000 })
     }
     assert.deepEqual(fixture.errors, [], 'Loopback model rejected the summary request')
     assert.equal(fixture.requests.length, 1)
