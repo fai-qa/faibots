@@ -46,7 +46,7 @@ import { backgroundAnchor, createDelegationRepo, type AssignmentRoot, type Deleg
 import { errorResult } from '../tools/define'
 import { MAX_RESULT_CHARS, truncateText } from '../tools/registry'
 import { nativeActionId } from '../tools/action-executor'
-import { CollabError, CollabRefusal, findBot, type CollabRuntime } from './collab-tools'
+import { CollabError, CollabRefusal, collabTools, findBot, type CollabRuntime } from './collab-tools'
 import { attachmentContext, projectSelections, safeModelId, saveTurnContext } from '../store/turn-context'
 import { startOfLocalDay } from '../store/turns'
 import { comparableAssignments, comparableRoute, type JobComparison } from '../store/comparable-assignments'
@@ -185,6 +185,14 @@ export function normalizeGroupSettings(settings: Partial<GroupSettings> | undefi
     allowBotToBot: typeof s.allowBotToBot === 'boolean' ? s.allowBotToBot : DEFAULT_GROUP_SETTINGS.allowBotToBot,
     parallel: typeof s.parallel === 'boolean' ? s.parallel : DEFAULT_GROUP_SETTINGS.parallel
   }
+}
+
+/** Share runtime wiring with callers that supply every engine without loading the default engines. */
+export function createRuntimeWithEngines(deps: RuntimeDeps, options: RuntimeOptions): Orchestrator {
+  const { store, skills, tools, bus } = deps
+  const runtime = new Orchestrator(deps, options)
+  for (const tool of collabTools({ store, skills, tools, bus, runtime })) tools.register(tool)
+  return runtime
 }
 
 export class Orchestrator implements Runtime, CollabRuntime {

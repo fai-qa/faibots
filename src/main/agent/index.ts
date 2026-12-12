@@ -3,10 +3,9 @@
 import type { EngineKind } from '../providers/catalog'
 import { createClaudeCodeEngine } from './claude-code-engine'
 import { createCodexEngine } from './codex-engine'
-import { collabTools } from './collab-tools'
 import type { TurnEngine } from './engine'
 import { createNativeEngine } from './native-engine'
-import { Orchestrator, type RuntimeDeps } from './orchestrator'
+import { createRuntimeWithEngines, type Orchestrator, type RuntimeDeps } from './orchestrator'
 
 export interface CreateRuntimeOptions {
   /** Replace engines (tests use a fake). */
@@ -16,19 +15,13 @@ export interface CreateRuntimeOptions {
 }
 
 export function createRuntime(deps: RuntimeDeps, options: CreateRuntimeOptions = {}): Orchestrator {
-  const { store, providers, attachments, bridge, approvals, tools, secrets, bus } = deps
+  const { store, providers, attachments, bridge, approvals, tools, secrets } = deps
   const engines: Record<EngineKind, TurnEngine> = {
     native: options.engines?.native ?? createNativeEngine({ store, providers, attachments }),
     'claude-code': options.engines?.['claude-code'] ?? createClaudeCodeEngine({ store, bridge, approvals, tools, secrets }),
     codex: options.engines?.codex ?? createCodexEngine({ store, bridge, providers })
   }
-  const runtime = new Orchestrator(deps, {
-    engines,
-    ...(options.exchangeTimeoutMs !== undefined && { exchangeTimeoutMs: options.exchangeTimeoutMs }),
-    ...(options.now && { now: options.now })
-  })
-  for (const tool of collabTools({ store, skills: deps.skills, tools, bus, runtime })) tools.register(tool)
-  return runtime
+  return createRuntimeWithEngines(deps, { ...options, engines })
 }
 
 export { Orchestrator, MAX_CHAIN_DEPTH, MAX_ASKS_PER_TURN, MAX_ASKS_PER_CHAIN, EXCHANGE_TIMEOUT_MS, normalizeGroupSettings, type TurnOutcome } from './orchestrator'
