@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { migrate, openDatabase, schemaVersion, transaction } from '../src/main/store/db'
+import { createVerifiedBackup } from '../src/main/store/backup'
 import { MIGRATIONS } from '../src/main/store/schema'
 
 import { PROJECT_CONTENT_SCHEMA } from '../src/main/store/project-content-schema'
@@ -493,6 +494,24 @@ describe('migration rehearsal (disposable data)', { timeout: DISK_TIMEOUT }, () 
     assertClean(restored)
   })
 
+  it('refuses to back up a stale main file while a reader pins the WAL', () => {
+    const path = join(dir, 'busy.db')
+    const writer = build(path, 1)
+    writer.exec('pragma busy_timeout = 0')
+    const reader = track(new DatabaseSync(path))
+    reader.exec('begin')
+    expect(reader.prepare('select count(*) as n from bots').get()).toEqual({ n: 1 })
+    writer.exec("update bots set name = 'New committed name'")
+    expect(() => createVerifiedBackup(writer, path)).toThrow(/checkpoint/i)
+    expect(readdirSync(dir).some(f => f.includes('.backup-'))).toBe(false)
+
+    reader.exec('commit')
+    const backup = createVerifiedBackup(writer, path)
+    const copy = track(new DatabaseSync(backup.files.find(f => f.live === path)!.backup, { readOnly: true }))
+    expect(copy.prepare('select name from bots').get()).toEqual({ name: 'New committed name' })
+    assertClean(copy)
+  })
+
   it('restores the verified backup when a migration fails, leaving the database byte-for-byte untouched', () => {
     const path = join(dir, 'failing.db')
     const db = build(path, LATEST - 1)
@@ -501,8 +520,10 @@ describe('migration rehearsal (disposable data)', { timeout: DISK_TIMEOUT }, () 
     db.close()
     const preHash = fileHash(path)
 
-    const broken = [...MIGRATIONS.slice(0, LATEST - 1), 'create table partial_change (a integer); insert into no_such_table values (1);']
-    expect(() => openDatabase(path, broken)).toThrow()
+    // Commit one real migration first. Rolling back only the failing savepoint
+    // cannot restore the old version or the original bytes.
+    const broken = [...MIGRATIONS, 'create table partial_change (a integer); insert into no_such_table values (1);']
+    expect(() => openDatabase(path, broken)).toThrow(/no such table: no_such_table/)
 
     // The failed migration left nothing behind: the live file is the verified pre-upgrade copy.
     expect(fileHash(path)).toBe(preHash)

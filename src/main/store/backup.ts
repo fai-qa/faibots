@@ -42,7 +42,12 @@ export function createVerifiedBackup(db: Db, path: string, opts: { stamp?: strin
   if (path === ':memory:') throw new Error('cannot back up an in-memory database')
   // Fold any WAL content left by the previous process into the main file, so the copied
   // main file is a consistent snapshot even if its sidecars are lost.
-  db.exec('pragma wal_checkpoint(truncate)')
+  // SQLite reports a blocked checkpoint as a result row, not an exception.
+  // Hashing a copy of the stale main file would still pass verification.
+  const checkpoint = db.prepare('pragma wal_checkpoint(truncate)').get()
+  if (checkpoint?.busy !== 0) {
+    throw new Error('Database checkpoint could not finish. Close other database connections and try again.')
+  }
   const stamp = opts.stamp ?? new Date().toISOString().replace(/[:.]/g, '-')
   const files: VerifiedBackup['files'] = []
   for (const sidecar of SIDECARS) {
