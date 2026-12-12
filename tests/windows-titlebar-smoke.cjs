@@ -1,12 +1,60 @@
 // Real Windows window controls and menus, using a fresh app profile and no model calls.
 const assert=require('node:assert/strict')
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os')
-const {spawnSync}=require('node:child_process')
-const execFile=require('node:util').promisify(require('node:child_process').execFile)
+const {spawn,spawnSync}=require('node:child_process')
+const {createInterface}=require('node:readline')
 const {pathToFileURL}=require('node:url')
-const {setTimeout:delay}=require('node:timers/promises')
 const {renderer,until}=require('./fixtures/windows-renderer.cjs')
 const root=path.resolve(__dirname,'..')
+
+// Keep Electron's main thread free to answer PrintWindow and WM_NCHITTEST.
+// The process deadline also covers cold PowerShell startup, Add-Type and capture.
+async function checkThemes(win, profile, receipt, { invoke, evaluate }) {
+  const started = performance.now()
+  const child = spawn(process.env.FAIBOTS_SMOKE_POWERSHELL || 'powershell.exe', [
+    '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'fixtures/titlebar-native.ps1'),
+    '-WindowHandle', String(win.getNativeWindowHandle().readBigUInt64LE()),
+    '-OwnerProcessId', String(process.pid), '-OutputDirectory', profile
+  ], { windowsHide: true, stdio: ['pipe', 'pipe', 'inherit'], timeout: 45_000 })
+  let failure
+  child.on('error', error => { failure = error })
+  child.stdin.on('error', error => { failure ??= error })
+  const closed = new Promise(resolve => child.once('close', (code, signal) => resolve({ code, signal })))
+  const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]()
+  try {
+    for (const theme of ['light', 'dark']) {
+      await invoke('settings:update', { theme })
+      const color = theme === 'dark' ? 'rgb(0, 0, 0)' : 'rgb(244, 245, 246)'
+      await until(() => evaluate(`document.documentElement.classList.contains("dark") === ${theme === 'dark'} &&
+        getComputedStyle(document.querySelector(".fai-window-bar")).backgroundColor === "${color}"`), 'title bar color ' + theme)
+      const layout = await evaluate(`new Promise(resolve => {
+        document.activeElement?.blur()
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+          const r = navigator.windowControlsOverlay.getTitlebarAreaRect()
+          resolve({ drag: r.width - 12, max: r.width + (innerWidth - r.width) / 2, viewport: innerWidth })
+        }))
+      })`)
+      child.stdin.write(JSON.stringify({ theme, ...layout }) + '\n')
+      const reply = await lines.next()
+      const elapsed = Math.round(performance.now() - started)
+      if (reply.done) {
+        const { code, signal } = await closed
+        throw failure ?? new Error(`Native ${theme} probe stopped after ${elapsed}ms (${signal ?? code})`)
+      }
+      const hit = JSON.parse(reply.value)
+      assert.deepEqual(hit, { caption: 2, maximize: 9 }, theme + ' draggable caption and snap-enabled maximize control')
+      receipt.themes.push({ theme, color, hit, elapsed })
+      receipt.windowsHitMap = hit
+    }
+    child.stdin.end()
+    const { code, signal } = await closed
+    if (failure) throw failure
+    assert.equal(code, 0, 'Native probe failed: ' + (signal ?? code))
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) child.kill()
+    await closed
+  }
+}
 
 async function native() {
   const {app,Menu}=require('electron')
@@ -38,8 +86,11 @@ async function native() {
           await evaluate('[...document.querySelectorAll(\'[role="menuitem"]\')].find(b=>b.textContent==='+JSON.stringify(group)+').click()')
           await until(()=>opened,'open native '+group+' menu')
           const item=opened.items.find(i=>i.label===action||i.role?.toLowerCase()===action.toLowerCase())
-          assert(item,'missing '+group+'/'+action);opened.closePopup(win)
-          await delay(70)
+          assert(item,'missing '+group+'/'+action)
+          let closed=false
+          opened.once('menu-will-close',()=>{closed=true})
+          opened.closePopup(win)
+          await until(()=>closed,'close native '+group+' menu')
           return item
         }
         const newChat=await menu('File','New chat');newChat.click({},win,web)
@@ -58,23 +109,7 @@ async function native() {
         await click('Forward in workspace');await until(()=>evaluate('document.querySelector("main h1").textContent==="Analytics"'),'workspace forward')
         await click('Open command menu');await until(()=>evaluate('!!document.querySelector(\'[role="dialog"]\')'),'command menu')
         key('Escape')
-        for(const theme of ['light','dark']){
-          await invoke('settings:update',{theme})
-          await until(()=>evaluate('document.documentElement.classList.contains("dark")==='+String(theme==='dark')),'color scheme '+theme)
-          const color=await evaluate('getComputedStyle(document.querySelector(".fai-window-bar")).backgroundColor')
-          assert.equal(color,theme==='dark'?'rgb(0, 0, 0)':'rgb(244, 245, 246)')
-          receipt.themes.push({theme,color})
-          await evaluate('document.activeElement?.blur()')
-          await delay(150)
-          const r=await evaluate('(()=>{const r=navigator.windowControlsOverlay.getTitlebarAreaRect();return {drag:r.width-12,max:r.width+(innerWidth-r.width)/2,viewport:innerWidth}})()')
-          const args=['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',path.join(root,'tests/fixtures/titlebar-native.ps1'),
-            '-WindowHandle',String(win.getNativeWindowHandle().readBigUInt64LE()),'-ViewportWidth',String(r.viewport),'-DragX',String(r.drag),'-MaximizeX',String(r.max),
-            '-Screenshot',path.join(profile,'titlebar-'+theme+'.png')]
-          if(theme==='dark')args.push('-DoubleClick')
-          const hit=await execFile('powershell.exe',args,{encoding:'utf8',windowsHide:true,timeout:10000})
-          receipt.windowsHitMap=JSON.parse(hit.stdout)
-          assert.deepEqual(receipt.windowsHitMap,{caption:2,maximize:9},'native draggable caption and snap-enabled maximize control')
-        }
+        await checkThemes(win,profile,receipt,{invoke,evaluate})
         await until(()=>win.isMaximized(),'Windows handles a non-client title bar double click')
         win.unmaximize();await until(()=>!win.isMaximized(),'restore for smaller window')
         win.setSize(900,650)
@@ -95,7 +130,8 @@ if(process.versions.electron)native().catch(e=>{console.error(e);require('electr
 else {
   const profile=fs.mkdtempSync(path.join(os.tmpdir(),'faibots-titlebar-'))
   const bin=process.env.FAIBOTS_SMOKE_ELECTRON||path.join(root,'node_modules/electron/dist/electron.exe')
-  const run=spawnSync(bin,[__filename,'--user-data-dir='+profile,profile],{env:{...process.env,CODEX_HOME:path.join(profile,'codex-fixture')},stdio:'inherit',windowsHide:true,timeout:65000})
+  const run=spawnSync(bin,[__filename,'--user-data-dir='+profile,profile],{env:{...process.env,CODEX_HOME:path.join(profile,'codex-fixture')},stdio:'inherit',windowsHide:true,timeout:100_000})
   if(run.error)throw run.error
   assert.equal(run.status,0,'Native evidence in '+profile)
+  assert.equal(JSON.parse(fs.readFileSync(path.join(profile,'receipt.json'),'utf8')).themes.length,2)
 }

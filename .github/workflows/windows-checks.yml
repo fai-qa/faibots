@@ -102,5 +102,7 @@ jobs:
         timeout-minutes: 3
         shell: pwsh
         run: |
+          # Use the runner's PowerShell 7 host for in-process C# compilation.
+          $env:FAIBOTS_SMOKE_POWERSHELL = Join-Path $PSHOME 'pwsh.exe'
           node tests/windows-titlebar-smoke.cjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
