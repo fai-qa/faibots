@@ -44,13 +44,13 @@ const liveNotifications = new Set<Notification>()
 const MAX_LIVE_NOTIFICATIONS = 20
 
 /** Desktop notification that focuses the conversation when clicked. */
-export function notify(input: { title: string; body: string; urgent?: boolean; onClick?: () => void }): void {
+export function notify(input: { title: string; body: string; urgent?: boolean; sound?: boolean; onClick?: () => void }): void {
   if (!Notification.isSupported()) return
   const n = new Notification({
     title: input.title,
     body: input.body,
     urgency: input.urgent ? 'critical' : 'normal',
-    silent: !input.urgent
+    silent: !input.urgent || input.sound === false
   })
   const release = () => liveNotifications.delete(n)
   n.on('click', () => {

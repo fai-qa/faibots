@@ -53,6 +53,20 @@ describe('orchestrator', () => {
       expect(h.services.bus.of('conv:changed').length).toBeGreaterThan(0)
     })
 
+    it('identifies the triggering entry only on the corresponding completed automated reply', async () => {
+      const bot = h.bot('Researcher')
+      h.engine.script('researcher', api => api.say('Scheduled answer'))
+      const run = await h.runtime.runAutomated({
+        botId: bot.id, text: 'Prepare a brief', trigger: { kind: 'routine', routineId: 'r', routineName: 'Brief', via: 'manual' }
+      })
+      h.engine.script('researcher', api => api.say('Normal answer'))
+      await h.send(run.conversationId, 'Thanks')
+      const posts = h.services.bus.of('turn:replied')
+      expect(posts).toHaveLength(2)
+      expect(posts[0]?.triggerEntryId).toBe(run.entryId)
+      expect(posts[1]).not.toHaveProperty('triggerEntryId')
+    })
+
     it('is idempotent on clientNonce', async () => {
       const bot = h.bot('Echo')
       const dm = h.runtime.openDm(bot.id)

@@ -96,6 +96,8 @@ interface TurnRequest {
   interactive?: boolean
   /** What started the turn: the turn log and the daily limit use it. */
   trigger: TurnTrigger
+  /** Identifies the automation that actually ran, even with other turns queued in this chat. */
+  triggerEntryId?: Id
   mustAnswer: boolean
   isWindingDown?: boolean
   inGroup: boolean
@@ -392,6 +394,7 @@ export class Orchestrator implements Runtime, CollabRuntime {
 
     const outcome = await this.scheduleTurn(conversation.id, input.botId, {
       trigger: 'routine',
+      triggerEntryId: entry.id,
       mustAnswer: true,
       inGroup: false,
       chain: [],
@@ -1078,7 +1081,9 @@ export class Orchestrator implements Runtime, CollabRuntime {
       ...(error && { error })
     })
     const lastPost = posts.at(-1)
-    if (outcome.status === 'sent' && lastPost) bus.emit('turn:replied', { botId, conversationId, entryId: lastPost.id })
+    if (outcome.status === 'sent' && lastPost) bus.emit('turn:replied', {
+      botId, conversationId, entryId: lastPost.id, ...(req.triggerEntryId && { triggerEntryId: req.triggerEntryId })
+    })
     return { ...outcome, turnId, ...(lateBuffer && { lateReply: secrets.redact(lateBuffer).slice(0, 4000) }) }
   }
 
