@@ -72,6 +72,10 @@ The destination directory must exist on the local NTFS volume. The script refuse
 
 Users extract the entire archive and run `Open faibots.cmd`. The launcher opens a separate preview profile under `%LOCALAPPDATA%\faibots Preview`, retaining the previous preview profile where supported. It does not move or combine the installed app's profile. Use the installed app for registered marketplace links; the portable app supports recipe-file import.
 
+## Database ownership during upgrades
+
+The app locks its profile before opening SQLite. Keep a single writer throughout startup, including backup, migration and rollback. A WAL checkpoint incorporates pending commits but cannot exclude a later writer. Restore requires a closed connection and verifies the saved hashes of the database and its sidecars before replacing any file. A future service that writes to the same profile would need to coordinate snapshots and exclusive restore access with the app.
+
 ## Qualify the exact artifacts
 
 Before publication, record the source commit, package version, file sizes and SHA-256 hashes of the final installer and ZIP. For example:

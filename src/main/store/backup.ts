@@ -1,9 +1,6 @@
-// Verified file backups for the SQLite database, taken before a pending migration runs.
-// The backup is a byte-for-byte copy of the database file plus its -wal/-shm sidecars
-// (after a WAL checkpoint folds any pending commits into the main file), and every copy
-// is hash-verified before the migration starts. On migration failure the same files are
-// restored and verified again (docs/fai-qa/DATABASE.md: "Create verified backups before
-// authorized real migration").
+// Startup migrations run under the profile's single-instance lock. Keep exclusive
+// writer access through backup, migration and any restore. A WAL checkpoint
+// alone cannot prevent another writer from changing the files during a copy.
 
 import { createHash } from 'node:crypto'
 import { copyFileSync, existsSync, readFileSync, rmSync } from 'node:fs'
@@ -13,7 +10,7 @@ export interface VerifiedBackup {
   /** Timestamp suffix shared by every file of this backup. */
   stamp: string
   /** backup path -> live path, for the main file and any -wal/-shm sidecars that existed. */
-  files: { backup: string; live: string }[]
+  files: { backup: string; live: string; hash: string }[]
   /** sha256 of the main database file at backup time. */
   hash: string
 }
@@ -25,12 +22,14 @@ export function sha256File(path: string): string {
 }
 
 /** Copy `from` over `to`, then prove the copy is byte-for-byte identical (by hash). */
-function copyAndVerify(from: string, to: string, action: string): void {
+function copyAndVerify(from: string, to: string, action: 'Backup' | 'Restore', expectedHash?: string): string {
   copyFileSync(from, to)
-  if (sha256File(to) !== sha256File(from)) {
+  const hash = expectedHash ?? sha256File(from)
+  if (sha256File(to) !== hash) {
     if (action === 'Backup') rmSync(to, { force: true }) // drop the bad copy; the source is untouched
     throw new Error(`${action} verification failed: ${to} is not a byte-for-byte copy of ${from}`)
   }
+  return hash
 }
 
 /**
@@ -54,14 +53,17 @@ export function createVerifiedBackup(db: Db, path: string, opts: { stamp?: strin
     const live = `${path}${sidecar}`
     if (!existsSync(live)) continue
     const backup = `${live}.backup-${stamp}`
-    copyAndVerify(live, backup, 'Backup')
-    files.push({ backup, live })
+    files.push({ backup, live, hash: copyAndVerify(live, backup, 'Backup') })
   }
-  if (!files.some((f) => f.live === path)) throw new Error(`Database file ${path} is missing`)
-  return { stamp, files, hash: sha256File(path) }
+  const main = files.find(f => f.live === path)
+  if (!main) throw new Error(`Database file ${path} is missing`)
+  return { stamp, files, hash: main.hash }
 }
 
-/** Put a backup back: every backup file is copied over its live path and hash-verified. */
+/** Check the complete set before replacing even the first file, then verify each restored copy. */
 export function restoreVerifiedBackup(backup: VerifiedBackup): void {
-  for (const { backup: from, live: to } of backup.files) copyAndVerify(from, to, 'Restore')
+  for (const { backup: from, hash } of backup.files) {
+    if (sha256File(from) !== hash) throw new Error(`Backup changed before restore: ${from}`)
+  }
+  for (const { backup: from, live: to, hash } of backup.files) copyAndVerify(from, to, 'Restore', hash)
 }

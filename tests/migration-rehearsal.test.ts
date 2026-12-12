@@ -1,13 +1,13 @@
 // Rehearses database upgrades, a failure mid-migration and a restore, on disposable temp databases
-// with synthetic data only (docs/fai-qa/DATABASE.md). No real profile is ever touched.
+// with synthetic data only. No real profile is ever touched.
 import { createHash } from 'node:crypto'
-import { copyFileSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
+import { appendFileSync, copyFileSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { migrate, openDatabase, schemaVersion, transaction } from '../src/main/store/db'
-import { createVerifiedBackup } from '../src/main/store/backup'
+import { createVerifiedBackup, restoreVerifiedBackup } from '../src/main/store/backup'
 import { MIGRATIONS } from '../src/main/store/schema'
 
 import { PROJECT_CONTENT_SCHEMA } from '../src/main/store/project-content-schema'
@@ -510,6 +510,42 @@ describe('migration rehearsal (disposable data)', { timeout: DISK_TIMEOUT }, () 
     const copy = track(new DatabaseSync(backup.files.find(f => f.live === path)!.backup, { readOnly: true }))
     expect(copy.prepare('select name from bots').get()).toEqual({ name: 'New committed name' })
     assertClean(copy)
+  })
+
+  it.each(['', '-wal', '-shm'])('refuses a damaged db%s backup before replacing any live file', (suffix) => {
+    const path = join(dir, 'damaged.db')
+    const db = build(path, 1)
+    const backup = createVerifiedBackup(db, path)
+    db.exec("update bots set name = 'Keep the newer value'")
+    db.close()
+    const liveHash = fileHash(path)
+    expect(liveHash).not.toBe(backup.hash)
+    const damaged = backup.files.find(f => f.live === path + suffix)!
+    appendFileSync(damaged.backup, 'corruption')
+
+    expect(() => restoreVerifiedBackup(backup)).toThrow(/backup.*changed/i)
+    expect(fileHash(path)).toBe(liveHash)
+    const check = track(new DatabaseSync(path, { readOnly: true }))
+    expect(check.prepare('select name from bots').get()).toEqual({ name: 'Keep the newer value' })
+    assertClean(check)
+  })
+
+  it('stops before restore if the migration connection fails to close', () => {
+    const path = join(dir, 'still-open.db')
+    build(path, 1).close()
+    const close = vi.spyOn(DatabaseSync.prototype, 'close').mockImplementationOnce(() => {
+      throw new Error('Simulated close failure')
+    })
+    try {
+      expect(() => openDatabase(path, [...MIGRATIONS.slice(0, 2), 'select * from no_such_table'])).toThrow('Simulated close failure')
+    } finally {
+      close.mockRestore()
+    }
+    // The first upgrade committed. Replacing it with the version 1 backup
+    // while SQLite still owned the files would be unsafe.
+    const check = track(new DatabaseSync(path, { readOnly: true }))
+    expect(schemaVersion(check)).toBe(2)
+    assertClean(check)
   })
 
   it('restores the verified backup when a migration fails, leaving the database byte-for-byte untouched', () => {
