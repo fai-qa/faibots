@@ -66,6 +66,7 @@ export async function printDocument(input: unknown): Promise<Uint8Array> {
   const url = scheme + '://local/report'
   let win: BrowserWindow | undefined
   let timeout: ReturnType<typeof setTimeout> | undefined
+  const timedOut = new Error('The PDF took longer than 30 seconds. Try again with fewer messages or cards.')
   printing = true
   try {
     partition.webRequest.onBeforeRequest((details, done) => done({ cancel: details.url !== url && !details.url.startsWith('data:image/png;') }))
@@ -89,14 +90,18 @@ export async function printDocument(input: unknown): Promise<Uint8Array> {
       return view.printToPDF({ printBackground: true, preferCSSPageSize: true, generateTaggedPDF: true })
     }
     return await Promise.race([create(), new Promise<never>((_, reject) => {
-      timeout = setTimeout(() => reject(new Error('Print timed out')), 30_000)
+      timeout = setTimeout(() => reject(timedOut), 30_000)
     })])
-  } catch {
+  } catch (error) {
+    if (error === timedOut) throw error
     throw new Error('Could not create the PDF. Try fewer messages or cards.')
   } finally {
     clearTimeout(timeout)
-    if (win && !win.isDestroyed()) win.destroy()
-    partition.protocol.unhandle(scheme)
-    printing = false
+    try {
+      if (win && !win.isDestroyed()) win.destroy()
+      partition.protocol.unhandle(scheme)
+    } finally {
+      printing = false
+    }
   }
 }

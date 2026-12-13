@@ -1,9 +1,35 @@
 import { describe, expect, it, vi } from 'vitest'
-import { printHtml } from './export-pdf'
+import { printDocument, printHtml } from './export-pdf'
 
-vi.mock('electron', () => ({}))
+const printer = vi.hoisted(() => ({ print: vi.fn(), destroy: vi.fn(), unhandle: vi.fn() }))
+vi.mock('electron', () => ({
+  session: { fromPartition: () => ({
+    webRequest: { onBeforeRequest: vi.fn() }, protocol: { handle: vi.fn(), unhandle: printer.unhandle }
+  }) },
+  BrowserWindow: class {
+    webContents = { setWindowOpenHandler: vi.fn(), on: vi.fn(), loadURL: vi.fn(), printToPDF: printer.print }
+    isDestroyed = () => false
+    destroy = printer.destroy
+  }
+}))
 
 describe('PDF print document', () => {
+  it('serializes native access and releases the session after a readable timeout', async () => {
+    vi.useFakeTimers()
+    try {
+      const doc = { title: 'Test', sections: [] }
+      const result = new Uint8Array([1])
+      printer.print.mockReturnValueOnce(new Promise(() => {})).mockResolvedValueOnce(result)
+      const timeout = expect(printDocument(doc)).rejects.toThrow(/30 seconds.*fewer messages or cards/)
+      await expect(printDocument(doc)).rejects.toThrow(/Wait for the current PDF/)
+      await vi.advanceTimersByTimeAsync(30_000)
+      await timeout
+      expect(printer.destroy).toHaveBeenCalledTimes(1)
+      expect(printer.unhandle).toHaveBeenCalledTimes(1)
+      await expect(printDocument(doc)).resolves.toEqual(result)
+    } finally { vi.useRealTimers() }
+  })
+
   it('prints escaped text and tables without active links or executable markup', () => {
     const html = printHtml({ title: 'Q1 & Q2', sections: [{ heading: '<script>', blocks: [
       { kind: 'paragraph', runs: [{ text: '<img src="file:///private">', bold: true }, { text: 'مرحبا' }] },

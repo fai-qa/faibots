@@ -36,7 +36,7 @@ export function checkedDocument(input: unknown): ExportDocument {
     }
     throw new Error('This content cannot be exported. Check the draft or choose fewer items and try again.')
   }
-  let blocks = 0, cells = 0, characters = 0, pixels = 0
+  let blocks = 0, cells = 0, characters = result.data.title.length, pixels = 0
   for (const section of result.data.sections) {
     characters += section.heading.length
     blocks += section.blocks.length
@@ -48,7 +48,10 @@ export function checkedDocument(input: unknown): ExportDocument {
           cells += row.length
           for (const value of row) characters += String(value).length
         }
-      } else pixels += part.data.length
+      } else {
+        characters += part.caption?.length ?? 0
+        pixels += part.data.length
+      }
     }
   }
   if (blocks > 4000) throw new Error(blockLimit)

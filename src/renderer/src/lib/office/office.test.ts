@@ -1,9 +1,10 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { strFromU8, unzipSync } from 'fflate'
 import type { DashboardReport } from '@shared/dashboard-report'
 import { checkedDocument, pageTables } from '@shared/export-document'
 import { cellValue, fromMarkdown, fromReport } from './content'
-import { downloadName } from './download'
+import * as bridge from '../bridge'
+import { downloadDocument, downloadName } from './download'
 import { createWord } from './word'
 import { createWorkbook } from './excel'
 import { createSlides } from './slides'
@@ -42,6 +43,28 @@ function open(bytes: Uint8Array) {
 }
 
 describe('offline review exports', () => {
+  it('waits for the previous PDF and skips closed dialogs without downloading stale results', async () => {
+    const first = new AbortController(), skipped = new AbortController(), retry = new AbortController()
+    let finish!: (bytes: Uint8Array) => void
+    const printing = new Promise<Uint8Array>(resolve => { finish = resolve })
+    const ipc = vi.spyOn(bridge, 'invoke').mockReturnValueOnce(printing).mockRejectedValueOnce(new Error('Retry reached printer'))
+    try {
+      const initial = downloadDocument('pdf', '# Initial', first.signal)
+      await Promise.resolve()
+      first.abort()
+      const closed = downloadDocument('pdf', '# Closed', skipped.signal)
+      skipped.abort()
+      const next = downloadDocument('pdf', '# Retry', retry.signal)
+      await Promise.resolve()
+      expect(ipc).toHaveBeenCalledTimes(1)
+      finish(new Uint8Array([1]))
+      await expect(next).rejects.toThrow('Retry reached printer')
+      await Promise.all([initial, closed])
+      expect(ipc).toHaveBeenCalledTimes(2)
+      expect(ipc).toHaveBeenLastCalledWith('export:pdf', expect.objectContaining({ title: 'Retry' }))
+    } finally { ipc.mockRestore() }
+  })
+
   it('retains deletion meaning and masks Markdown credentials in the print model and all Office packages', async () => {
     const doc = fromMarkdown([
       '# Decision', '', '**API key**: SYNTHETIC_ONLY', '', '~~Reject budget~~ Approve budget',
@@ -126,6 +149,8 @@ describe('offline review exports', () => {
     expect(() => check([table([['a'.repeat(32768)]])])).toThrow(/32,767 characters/)
     expect(() => check([table(Array(4000).fill(['a', 'b', 'c', 'd', 'e']))])).toThrow(/16,000 table cells/)
     expect(() => check(Array(4001).fill({ kind: 'paragraph', runs: [{ text: 'a' }] }))).toThrow(/4,000 paragraphs/)
+    const caption = { kind: 'figure', caption: 'Data', data: 'data:image/png;base64,iVBORw0KGgoA' }
+    expect(() => check([{ kind: 'paragraph', runs: [{ text: 'A'.repeat(299_992) }] }, caption])).toThrow(/too large/)
     const lines = fromMarkdown('~~~\n' + '\n'.repeat(160_000) + '~~~')
     expect(() => createWorkbook(lines)).toThrow(/Overview sheet.*16,000 rows/)
   })

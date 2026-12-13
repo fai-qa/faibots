@@ -1,4 +1,5 @@
 import type { DashboardReport } from '@shared/dashboard-report'
+import type { ExportDocument } from '@shared/export-document'
 import { invoke } from '../bridge'
 import { fromMarkdown, fromReport } from './content'
 import { drawFigure } from './figure'
@@ -16,13 +17,22 @@ export function downloadName(title: string, format: FileFormat) {
   return 'faibots-' + (name && name !== 'faibots' ? Array.from(name).slice(0, 68).join('') : 'document') + '.' + format
 }
 
+// Closing a dialog suppresses its download. Wait for its native print to release
+// the shared session, then skip any queued request whose dialog also closed.
+let pdfReady = Promise.resolve()
+function queuePdf(doc: ExportDocument, signal: AbortSignal) {
+  const job = pdfReady.then(() => signal.aborted ? undefined : invoke('export:pdf', doc))
+  pdfReady = job.then(() => {}, () => {})
+  return job
+}
+
 export async function downloadDocument(format: FileFormat, source: string | DashboardReport, signal: AbortSignal) {
   const doc = typeof source === 'string' ? fromMarkdown(source) : fromReport(source, format === 'xlsx' ? undefined : drawFigure)
   const bytes = format === 'docx' ? await (await import('./word')).createWord(doc) :
     format === 'xlsx' ? (await import('./excel')).createWorkbook(doc) :
     format === 'pptx' ? await (await import('./slides')).createSlides(doc) :
-    await invoke('export:pdf', doc)
-  if (signal.aborted) return
+    await queuePdf(doc, signal)
+  if (!bytes || signal.aborted) return
   const url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: mime[format] }))
   const link = document.createElement('a')
   link.href = url

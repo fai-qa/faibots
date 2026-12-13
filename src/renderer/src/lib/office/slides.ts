@@ -14,7 +14,7 @@ function wrapped(text: string, width: number): string[] {
     for (let i = 0; i < chars.length; i++) {
       const ch = chars[i]!
       used += /[\u2e80-\uffff]|\p{Extended_Pictographic}/u.test(ch) ? 2 : 1
-      if (used > width) {
+      if (used > width && i > start) {
         const end = lastSpace > start ? lastSpace + 1 : i
         parts.push(chars.slice(start, end).join(''))
         start = end
