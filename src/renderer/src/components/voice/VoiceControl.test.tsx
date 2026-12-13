@@ -1,15 +1,18 @@
 import { act } from 'react'
 import type { Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { VoiceBridge } from '@shared/voice'
+import { MODEL_BYTES, type DownloadResult, type ModelProgress, type VoiceBridge } from '@shared/voice'
 import { installTestDom } from '../chat/test-dom'
 import { VoiceControl } from './VoiceControl'
+import { getOptions } from './VoiceSettings'
 import { openMicrophone, playReply } from './audio'
 
 vi.mock('./audio', () => ({ openMicrophone: vi.fn(), playReply: vi.fn() }))
 const api = {
-  languages: vi.fn(), microphoneMuted: vi.fn(), transcribe: vi.fn(), send: vi.fn(), cancel: vi.fn()
+  setup: vi.fn(), download: vi.fn(), onProgress: vi.fn(), cancelDownload: vi.fn(), setOpenAIKey: vi.fn(),
+  microphoneMuted: vi.fn(), transcribe: vi.fn(), send: vi.fn(), cancel: vi.fn()
 } satisfies VoiceBridge
+const installed = { models: { fast: true, accurate: false }, openAIKey: false, secureStorage: true }
 const finish = vi.fn()
 let host: HTMLElement, root: Root
 let focused: boolean
@@ -53,12 +56,16 @@ beforeEach(async () => {
     addEventListener: (name: string, callback: (event: object) => void) => listeners.set(name, callback),
     removeEventListener: (name: string) => listeners.delete(name)
   })
-  api.languages.mockResolvedValue([{ locale: 'en-US', label: 'English', canSpeak: true }])
+  api.setup.mockResolvedValue(installed)
+  api.onProgress.mockReturnValue(vi.fn())
+  api.setOpenAIKey.mockResolvedValue(undefined)
+  api.cancelDownload.mockResolvedValue(undefined)
+  api.download.mockResolvedValue({})
   api.send.mockResolvedValue({ kind: 'audio', samples: new ArrayBuffer(8) })
   api.cancel.mockResolvedValue(undefined)
   api.transcribe.mockResolvedValue({ text: 'Good morning', confidence: 0.95 })
   vi.mocked(openMicrophone).mockResolvedValue({ finish })
-  finish.mockResolvedValue(new ArrayBuffer(20000))
+  finish.mockResolvedValue(new ArrayBuffer(36_000))
   host = document.createElement('div')
   document.body.appendChild(document.createElement('div')).appendChild(host)
   const { createRoot } = await import('react-dom/client')
@@ -78,7 +85,7 @@ afterEach(async () => {
 it('starts off, ignores repeated presses and waits for review before sending a spoken message', async () => {
   await press('keydown')
   expect(openMicrophone).not.toHaveBeenCalled()
-  expect(api.languages).not.toHaveBeenCalled()
+  expect(api.setup).not.toHaveBeenCalled()
   await enable()
   await press('keydown')
   await press('keydown', { repeat: true })
@@ -92,7 +99,7 @@ it('starts off, ignores repeated presses and waits for review before sending a s
   expect(host.textContent).toContain('Review your message')
   await click('Send to fai')
   expect(api.send).toHaveBeenCalledExactlyOnceWith({
-    conversationId: 'chat', text: 'Good morning', locale: 'en-US', readAloud: true
+    conversationId: 'chat', text: 'Good morning', locale: 'auto', readAloud: true
   })
   expect(playReply).toHaveBeenCalledOnce()
   await click('Voice settings')
@@ -218,6 +225,28 @@ it('does not capture in a hidden window, from synthetic input, or over a typed d
   expect(host.textContent).toContain('Clear your draft')
 })
 
+it.each([8_000, 31_998])('always reviews a short word (%i PCM bytes), even with high confidence', async size => {
+  await enable(true)
+  finish.mockResolvedValueOnce(new ArrayBuffer(size))
+  api.transcribe.mockResolvedValueOnce({ text: 'نعم', confidence: 1 })
+  await press('keydown')
+  await press('keyup')
+  expect(api.send).not.toHaveBeenCalled()
+  expect(host.querySelector('textarea')?.getAttribute('dir')).toBe('auto')
+  expect(button('Send to fai')).toBeDefined()
+})
+
+it('keeps a sent reply readable when a local playback voice is unavailable', async () => {
+  await enable()
+  api.send.mockResolvedValueOnce({ kind: 'unavailable' })
+  await press('keydown')
+  await press('keyup')
+  await click('Send to fai')
+  expect(host.textContent).toContain('Read the reply in chat or add a Windows voice for the reply’s language.')
+  expect(host.textContent).not.toContain('Voice settings')
+  expect(playReply).not.toHaveBeenCalled()
+})
+
 it('cancels the microphone on blur, Escape and timeout without sending', async () => {
   await enable(true)
   vi.useFakeTimers()
@@ -279,28 +308,197 @@ it('drops a late transcript after navigation and a denied microphone offers help
   expect(api.send).not.toHaveBeenCalled()
 })
 
-it('never starts capture or enables the shortcut without a desktop recognizer', async () => {
-  api.languages.mockResolvedValueOnce([])
+async function select(label: string, value: string) {
+  const field = document.querySelector<HTMLSelectElement>(`[aria-label="${label}"]`)!
+  await act(async () => {
+    field.value = value
+    field.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+}
+
+it('uses an installed local model without network setup and sends only the selected transcription options', async () => {
+  api.setup.mockResolvedValue({ ...installed, models: { fast: true, accurate: true } })
   await click('Talk to fai')
-  expect(button('Enable voice').hasAttribute('disabled')).toBe(true)
-  expect(document.body.textContent).toContain('No desktop speech')
+  expect(button('Local Whisper').getAttribute('aria-checked')).toBe('true')
+  await select('Whisper model', 'accurate')
+  await select('Speech language', 'ar')
+  await click('Enable voice')
+  await press('keydown')
+  const level = vi.mocked(openMicrophone).mock.calls[0]![2]!
+  await act(async () => level(67))
+  expect(host.querySelector('[aria-label="Microphone level"]')?.getAttribute('aria-valuenow')).toBe('67')
+  await press('keyup')
+  await act(async () => level(42))
+  expect(host.querySelector('[aria-label="Microphone level"]')).toBeNull()
+  expect(api.download).not.toHaveBeenCalled()
+  expect(api.transcribe).toHaveBeenCalledExactlyOnceWith(expect.any(ArrayBuffer), {
+    engine: 'local', model: 'accurate', language: 'ar'
+  })
+  await click('Send to fai')
+  expect(api.send).toHaveBeenCalledWith(expect.objectContaining({ locale: 'ar' }))
+})
+
+it('does not start a model download before consent, shows progress and can retry a cancelled attempt', async () => {
+  api.setup.mockResolvedValue({ ...installed, models: { fast: false, accurate: false } })
+  let progress!: (event: ModelProgress) => void
+  const unsubscribe = vi.fn()
+  api.onProgress.mockImplementation(listener => { progress = listener; return unsubscribe })
+  let done!: (result: DownloadResult) => void
+  api.download.mockImplementationOnce(() => new Promise(resolve => { done = resolve }))
+  await click('Talk to fai')
+  expect(document.body.textContent).toContain('148 MB')
+  expect(api.download).not.toHaveBeenCalled()
+  await click('Enable voice')
+  expect(api.download).toHaveBeenCalledExactlyOnceWith('fast')
+  await act(async () => progress({ model: 'fast', downloaded: Math.floor(MODEL_BYTES.fast / 2), total: MODEL_BYTES.fast }))
+  expect(document.body.textContent).toContain('50%')
+  await click('Cancel download')
+  await act(async () => done({}))
+  expect(api.cancelDownload).toHaveBeenCalledOnce()
+  expect(localStorage.setItem).not.toHaveBeenCalled()
+  api.download.mockResolvedValueOnce({ error: 'integrity' })
+  await click('Retry download')
+  expect(document.body.textContent).toContain('verification')
+  await click('Retry download')
+  expect(unsubscribe).toHaveBeenCalled()
+  expect(button('Hold to talk')).toBeDefined()
+  expect(localStorage.setItem).toHaveBeenCalledOnce()
   expect(openMicrophone).not.toHaveBeenCalled()
 })
 
-it('requires an explicit replacement when Windows no longer has the saved speech language', async () => {
-  await enable()
-  api.languages.mockResolvedValueOnce([{ locale: 'fr-FR', label: 'French', canSpeak: false }])
-  await click('Voice settings')
-  expect(button('Save').hasAttribute('disabled')).toBe(true)
-  expect(document.body.textContent).toContain('no longer available')
-  const select = document.body.querySelector('select')!
+it('aborts model setup on close and ignores a late success', async () => {
+  let done!: (result: DownloadResult) => void
+  api.download.mockImplementationOnce(() => new Promise(resolve => { done = resolve }))
+  await click('Talk to fai')
+  await select('Whisper model', 'accurate')
+  await click('Enable voice')
+  await click('Close')
+  expect(api.cancelDownload).toHaveBeenCalledOnce()
+  await act(async () => done({}))
+  expect(localStorage.setItem).not.toHaveBeenCalled()
+  expect(button('Talk to fai')).toBeDefined()
+})
+
+it('cancels an unfinished check for installed model files when settings close', async () => {
+  api.setup.mockReturnValueOnce(new Promise(() => {}))
+  await click('Talk to fai')
+  expect(button('Enable voice').hasAttribute('disabled')).toBe(true)
+  await click('Close')
+  expect(api.cancelDownload).toHaveBeenCalledOnce()
+  expect(api.download).not.toHaveBeenCalled()
+  expect(api.setOpenAIKey).not.toHaveBeenCalled()
+})
+
+it('ignores old or malformed voice preferences and never defaults to cloud', () => {
+  for (const value of [
+    { locale: 'en-US', shortcut: 'F8', autoSend: true, readAloud: true },
+    { engine: 'openai', language: 'en', shortcut: 'F8', autoSend: true, readAloud: true },
+    { engine: 'other', language: 'en', model: 'fast', shortcut: 'F8', autoSend: true, readAloud: true }
+  ]) {
+    vi.stubGlobal('localStorage', { getItem: () => JSON.stringify(value) })
+    expect(getOptions()).toBeNull()
+  }
+})
+
+it('requires a separate key, discloses cloud processing, forces review and forgets the key', async () => {
+  await click('Talk to fai')
+  await click('Send on release')
+  await click('OpenAI')
+  expect(button('Enable voice').hasAttribute('disabled')).toBe(true)
+  expect(document.body.textContent).toContain('OpenAI receives')
+  expect(document.body.textContent).toContain('API charges')
+  const input = document.querySelector<HTMLInputElement>('[aria-label="OpenAI API key"]')!
+  expect(input.type).toBe('password')
+  expect(input.getAttribute('autoComplete')).toBe('off')
+  expect(input.getAttribute('spellCheck')).toBe('false')
   await act(async () => {
-    select.value = 'fr-FR'
-    select.dispatchEvent(new Event('change', { bubbles: true }))
+    input.value = 'fictional-test-key'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
   })
-  expect(button('Save').hasAttribute('disabled')).toBe(false)
-  await click('Save')
+  await click('Enable voice')
+  expect(input.value).toBe('')
+  expect(api.setOpenAIKey).toHaveBeenCalledExactlyOnceWith('fictional-test-key')
+  expect(JSON.stringify(vi.mocked(localStorage.setItem).mock.calls)).not.toContain('fictional-test-key')
+  expect(button('Hold to talk').textContent).toContain('OpenAI')
+  await press('keydown')
+  expect(host.textContent).toContain('Release to review')
+  await press('keyup')
+  expect(api.transcribe).toHaveBeenCalledWith(expect.any(ArrayBuffer), expect.objectContaining({ engine: 'openai' }))
+  expect(button('Send to fai')).toBeDefined()
+  expect(api.send).not.toHaveBeenCalled()
+  await click('Cancel')
+  api.setup.mockResolvedValue({ ...installed, openAIKey: true })
+  await click('Voice settings')
+  await click('Forget key')
+  expect(api.setOpenAIKey).toHaveBeenLastCalledWith('')
+  expect(localStorage.removeItem).toHaveBeenCalled()
+  expect(button('Enable voice').hasAttribute('disabled')).toBe(true)
+})
+
+it('can still enable local transcription if protected key storage is unavailable', async () => {
+  api.setup.mockResolvedValue({ ...installed, secureStorage: false })
+  await click('Talk to fai')
+  await click('OpenAI')
+  expect(button('Enable voice').hasAttribute('disabled')).toBe(true)
+  await click('Local Whisper')
+  await click('Enable voice')
+  expect(button('Hold to talk')).toBeDefined()
+  expect(api.setOpenAIKey).not.toHaveBeenCalled()
+})
+
+it('clears a rejected key without reflecting the value or saving cloud preferences', async () => {
+  api.setOpenAIKey.mockRejectedValueOnce(new Error('rejected fictional-test-key'))
+  await click('Talk to fai')
+  await click('OpenAI')
+  const input = document.querySelector<HTMLInputElement>('[aria-label="OpenAI API key"]')!
+  await act(async () => {
+    input.value = 'fictional-test-key'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  await click('Enable voice')
+  expect(input.value).toBe('')
+  expect(document.body.textContent).not.toContain('fictional-test-key')
+  expect(document.body.textContent).toContain('Couldn’t save the key')
+  expect(button('Enable voice').hasAttribute('disabled')).toBe(true)
+  expect(localStorage.setItem).not.toHaveBeenCalled()
+  expect(api.transcribe).not.toHaveBeenCalled()
+})
+
+it('offers an installed model offline after a network error fetching another one', async () => {
+  api.setup.mockResolvedValue({ ...installed, models: { fast: false, accurate: true } })
+  api.download.mockResolvedValueOnce({ error: 'network' })
+  await click('Talk to fai')
+  expect(document.body.textContent).toContain('Ready offline')
+  await select('Whisper model', 'fast')
+  await click('Enable voice')
+  expect(document.body.textContent).toContain('Check your connection')
+  await select('Whisper model', 'accurate')
+  expect(document.body.textContent).not.toContain('Check your connection')
+  await click('Enable voice')
+  expect(api.download).toHaveBeenCalledExactlyOnceWith('fast')
+  expect(button('Hold to talk')).toBeDefined()
+})
+
+it('allows a slow transcription to finish and ignores a late result after the local deadline', async () => {
+  await enable(true)
+  vi.useFakeTimers()
+  let done!: (result: object) => void
+  api.transcribe.mockImplementationOnce(() => new Promise(resolve => { done = resolve }))
   await press('keydown')
   await press('keyup')
-  expect(api.transcribe).toHaveBeenCalledExactlyOnceWith(expect.any(ArrayBuffer), 'fr-FR')
+  await act(async () => { vi.advanceTimersByTime(120_000) })
+  expect(host.textContent).toContain('Turning speech into text')
+  await act(async () => { vi.advanceTimersByTime(5_000) })
+  expect(host.textContent).toContain('too long')
+  await act(async () => done({ text: 'Old result', confidence: 1 }))
+  expect(api.send).not.toHaveBeenCalled()
+})
+
+it.each(['model', 'key', 'quota', 'network', 'service', 'runtime', 'timeout'])('never auto-sends after a %s error', async error => {
+  await enable(true)
+  api.transcribe.mockResolvedValueOnce({ error, text: 'Discard', confidence: 1 })
+  await press('keydown')
+  await press('keyup')
+  expect(api.send).not.toHaveBeenCalled()
+  expect(button('Dismiss voice message')).toBeDefined()
 })

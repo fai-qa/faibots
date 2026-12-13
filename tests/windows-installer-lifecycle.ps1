@@ -12,7 +12,8 @@ param(
     [string]$PreviousVersion,
     [string]$CurrentVersion,
     [ValidatePattern('^[0-9a-fA-F]{64}$')][string]$CurrentAsarSha256,
-    [ValidatePattern('^[0-9a-fA-F]{40}$')][string]$SignerThumbprint
+    [ValidatePattern('^[0-9a-fA-F]{40}$')][string]$SignerThumbprint,
+    [switch]$CheckInstalledVoice
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -24,6 +25,9 @@ $hosted = $account -eq 'runneradmin' -and $env:GITHUB_ACTIONS -eq 'true' -and
     $env:RUNNER_ENVIRONMENT -eq 'github-hosted' -and $env:RUNNER_OS -eq 'Windows' -and $env:ImageOS -match '^win'
 $sandbox = $account -eq 'WDAGUtilityAccount' -and $identity.User.Value.EndsWith('-504')
 if (-not ($hosted -or $sandbox)) { throw 'Refused outside Windows Sandbox or a GitHub-hosted Windows runner.' }
+if ($CheckInstalledVoice -and (-not $hosted -or -not $CurrentAsarSha256)) {
+    throw 'Installed speech checks require the hosted installer job and the reviewed app archive hash.'
+}
 $hardware = Get-CimInstance Win32_ComputerSystem
 if ($hardware.Model -notmatch 'Virtual Machine') { throw 'Requires a recognized disposable virtual machine.' }
 if ($PreviousSha256 -eq $CurrentSha256) { throw 'The installers must have different expected hashes.' }
@@ -312,6 +316,14 @@ if ($currentAsar -eq $previousAsar) { throw 'Upgrade did not replace the previou
 if ($CurrentAsarSha256 -and $currentAsar -ne $CurrentAsarSha256) {
     throw 'The installed application archive differs from the tested release payload.'
 }
+$voice = $null
+if ($CheckInstalledVoice) {
+    Write-Host 'Checking installed speech engines with a verified temporary model and public recordings.'
+    $receipt = & $node (Join-Path $PSScriptRoot 'windows-installed-voice.cjs') --installed $program
+    if ($LASTEXITCODE -ne 0) { throw 'Installed offline speech check failed.' }
+    $voice = $receipt | ConvertFrom-Json
+    if (-not $voice.installed -or $voice.recognizedDigits -ne '123') { throw 'Missing installed speech receipt.' }
+}
 $firstMode = if ($workspaceTrial) { 'workspace-seed' } else { 'verify' }
 $secondMode = if ($workspaceTrial) { 'workspace-reopen' } else { 'verify' }
 $updated = Invoke-InstalledApp $firstMode $seed.bot $seed.chat
@@ -350,6 +362,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Uninstall failed to preserve the synthetic dat
     result = 'passed'; windows = [Environment]::OSVersion.VersionString; runner = $account
     previous = $previous; current = $current; previousVersion = $seed.version; currentVersion = $updated.version
     previousAsarSha256 = $previousAsar; currentAsarSha256 = $currentAsar
+    installedVoice = $voice
     syntheticBotId = $seed.bot; syntheticDmId = $seed.chat; retainedMarkerSha256 = $markerHash
     workspace = if ($workspaceTrial) { @{ created = $updated.workspace; reopened = $reopened.workspace } } else { $null }
     upgradedReopens = 2; uninstallRemovedProgramAndRegistration = $true; retainedData = $true

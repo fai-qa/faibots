@@ -20,6 +20,7 @@ Keep the app folder next to the launcher. This Windows download is unsigned.
 Open WORKSPACE.md for dashboards, reports, workflows, schedules and analytics.
 Open client-kit/README.md for a dashboard exercise with a CSV and an importable workflow.
 See Capability guide.md for meetings, reviewed changes, bots and local plugins.
+See VOICE.md to download a speech model for the included offline speech engine.
 
 For bot tasks, open Settings > Models & providers. Choose Check account for
 Codex, or use the test action for your configured API provider.
@@ -48,6 +49,8 @@ def assemble(app, target):
     subprocess.run(["node", str(SOURCE / "scripts/check-packaged-credentials.mjs"), str(app)], cwd=SOURCE, check=True)
     pdf = app / "resources/app.asar.unpacked/node_modules/unpdf"
     required = [app / "faibots.exe", app / "resources/app.asar"]
+    voice = app / "resources/voice"
+    required.extend(voice / name for name in ("faibots-whisper.exe", "faibots-whisper-avx2.exe", "LICENSE-whisper.txt"))
     required.extend(pdf / name for name in NOTICES["pdfFiles"])
     for source in required:
         if not source.is_file() or not source.stat().st_size:

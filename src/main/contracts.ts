@@ -261,6 +261,10 @@ export interface SecretVault {
   envForBot(botId: Id): Record<string, string>
   getProviderKey(providerId: Id): string | undefined
   setProviderKey(providerId: Id, key: string | null): void
+  /** Dedicated transcription credential, never a bot environment variable or chat provider. */
+  canStoreSecrets?(): boolean
+  getVoiceKey?(): string | undefined
+  setVoiceKey?(key: string | null): void
   /** Internal connector authorization records; never expose through renderer IPC or recipe exports. */
   getConnectorAuth?(serverId: Id): string | undefined
   setConnectorAuth?(serverId: Id, value: string | null): void

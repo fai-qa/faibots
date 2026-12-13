@@ -29,9 +29,17 @@ const bridge: FaiBotsBridge = {
 if (process.isMainFrame) contextBridge.exposeInMainWorld('faibots', bridge)
 if (process.isMainFrame && process.platform==='win32') {
   const voice: VoiceBridge = {
-    languages: () => ipcRenderer.invoke('voice:languages'),
+    setup: () => ipcRenderer.invoke('voice:setup'),
+    download: model => ipcRenderer.invoke('voice:download', model),
+    cancelDownload: () => ipcRenderer.invoke('voice:cancelDownload'),
+    onProgress(listener) {
+      const receive = (_event: IpcRendererEvent, progress: import('../shared/voice').ModelProgress) => listener(progress)
+      ipcRenderer.on('voice:progress', receive)
+      return () => ipcRenderer.removeListener('voice:progress', receive)
+    },
+    setOpenAIKey: key => ipcRenderer.invoke('voice:setOpenAIKey', key),
     microphoneMuted: () => ipcRenderer.invoke('voice:microphoneMuted'),
-    transcribe: (samples, locale) => ipcRenderer.invoke('voice:transcribe', samples, locale),
+    transcribe: (samples, options) => ipcRenderer.invoke('voice:transcribe', samples, options),
     send: message => ipcRenderer.invoke('voice:send', message),
     cancel: () => ipcRenderer.invoke('voice:cancel')
   }

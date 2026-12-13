@@ -122,6 +122,13 @@ describe('voice through the normal chat runtime', () => {
   })
 })
 
+it('keeps Arabic credential labels and short codes off the speakers', () => {
+  for (const value of ['رَمْزُ التَّحَقُّق ١٢٣٤', 'كلمة المـرور سر', 'رقم سري 4321', 'كود الدخول ١٢', 'مفتاح الوصول الخاص بك']) {
+    expect(spokenText(value)).toBe('')
+  }
+  expect(spokenText('لديك ثلاثة مواعيد اليوم.')).toBe('لديك ثلاثة مواعيد اليوم.')
+})
+
 it('avoids reading code, links, personal identifiers and long content', () => {
   for (const value of ['```js\nalert(1)\n```', 'https://private.example', 'a@example.org', 'Your PIN is 1357', 'Q4 code: 123456',
     'api_key=private', 'Bearer hidden', 'accessToken=hidden', 'sk-abcdefghijklmnop',

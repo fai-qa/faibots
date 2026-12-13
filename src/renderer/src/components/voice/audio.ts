@@ -4,23 +4,78 @@ const SHORT_RECORDING = 'Hold a little longer and speak after Listening appears.
 
 // Null means a valid clip below the audible threshold. Only Windows can confirm mute.
 export function toPcm(samples: Float32Array): ArrayBuffer | null {
-  if (samples.length < VOICE_RATE / 3) throw new Error(SHORT_RECORDING)
+  if (samples.length < VOICE_RATE / 4) throw new Error(SHORT_RECORDING)
   if (samples.length > VOICE_SECONDS * VOICE_RATE) throw new Error('Try a shorter message.')
-  const pcm = new Int16Array(samples.length)
+  const frameSize = VOICE_RATE / 50
+  const frames: number[] = []
   let audible = 0
+  let peak = 0
+  let power = 0
+  let count = 0
+  for (const sample of samples) {
+    const amplitude = Math.abs(sample)
+    if (amplitude > 0.01) audible++
+    if (amplitude > peak) peak = amplitude
+    power += sample * sample
+    if (++count === frameSize) {
+      frames.push(power / frameSize)
+      power = count = 0
+    }
+  }
+  if (audible < 160) {
+    // Soft speech can peak at just -50 dBFS. Require two 20 ms frames at least
+    // 6 dB above the estimated background before boosting a very quiet recording.
+    frames.sort((a, b) => a - b)
+    const background = frames[Math.floor(frames.length / 5)]!
+    if (frames[frames.length - 2]! <= Math.max(0.0004 ** 2, 4 * background)) return null
+  }
+  // Keep quiet words and pauses intact. Use one bounded gain across the entire clip.
+  const gain = peak > 1 ? 1 / peak : Math.min(20, Math.max(1, 0.2 / peak))
+  const pcm = new Int16Array(samples.length)
   for (let i = 0; i < samples.length; i++) {
-    const sample = samples[i]!
-    if (Math.abs(sample) > 0.01) audible++
+    const sample = samples[i]! * gain
     pcm[i] = Math.round(Math.min(32767, Math.max(-32768, sample * 32768)))
   }
-  return audible < 160 ? null : pcm.buffer
+  return pcm.buffer
 }
 
-export async function openMicrophone(signal: AbortSignal, interrupted: () => void) {
+// The analyser taps the existing stream. Never connect the user's mic to the speakers.
+function startMeter(stream: MediaStream, report: (level: number) => void) {
+  let context: AudioContext | undefined
+  let source: MediaStreamAudioSourceNode | undefined
+  let timer: ReturnType<typeof setInterval> | undefined
+  const stop = () => {
+    clearInterval(timer)
+    source?.disconnect()
+    if (context) void context.close().catch(() => {})
+    context = undefined
+    source = undefined
+  }
+  try {
+    context = new AudioContext()
+    source = context.createMediaStreamSource(stream)
+    const analyser = context.createAnalyser()
+    analyser.fftSize = 1024
+    source.connect(analyser)
+    const samples = new Float32Array(analyser.fftSize)
+    timer = setInterval(() => {
+      analyser.getFloatTimeDomainData(samples)
+      let power = 0
+      for (const sample of samples) power += sample * sample
+      const decibels = 10 * Math.log10(power / samples.length)
+      report(Math.max(0, Math.min(100, Math.round((decibels + 70) * 100 / 70))))
+    }, 80)
+    if (context.state === 'suspended') void context.resume().catch(stop)
+  } catch { stop() } // Capture can continue even if a level meter is unavailable.
+  return stop
+}
+
+export async function openMicrophone(signal: AbortSignal, interrupted: () => void, onLevel?: (level: number) => void) {
   signal.throwIfAborted()
   const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false })
   const tracks = stream.getTracks()
   let recorder: MediaRecorder | undefined
+  let stopMeter: (() => void) | undefined
   let released = false
   const release = () => {
     if (released) return
@@ -30,6 +85,7 @@ export async function openMicrophone(signal: AbortSignal, interrupted: () => voi
       track.onended = null
       track.stop()
     }
+    stopMeter?.()
     if (recorder?.state === 'recording') recorder.stop()
   }
   try {
@@ -49,6 +105,7 @@ export async function openMicrophone(signal: AbortSignal, interrupted: () => voi
     recording.onerror = interrupted
     for (const track of tracks) track.onended = interrupted
     recording.start()
+    if (onLevel) stopMeter = startMeter(stream, onLevel)
     return {
       async finish() {
         // Release hardware synchronously, before conversion or IPC.

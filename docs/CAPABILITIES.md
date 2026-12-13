@@ -77,7 +77,7 @@ Retry is blocked when an action's outcome is unresolved or a required action rec
 
 ## Talk to fai on Windows
 
-In your direct chat with fai, select the microphone and choose **Enable voice**. Hold **Ctrl+Space** while you speak, then release to review the text. **Esc** cancels the recording or stops readout. Windows processes the audio on your device. Sent text follows your normal chat settings. [Voice controls, privacy and troubleshooting](VOICE.md)
+In your direct chat with fai, select the microphone and choose **Enable voice**. Local Whisper downloads a multilingual model once, then transcribes on your device. Optional OpenAI transcription sends audio on release using your own API key. Hold **Ctrl+Space** while you speak, then release to review the text. **Esc** cancels recording or stops readout. Sent text follows your normal chat settings. [Voice controls, privacy and troubleshooting](VOICE.md)
 
 ## Record and review meetings
 

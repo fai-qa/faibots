@@ -72,11 +72,14 @@ export function VoiceControl({ api, conversationId, blocked, host }: VoiceProps)
   }, [talk, options, settings, host])
 
   const listening = status?.phase === 'listening'
-  const release = options?.autoSend ? 'Release to send' : 'Release to review'
+  const cloud = options?.engine === 'openai'
+  const release = !cloud && options?.autoSend ? 'Release to send' : 'Release to review'
+  const privacy = cloud ? 'OpenAI transcribes your audio on release. API charges may apply.' : 'Local Whisper transcribes audio on this device.'
   return <>
     {talk && options ? <div className="flex shrink-0 items-center rounded-pill bg-accent/10 text-accent-fg">
       <button type="button" aria-label="Hold to talk" aria-keyshortcuts={options.shortcut === 'F8' ? 'F8' : 'Control+Space'}
-        title={blocked || 'Hold to talk (' + options.shortcut + '). ' + release + '.'}
+        aria-description={privacy}
+        title={blocked || 'Hold to talk (' + options.shortcut + '). ' + release + '. ' + privacy}
         className="flex h-8 touch-none select-none items-center gap-1.5 rounded-pill px-2.5 text-[11px] font-medium hover:bg-accent/10"
         onPointerDown={event => {
           if (!event.isTrusted || event.button !== 0 || !event.isPrimary) return
@@ -88,6 +91,7 @@ export function VoiceControl({ api, conversationId, blocked, host }: VoiceProps)
         onLostPointerCapture={event => talk.cancelHold(event.pointerId)}
         onClick={event => { if (event.detail === 0) setSettings(true) }}>
         <Mic size={16} className={listening ? 'text-danger-fg' : ''} />
+        {cloud && <span>OpenAI</span>}
         <span className="hidden xl:inline">{options.shortcut}</span>
       </button>
       <IconButton icon={ChevronDown} size="sm" label="Voice settings" className="text-accent-fg" onClick={() => setSettings(true)} />
@@ -101,11 +105,16 @@ export function VoiceControl({ api, conversationId, blocked, host }: VoiceProps)
             <AudioLines size={17} className={listening ? 'shrink-0 text-danger-fg' : 'shrink-0 text-fg-3'} />}
           <div role="status" className="min-w-0 flex-1 text-[12.5px] text-fg-2">
             {status.phase === 'note' ? status.message : status.phase === 'starting' ? 'Opening microphone…' :
-              status.phase === 'listening' ? <><strong className="text-danger-fg">Listening</strong> · {release} · <Timer /></> :
+              status.phase === 'listening' ? <><strong className="text-danger-fg">Listening</strong> · {cloud && 'OpenAI · '}{release} · <Timer /></> :
               status.phase === 'checking' ? 'Checking microphone…' :
-              status.phase === 'transcribing' ? 'Turning speech into text…' :
+              status.phase === 'transcribing' ? cloud ? 'OpenAI is transcribing…' : 'Turning speech into text…' :
               status.phase === 'speaking' ? 'fai is speaking' : 'Waiting for fai…'}
           </div>
+          {status.phase === 'listening' &&
+            <div role="meter" aria-label="Microphone level" aria-valuenow={status.level} aria-valuemin={0} aria-valuemax={100}
+              className="h-1.5 w-16 shrink-0 overflow-hidden rounded-pill bg-line-strong">
+              <div className="h-full rounded-pill bg-accent" style={{ width: status.level + '%' }} />
+            </div>}
           {status.phase === 'note' ? <IconButton icon={X} label="Dismiss voice message" onClick={() => talk.stop()} /> :
             <Button size="sm" variant="ghost" icon={Square} onClick={() => talk.stop()}>
               {status.phase === 'waiting' || status.phase === 'speaking' ? 'Stop readout' : 'Cancel'} · Esc
@@ -135,7 +144,7 @@ function Review({ text, uncertain, send, cancel }: {
     <div role="status" data-voice-review className="mb-2 text-[12.5px] font-medium text-fg">
       {uncertain ? 'Check the message before sending. Some words may be wrong.' : 'Review your message to fai'}
     </div>
-    <TextArea autoFocus rows={2} aria-label="Voice message" maxLength={VOICE_TEXT_LIMIT}
+    <TextArea autoFocus rows={2} dir="auto" aria-label="Voice message" maxLength={VOICE_TEXT_LIMIT}
       value={value} onChange={e => setValue(e.target.value)} onKeyDown={e => {
         if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
           e.preventDefault()

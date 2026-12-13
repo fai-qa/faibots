@@ -30,6 +30,24 @@ describe('SecretVault', () => {
     rmSync(dir, { recursive: true, force: true })
   })
 
+  it('keeps the encrypted voice key across pruning, outside chat and tool credentials', () => {
+    const value = 'voice-only-test-value'
+    vault.setVoiceKey!(value)
+    vault.prune()
+    expect(readFileSync(join(dir, 'secrets.json'), 'utf8')).not.toContain(value)
+    const reopened = createSecretVault({ db: store.db, cipher: fakeCipher, filePath: join(dir, 'secrets.json') })
+    expect(reopened.getVoiceKey!()).toBe(value)
+    expect(reopened.redact(value)).not.toContain(value)
+    expect(reopened.list()).toEqual([])
+    expect(reopened.envForBot(botId)).toEqual({})
+    expect(reopened.getProviderKey('voice:openai')).toBeUndefined()
+    expect(() => reopened.delete('voice:openai')).toThrow()
+    reopened.setVoiceKey!(null)
+    expect(reopened.getVoiceKey!()).toBeUndefined()
+    const locked = createSecretVault({ db: store.db, cipher: fakeCipher, filePath: join(dir, 'secrets.json'), canStore: () => false })
+    expect(() => locked.setVoiceKey!(value)).toThrow(/encryption/)
+  })
+
   it('validates names', () => {
     expect(() => validateSecretName('CRM_API_TOKEN')).not.toThrow()
     for (const bad of ['crm_token', '1TOKEN', 'A', 'WITH-DASH', 'PATH', 'USERPROFILE', 'FAIBOTS_X', 'X'.repeat(65)]) {

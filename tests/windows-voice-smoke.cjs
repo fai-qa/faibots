@@ -1,8 +1,9 @@
-// Opt-in Windows desktop proof using a disposable profile and English desktop speech.
+// Opt-in Windows desktop proof using a disposable profile and real human speech.
 // Both directions are in memory. Refuse real capture and use silent Web Audio sinks.
 const assert = require('node:assert/strict')
-const { execFileSync } = require('node:child_process')
-const { mkdtempSync, writeFileSync } = require('node:fs')
+const { spokenDigits } = require('./fixtures/windows-voice-input.cjs')
+const digits = /one[\s,.-]+two[\s,.-]+three|1\D*2\D*3/i
+const { mkdtempSync, writeFileSync, readFileSync } = require('node:fs')
 const { createServer } = require('node:http')
 const { tmpdir } = require('node:os')
 const { join } = require('node:path')
@@ -44,21 +45,23 @@ function desktop() {
         view.focus()
         await until(() => win.isVisible() && win.isFocused() && evaluate('document.hasFocus()'), 'focused window')
         await click('Talk to fai')
-        await select('Windows speech language', 'en-US')
+        await select('Speech language', 'auto')
+        await contains('148 MB')
+        await evaluate(`Promise.all(document.querySelector('[role="dialog"]').getAnimations().map(a => a.finished)).then(() => true)`)
         await shot('voice-options')
+        await click('OpenAI')
+        await contains('OpenAI receives audio')
+        await shot('voice-openai')
+        await click('Local Whisper')
         await click('Enable voice')
-        await until(() => evaluate('!!document.querySelector(\'[aria-label="Hold to talk"]\')'), 'shortcut')
-        const input = execFileSync(join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe'),
-          ['-NoProfile', '-NonInteractive', '-Command', `
-            $ErrorActionPreference='Stop'
-            Add-Type -AssemblyName System.Speech
-            $s = [System.Speech.Synthesis.SpeechSynthesizer]::new()
-            $stream = [IO.MemoryStream]::new()
-            $s.SetOutputToWaveStream($stream)
-            $s.Speak('What is the weather like today?')
-            $s.SetOutputToNull()
-            [Console]::Write([Convert]::ToBase64String($stream.ToArray()))
-          `], { timeout: 15000, encoding: 'ascii', windowsHide: true })
+        await contains('Downloading Whisper')
+        await click('Cancel download')
+        await click('Retry download')
+        await until(() => evaluate(`document.querySelector('progress[aria-label="Whisper download"]')?.value > 0 ||
+          !!document.querySelector('[aria-label="Hold to talk"]')`), 'download progress', 60_000)
+        await shot('voice-download')
+        await until(() => evaluate('!!document.querySelector(\'[aria-label="Hold to talk"]\')'), 'shortcut', 240_000)
+        const input = readFileSync(join(profile, 'spoken.pcm')).toString('base64')
         await evaluate(`(() => {
           const Native = window.AudioContext
           window.AudioContext = class extends Native {
@@ -82,8 +85,10 @@ function desktop() {
             const context = new Native({ sinkId: { type: 'none' } })
             const dest = context.createMediaStreamDestination()
             const source = context.createBufferSource()
+            const pcm = new Int16Array(Uint8Array.from(atob(${JSON.stringify(input)}), c => c.charCodeAt(0)).buffer)
             source.buffer = window.silentInput ? context.createBuffer(1, context.sampleRate, context.sampleRate)
-              : await context.decodeAudioData(Uint8Array.from(atob(${JSON.stringify(input)}), c => c.charCodeAt(0)).buffer)
+              : context.createBuffer(1, pcm.length, 16000)
+            if (!window.silentInput) source.buffer.copyToChannel(Float32Array.from(pcm, x => x / 32768), 0)
             source.connect(dest)
             window.track = dest.stream.getAudioTracks()[0]
             source.onended = () => { window.inputDone = true }
@@ -103,13 +108,15 @@ function desktop() {
         await evaluate(composer + '.focus()')
         shortcut('keyDown')
         await contains('Release to review')
+        await until(() => evaluate(`Number(document.querySelector('[role="meter"]')?.getAttribute('aria-valuenow')) > 0`), 'live audio level')
         await shot('voice-listening')
         await until(() => evaluate('window.inputDone'), 'end of question')
         shortcut('keyUp')
         await until(() => evaluate("window.track.readyState === 'ended'"), 'microphone released')
-        await contains('Send to fai')
+        await until(() => evaluate("document.body.innerText.includes('Send to fai')"), 'review transcript', 125_000)
+        assert.equal(await evaluate(`!!document.querySelector('[role="meter"]')`), false)
         const transcript = await evaluate('document.querySelector(\'[aria-label="Voice message"]\').value')
-        assert.match(transcript, /weather.*today/i)
+        assert.match(transcript, digits)
         assert(await evaluate('!document.querySelector(\'[aria-label="Send message"]\').getClientRects().length'),
           'Voice review replaces the typed composer')
         assert.equal((await history()).filter(post => post.author.kind === 'user').length, 0)
@@ -163,12 +170,13 @@ function desktop() {
       }
     })
   })
-  import(pathToFileURL(join(__dirname, '../out/main/index.js')).href).catch(error => { console.error(error); app.exit(1) })
+  import(pathToFileURL(join(process.env.FAIBOTS_SMOKE_ASAR || join(__dirname, '..'), 'out/main/index.js')).href).catch(error => { console.error(error); app.exit(1) })
 }
 
 async function run() {
   assert.equal(process.platform, 'win32')
   const profile = mkdtempSync(join(tmpdir(), 'faibots-voice-'))
+  writeFileSync(join(profile, 'spoken.pcm'), await spokenDigits())
   const calls = []
   const server = createServer(async (req, res) => {
     if (req.url === '/v1/models') {
@@ -188,9 +196,9 @@ async function run() {
   })
   await new Promise((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve))
   try {
-    await runElectron(__filename, profile, [profile, 'http://127.0.0.1:' + server.address().port], { timeout: 90_000 })
+    await runElectron(__filename, profile, [profile, 'http://127.0.0.1:' + server.address().port], { timeout: 400_000 })
     assert.equal(calls.length, 1)
-    assert.match(JSON.stringify(calls[0].messages.at(-1).content), /weather.*today/i)
+    assert.match(JSON.stringify(calls[0].messages.at(-1).content), digits)
   } finally {
     server.closeAllConnections()
     server.close()

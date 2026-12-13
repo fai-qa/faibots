@@ -12,6 +12,10 @@ export function spokenText(value: string): string {
       /\b(?:sk-|gh[pousr]_|github_pat_|xox[baprs]-)|\b(?:bearer|password|passcode|pin|otp|credentials?|confidential)\b/i.test(value) ||
       /\b(?:(?:client|access|refresh)?[_ -]?(?:secret|token)s?|verification code|api[_ -]?key|private key|recovery phrase)\b/i.test(value)) return ''
   const plain = value.replace(/[*_#~|]/g, '').replace(/\s+/g, ' ').trim()
+  // A short PIN can be only four digits. Check Arabic credential labels even
+  // with vowel marks, stretched letters or invisible direction controls.
+  const labels = plain.normalize('NFKC').replace(/[\p{M}\p{Cf}ـ]/gu, '')
+  if (/كلم[ةه] (?:ال)?(?:مرور|سر)|(?:ال)?(?:رمز|كود|رقم) (?:ال)?(?:تحقق|تأكيد|دخول|سري|مصادقة|أمان)|مفتاح (?:ال)?(?:وصول|واجهة|خاص)|بيانات (?:تسجيل )?الدخول/u.test(labels)) return ''
   // Count five decimal digits even across grouping punctuation, spaces and direction marks.
   if (/\p{Nd}(?:[\s\p{P}\p{Cf}−]*\p{Nd}){4}/u.test(plain)) return ''
   if (plain.length <= 600) return plain
