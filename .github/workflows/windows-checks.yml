@@ -57,6 +57,12 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node tests/windows-bot-availability.cjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Check reviewed specialist requests and draft recovery
+        timeout-minutes: 4
+        shell: pwsh
+        run: |
+          node tests/windows-composer.cjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Check project instructions after reopening
         timeout-minutes: 4
         shell: pwsh
