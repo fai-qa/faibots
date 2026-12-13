@@ -2,11 +2,11 @@ import clsx from 'clsx'
 import { bubbleStyle } from './bubble-style'
 import { useEffect, useState } from 'react'
 import { invoke, on } from '../../lib/bridge'
-import { CircleAlert, Copy, CornerUpLeft, Download, FileText, Image as ImageIcon, RotateCcw } from 'lucide-react'
+import { CircleAlert, Copy, CornerUpLeft, Download, FileText, Image as ImageIcon, Pencil, RotateCcw } from 'lucide-react'
 import type { Conversation, Entry } from '@shared/domain'
 import { lastActivityLabel, liveKey, useData } from '../../store/data'
 import { activityLabel } from '../../lib/activity'
-import { setDraft, useUi } from '../../store/ui'
+import { setDraft, toast, useUi } from '../../store/ui'
 import { resend } from '../../store/actions'
 import { formatBytes, formatFull, plainPreview } from '../../lib/format'
 import { Markdown } from './Markdown'
@@ -105,6 +105,16 @@ export function MessageBubble({
   const pending = entry.id.startsWith('local-') && !failed
   const empty = entry.isStreaming && !entry.text
   const readOnly = conv.kind === 'exchange'
+  const editCopy = () => {
+    const draft = useUi.getState().drafts[conv.id]
+    if (draft?.text || draft?.attachmentPaths.length || draft?.replyToId) {
+      toast('Finish or clear your current draft before editing a copy.')
+      return
+    }
+    setDraft(conv.id, { text: entry.text, attachmentPaths: [] })
+    useUi.setState(s => ({ focusComposer: s.focusComposer + 1 }))
+    if (entry.attachments.length) toast('Only the text was copied. Attach any files you want to send again.')
+  }
   const [review, setReview] = useState<string>()
 
   const reply = () => {
@@ -151,6 +161,8 @@ export function MessageBubble({
           aria-label="Message actions"
         >
           <ActionButton label="Copy" icon={Copy} onClick={() => void navigator.clipboard?.writeText(entry.text)} />
+          {!readOnly && isUser && entry.kind === 'message' && entry.text.trim() && !entry.clientNonce?.startsWith('project-result-') &&
+            <ActionButton label="Edit text as a new message" icon={Pencil} onClick={editCopy} />}
           {entry.kind === 'message' && entry.author.kind === 'bot' && !entry.isStreaming && entry.text.trim() &&
             <ActionButton label="Export reply" icon={Download} onClick={() => setReview(maskShareCredentials(entry.text))} />}
           {!readOnly && <ActionButton label="Reply" icon={CornerUpLeft} onClick={reply} />}

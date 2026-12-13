@@ -143,6 +143,8 @@ npm ci
 npm run dev
 ```
 
+For offline writing support in a source checkout, also run `npm run build:spelling` once after installing dependencies. See [Windows build prerequisites](docs/PACKAGING.md#prerequisites). Windows packages already include English and Arabic dictionaries. Right-click an underlined word for suggestions or **Learn Spelling**. Remove saved words in **Settings → General → Personal dictionary**. Use **Edit text as a new message** to correct a sent message without changing its history.
+
 Model availability and sign-in depend on your provider. For the exact source behind a published download, use the commit or tag named in that release; the default branch may include newer changes.
 
 ## Checks

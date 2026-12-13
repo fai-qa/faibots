@@ -26,7 +26,7 @@ export const SETTINGS_SECTIONS: { id: SettingsSection; label: string; icon: Luci
 
 const SECTION_KEYWORDS: Partial<Record<SettingsSection, string>> = {
   usage: 'spend billing calls input output errors trends charts',
-  general: 'name notifications sound default model', providers: 'default model provider codex chatgpt subscription api key local ollama claude anthropic openai google gemini xai grok lm studio',
+  general: 'name notifications sound default model spelling personal dictionary English Arabic', providers: 'default model provider codex chatgpt subscription api key local ollama claude anthropic openai google gemini xai grok lm studio',
   connectors: `apps integrations connectors mcp composio oauth sign in ${APP_CATALOG.map(app => app.name).join(' ')}`,
   plugins: 'skills bundles import json', permissions: 'privacy safety approval ask access', background: 'schedule automation webhook',
   workspace: 'files folder memory context history', appearance: 'dark light system theme', about: 'version update data support'
