@@ -11,7 +11,9 @@ const styles = [
   { value:'area', label:'Area', icon:AreaChart }, {value:'donut', label:'Composition', icon:ChartPie}
 ] as const
 
-export function ChartComposer({ draft, change, unit }: { draft: ChartDraft; change: (value: ChartDraft) => void; unit: string }) {
+export function ChartComposer({ draft, change, unit, livePreview = false }: {
+  draft: ChartDraft; change: (value: ChartDraft) => void; unit: string; livePreview?: boolean
+}) {
   const [preview, setPreview] = useState(false)
   const columns = draft.names.length
   const removeSeries = (i: number) => change({ ...draft, names:draft.names.filter((_,j) => j !== i),
@@ -42,7 +44,7 @@ export function ChartComposer({ draft, change, unit }: { draft: ChartDraft; chan
     <div className="flex flex-wrap items-center gap-2">
       <Button size="sm" icon={Plus} disabled={draft.rows.length===40} onClick={() => change({...draft,rows:[...draft.rows,{label:'',cells:draft.names.map(()=>'')}]})}>Add category</Button>
       <Button size="sm" icon={Plus} disabled={columns===4 || draft.style==='donut'} onClick={() => change({...draft,names:[...draft.names,'Series '+(columns+1)],rows:draft.rows.map(row => ({...row,cells:[...row.cells,'']}))})}>Add series</Button>
-      <Button size="sm" variant="ghost" onClick={() => setPreview(!preview)}>{preview?'Hide preview':'Preview chart'}</Button>
+      {!livePreview && <Button size="sm" variant="ghost" onClick={() => setPreview(!preview)}>{preview?'Hide preview':'Preview chart'}</Button>}
     </div>
     {preview && (plot ? <DashboardChart chart={plot} label="Preview" /> : <p role="status" className="text-[12px] text-warn-fg">{issue}</p>)}
   </div>

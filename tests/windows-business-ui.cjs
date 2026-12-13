@@ -14,7 +14,12 @@ const root = resolve(__dirname, '..')
 const modelId = 'business-ui-fixture'
 const summaryText = 'Fixture summary: approve the launch checklist; Maya owns the next review.'
 const userText = 'Review the fictional launch checklist. Maya owns the next review.'
-const replyText = 'The fictional checklist is ready for review. api_key=fixture-private-value'
+const privateFields = [
+  '**API key**: SYNTHETIC_ONLY', '', '| Field | Value |', '| --- | --- |', '|password|SYNTHETIC_ONLY|',
+  '|**API key**:SYNTHETIC_ONLY|Retained|', '', '|Team|Password|', '|---|---|',
+  '|East|SYNTHETIC_ONLY|', '|-|-|', '|West|SYNTHETIC_ONLY|'
+].join('\n')
+const replyText = 'The fictional checklist is ready for review. api_key=fixture-private-value\n\n' + privateFields
 const draftText = 'UNSENT_DRAFT_KEEP_ME: ask about the launch date.'
 const storageKey = 'faibots.ui.v1'
 
@@ -53,7 +58,7 @@ async function startFixture() {
       const prompt = typeof last?.content === 'string' ? last.content : (last?.content ?? []).map(part => part.text ?? '').join('\n')
       assert.match(prompt, /Draft a concise summary of the selected conversation/)
       assert.match(prompt, /fictional checklist is ready/)
-      assert.doesNotMatch(prompt, /UNSENT_DRAFT_KEEP_ME|INTERNAL_TOOL_ONLY|HIDDEN_METADATA_ONLY|fixture-private-value|SYSTEM_EVENT_ONLY/)
+      assert.doesNotMatch(prompt, /UNSENT_DRAFT_KEEP_ME|INTERNAL_TOOL_ONLY|HIDDEN_METADATA_ONLY|fixture-private-value|SYSTEM_EVENT_ONLY|SYNTHETIC_ONLY/)
       assert.match(prompt, /\[credential removed\]/)
       response.writeHead(200, { 'content-type': 'text/event-stream' })
       for (const [delta, finish_reason] of [[{ role: 'assistant', content: summaryText }, null], [{}, 'stop']]) {
@@ -212,6 +217,20 @@ function runDesktop() {
           view.reload()
           await loaded
           await until(() => exists('#entry-business-fixture-2'), 'seeded visible messages')
+          await clickSelector('#entry-business-fixture-2 button[aria-label="Export reply"]')
+          const replySelector = 'textarea[aria-label="Reply to export"]'
+          await until(() => exists(replySelector), 'offline reply review without a provider')
+          const preview = await evaluate(`${query(replySelector)}.value`)
+          assert.match(preview, /\[credential removed\]/)
+          assert.doesNotMatch(preview, /SYNTHETIC_ONLY|fixture-private-value/)
+          await fill(replySelector, '# Team review\n\nEdited agenda. api_key=fixture-private-value\n\n~~Reject budget~~ Approve budget\n\n| Region | Orders |\n| --- | --- |\n| Doha | 57 |\n\n' + privateFields)
+          await require('./fixtures/office-export.cjs').verifyFiles({
+            view, evaluate, dir: profile, click: name => click(name, shareDialog)
+          }, 'offline-reply', ['Edited agenda', 'Doha', '57', 'credential removed', '[deleted Reject budget]', 'Approve budget', 'Retained', 'West'],
+          /INTERNAL_TOOL_ONLY|SYSTEM_EVENT_ONLY|HIDDEN_METADATA_ONLY|ATTACHMENT_ONLY|fixture-private-value|UNSENT_DRAFT_KEEP_ME|fictional checklist|SYNTHETIC_ONLY/)
+          assert.equal(await requestCount(), 0, 'Export must work before connecting a provider')
+          await closeShare()
+          receipt.offlineReply = { edited: true, word: true, excel: true, slides: true, pdf: true }
           await share()
           await until(() => exists('input[aria-label="Include message 2 from fai"]'), 'share snapshot')
           assert(await evaluate(`[...${shareDialog}.querySelectorAll('button')].find(button=>button.textContent==='Summarize in chat').disabled`), 'Unconfigured model must not send')
@@ -258,7 +277,7 @@ function runDesktop() {
           const shareText = await evaluate(`${query('textarea[aria-label="Share draft"]')}.value`)
           assert.match(shareText, /fictional launch checklist/)
           assert.match(shareText, /\[credential removed\]/)
-          assert.doesNotMatch(shareText, /INTERNAL_TOOL_ONLY|SYSTEM_EVENT_ONLY|HIDDEN_METADATA_ONLY|ATTACHMENT_ONLY|fixture-private-value|UNSENT_DRAFT_KEEP_ME/)
+          assert.doesNotMatch(shareText, /INTERNAL_TOOL_ONLY|SYSTEM_EVENT_ONLY|HIDDEN_METADATA_ONLY|ATTACHMENT_ONLY|fixture-private-value|UNSENT_DRAFT_KEEP_ME|SYNTHETIC_ONLY/)
           assert.equal(await exists('[role="dialog"] img'), false, 'Text review must not render message HTML')
           const exportPath = join(profile, 'reviewed-share.md')
           const downloaded = new Promise((done, fail) => view.session.once('will-download', (_event, item) => {
@@ -336,7 +355,7 @@ async function runSmoke() {
     }
     assert.deepEqual(fixture.errors, [], 'Loopback model rejected the summary request')
     assert.equal(fixture.requests.length, 1)
-    console.log(JSON.stringify({ status: 'passed', profile, modelRequests: fixture.requests.length, checks: ['sidebar routes and restart', 'settings search and app discovery', 'default-off connector', 'explicit native summary', 'unsent draft preservation', 'local Markdown export', 'narrow drawer keyboard focus'] }, null, 2))
+    console.log(JSON.stringify({ status: 'passed', profile, modelRequests: fixture.requests.length, checks: ['sidebar routes and restart', 'settings search and app discovery', 'default-off connector', 'offline Word, Excel, PowerPoint and PDF', 'explicit native summary', 'unsent draft preservation', 'local Markdown export', 'narrow drawer keyboard focus'] }, null, 2))
   } finally {
     fixture.server.closeAllConnections()
     fixture.server.close()

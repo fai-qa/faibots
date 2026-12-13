@@ -11,7 +11,7 @@ export interface CsvTable {
   rows: { line: number; cells: string[] }[]
 }
 
-export function parseCsv(source: string): CsvTable {
+export function parseCsv(source: string, delimiter: ',' | '\t' = ','): CsvTable {
   if (source.length > CSV_BYTES || new TextEncoder().encode(source).length > CSV_BYTES)
     throw new Error('Choose a CSV of 1 MiB or less.')
   const csv = source.replace(/^\uFEFF/, '')
@@ -60,7 +60,7 @@ export function parseCsv(source: string): CsvTable {
       if (c !== '"') field += c
       else if (csv[i + 1] === '"') { field += '"'; i++ }
       else { quoted = false; closed = true }
-    } else if (c === ',') finishField()
+    } else if (c === delimiter) finishField()
     else if (closed) throw new Error('Line ' + line + ' has text after a closing quote. Follow the quote with a comma or a line break.')
     else if (c === '"') {
       if (field.length) throw new Error('Line ' + line + ' has a quote inside an unquoted field. Quote the whole field and double any inner quotes.')

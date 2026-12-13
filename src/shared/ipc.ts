@@ -256,6 +256,7 @@ export interface InvokeMap extends ContentLibraryInvoke, ReportInvoke, Dashboard
   'projects:list-runs': { req: { projectId: Id; limit?: number }; res: JourneyRun[] }
 
   // Native helpers
+  'export:pdf': { req: import('./export-document').ExportDocument; res: Uint8Array }
   /** directories: pick folders instead of files (e.g. importing skill folders). */
   'dialog:open-files': {
     req: { title?: string; filters?: { name: string; extensions: string[] }[]; directories?: boolean }
@@ -330,7 +331,7 @@ export const INVOKE_CHANNELS = [
   'projects:list', 'projects:get', 'projects:create', 'projects:attach-notes', 'projects:list-sources',
   'artifacts:list',
   'projects:start-mission', 'projects:list-runs',
-  'dialog:open-files'
+  'export:pdf', 'dialog:open-files'
 ] as const satisfies readonly InvokeChannel[]
 
 export const EVENT_CHANNELS = [

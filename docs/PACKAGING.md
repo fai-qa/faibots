@@ -77,7 +77,11 @@ Users extract the entire archive and run `Open faibots.cmd`. The launcher opens 
 
 ## Database ownership during upgrades
 
-The app locks its profile before opening SQLite. Keep a single writer throughout startup, including backup, migration and rollback. A WAL checkpoint incorporates pending commits but cannot exclude a later writer. Restore requires a closed connection and verifies the saved hashes of the database and its sidecars before replacing any file. A future service that writes to the same profile would need to coordinate snapshots and exclusive restore access with the app.
+The app locks its profile before opening SQLite. Keep a single writer throughout startup, backup and restore. On an upgrade it checkpoints committed WAL records, verifies the backup hashes and publishes the main backup last. Reserve room on the profile drive for a backup and a working copy. The local filesystem must support hard links and same-directory replacement, as NTFS does.
+
+All upgrade SQL runs on a private copy. Restore also stages the verified, checkpointed database with the live connection closed. Both operations check integrity and foreign keys, reject outstanding journals and publish with one rename. Reopening after a forced exit uses the complete version at the live filename, discards abandoned working files and retries pending upgrades. SQLite recovers its own live WAL. Never copy old WAL or SHM files onto a restored database.
+
+If startup stops, close other database tools, check disk space and permissions, then retry. If the live file is missing alongside recovery files, keep the whole folder intact for support. The app will not guess which backup to use. These checks cover app crashes and forced exits. Sudden power loss and external concurrent writers require separate validation.
 
 ## Qualify the exact artifacts
 
