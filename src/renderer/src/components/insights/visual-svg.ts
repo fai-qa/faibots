@@ -137,6 +137,9 @@ function graph(fig: Figure, chart: ChartCard) {
 function donut(fig: Figure, chart: ChartCard) {
   const { points } = chart
   const largest = Math.max(...points.map(p => p.value!))
+  if (largest <= 0 || points.some(({ value }) => value === null || !Number.isFinite(value) || value < 0)) {
+    throw new Error('Use nonnegative values with a positive total for a composition chart.')
+  }
   const scaled = points.map(p => p.value! / largest)
   const sum = scaled.reduce((total, n) => total + n, 0)
   const cx = 396, cy = 536, radius = 285

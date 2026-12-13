@@ -18,6 +18,13 @@ describe('chart and diagram export', () => {
     expect(() => chartFromTable('Office,Revenue\nWest,1,2', 'line')).toThrow(/fields/)
   })
 
+  it('detects tabs only outside quoted fields in the first logical row', () => {
+    const csv = 'Region,"Finance\t""Q2"""\r\nWest,7'
+    expect(chartFromTable(csv, 'line').names).toEqual(['Finance\t"Q2"'])
+    const tsv = '\uFEFF\r\n"Market,\nregion"\tRevenue\r\nEast, HQ\t18'
+    expect(chartFromTable(tsv, 'bar').rows).toEqual([{ label: 'East, HQ', cells: ['18'] }])
+  })
+
   it('exports the signed chart and its exact series without importing provenance or active markup', () => {
     const title = 'Quarter <script>alert(1)</script> & "Sales"'
     const chart = { ...comparisonExample,
@@ -55,6 +62,9 @@ describe('chart and diagram export', () => {
     expect(result.svg).not.toMatch(/NaN|Infinity/)
     points[1]!.value = 0
     expect(renderVisual({ title: 'Split', caption: '', chart: { kind: 'chart', chartType: 'donut', points } }).svg).toContain('<circle')
+    points[0]!.value = 0
+    expect(() => renderVisual({ title: 'Split', caption: '', chart: { kind: 'chart', chartType: 'donut', points } })).toThrow(/positive total/)
+    expect(() => chartFromTable('Region,Orders\nEast,0\nWest,0', 'donut')).toThrow(/positive total/)
   })
 
   it('shows all steps in process and timeline layouts, rejects unfinished drafts and escapes steps', () => {
@@ -65,8 +75,8 @@ describe('chart and diagram export', () => {
       for (const step of steps) expect(svg).toContain(step.name)
       expect(svg).not.toMatch(/<script|NaN|Infinity/)
       expect(svg).toContain('Review &amp; sign')
-      expect(() => renderVisual({ ...visual, steps: steps.slice(0, 1) })).toThrow(/2/)
-      expect(() => renderVisual({ ...visual, steps: [...steps, steps[0]!] })).toThrow(/6/)
+      expect(() => renderVisual({ ...visual, steps: steps.slice(0, 1) })).toThrow('Include 2 to 6 steps.')
+      expect(() => renderVisual({ ...visual, steps: [...steps, steps[0]!] })).toThrow('Include 2 to 6 steps.')
       expect(() => renderVisual({ ...visual, steps: [{ name: ' ', detail: '' }, steps[0]!] })).toThrow(/step/i)
       expect(() => renderVisual({ ...visual, title: '  ' })).toThrow(/title/)
     }

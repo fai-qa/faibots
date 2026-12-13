@@ -108,7 +108,7 @@ export function VisualExportDialog({ source, onClose }: { source?: ChartSource; 
     description="Export a copy on this computer. Closing the editor discards changes and leaves your dashboard untouched."
     footer={<div className="flex w-full flex-wrap items-center justify-end gap-2">
       <span className="mr-auto min-w-0 flex-1 break-words text-[12.5px] text-fg-2" role="status">
-        {busy ? 'Preparing file…' : notice || 'Export as'}
+        {busy ? 'Preparing file…' : pasting ? 'Replace chart data or cancel paste to export.' : notice || 'Export as'}
       </span>
       {formats.map(({ format, name, icon }) => <Button key={format} icon={icon} size="sm" disabled={!!busy || !preview.art || pasting}
         aria-label={`Export ${name}`} variant={format === 'png' ? 'primary' : 'secondary'} onClick={() => void save(format)}>{name}</Button>)}
@@ -144,7 +144,7 @@ export function VisualExportDialog({ source, onClose }: { source?: ChartSource; 
       <div className="min-w-0 space-y-3 min-[820px]:sticky min-[820px]:top-0">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-[13px] font-medium text-fg-2">Export preview</h3>
-          <Button size="sm" variant="ghost" disabled={!preview.art} icon={large ? Minimize2 : Maximize2}
+          <Button size="sm" variant="ghost" disabled={!preview.art || pasting} icon={large ? Minimize2 : Maximize2}
             aria-expanded={large} onClick={() => setLarge(!large)}>{large ? 'Back to editor' : 'Enlarge'}</Button>
         </div>
         {preview.art ? <img className="mx-auto block aspect-video w-full rounded-control border border-line-strong bg-white"
