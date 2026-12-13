@@ -82,8 +82,12 @@ export function transaction<T>(db: Db, fn: () => T): T {
     db.exec(`release ${name}`)
     return result
   } catch (err) {
-    db.exec(`rollback to ${name}`)
-    db.exec(`release ${name}`)
+    // SQLITE_FULL and some I/O errors roll back the entire transaction.
+    // Do not hide the original error behind a missing savepoint.
+    if (db.isTransaction) {
+      db.exec(`rollback to ${name}`)
+      db.exec(`release ${name}`)
+    }
     throw err
   }
 }

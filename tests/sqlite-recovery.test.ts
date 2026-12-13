@@ -8,7 +8,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterAll, beforeAll, expect, it } from 'vitest'
 import { build } from 'vite'
 import { createVerifiedBackup, restoreVerifiedBackup, sha256File } from '../src/main/store/backup'
-import { openDatabase, schemaVersion } from '../src/main/store/db'
+import { openDatabase, schemaVersion, transaction } from '../src/main/store/db'
 
 const root = mkdtempSync(join(tmpdir(), 'faibots-recovery-'))
 const initial = ['create table notes(id integer primary key); insert into notes values (1)']
@@ -62,6 +62,30 @@ it.each(['full-restore', 'locked-restore'])('keeps live bytes intact and can ret
   await promisify(execFile)(process.execPath, [join(root, 'recovery.mjs'), path, phase], { windowsHide: true, timeout: 15_000 })
   check(openDatabase(path, initial), 1, [1])
 }, 25_000)
+
+it('retains the disk-full error when SQLite already rolled back every savepoint', () => {
+  const db = new DatabaseSync(':memory:')
+  try {
+    db.exec('create table payload(data blob); pragma max_page_count = 4')
+    expect(() => transaction(db, () => transaction(db, () => {
+      db.exec('insert into payload values(zeroblob(40960))')
+    }))).toThrow(/database or disk is full/)
+    expect(db.isTransaction).toBe(false)
+    expect(db.prepare('select count(*) as n from payload').get()).toEqual({ n: 0 })
+  } finally { db.close() }
+})
+
+it('does not publish an upgrade with broken foreign keys', () => {
+  const path = profile()
+  const db = new DatabaseSync(path)
+  const backup = createVerifiedBackup(db, path)
+  db.close()
+  expect(() => restoreVerifiedBackup(backup, staged => {
+    staged.exec('pragma foreign_keys = off; create table links(id references notes(id)); insert into links values (99)')
+  })).toThrow(/checks failed/)
+  expect(sha256File(path)).toBe(backup.hash)
+  check(openDatabase(path, initial), 1, [1])
+})
 
 it('leaves no partial schema when the initial installation fails', () => {
   const path = join(root, 'install.db')
