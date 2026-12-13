@@ -2,6 +2,21 @@ import { execFile } from 'node:child_process'
 import { join } from 'node:path'
 import { MICROPHONE_MUTE_QUERY } from './windows-mute'
 
+// Third-party SAPI tokens can have missing or malformed language metadata.
+// Ignore only the bad entry and continue looking for a usable desktop voice.
+export const MATCH_REPLY_VOICE = String.raw`Where-Object {
+  try { $codes = $_.GetAttribute('Language') -split ';' } catch { return $false }
+  foreach ($code in $codes) {
+    try {
+      $lcid = [Convert]::ToInt32($code.Trim(), 16)
+      if ([Globalization.CultureInfo]::GetCultureInfo($lcid).TwoLetterISOLanguageName -eq $request.language) {
+        return $true
+      }
+    } catch { continue }
+  }
+  return $false
+} | Select-Object -First 1`
+
 // SAPI is used only to read replies with an installed local voice. Route to memory
 // before speaking and force plain text so a reply cannot execute speech markup.
 const READ_REPLY = String.raw`
@@ -15,10 +30,7 @@ $format.Type = 18
 $stream.Format = $format
 $voice.AllowAudioOutputFormatChangesOnNextSet = $false
 $voice.AudioOutputStream = $stream
-$match = $voice.GetVoices() | Where-Object {
-  $lcid = [Convert]::ToInt32(($_.GetAttribute('Language') -split ';')[0], 16)
-  [Globalization.CultureInfo]::GetCultureInfo($lcid).TwoLetterISOLanguageName -eq $request.language
-} | Select-Object -First 1
+$match = $voice.GetVoices() | ${MATCH_REPLY_VOICE}
 if (!$match) { throw 'Missing voice' }
 $voice.Voice = $match
 $null = $voice.Speak($request.text, 16)
