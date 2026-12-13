@@ -18,11 +18,24 @@ export type ExportSection = ExportDocument['sections'][number]
 export type ExportBlock = z.infer<typeof block>
 export type ExportRun = z.infer<typeof run>
 export type ExportRow = z.infer<typeof row>
+const blockLimit = 'Choose up to 4,000 paragraphs, tables and figures in total.'
 
 /** The print process receives only inert text, numbers and local chart pixels. */
 export function checkedDocument(input: unknown): ExportDocument {
   const result = schema.safeParse(input)
-  if (!result.success) throw new Error('Use a smaller selection with up to 24 columns per table and shorter cells.')
+  if (!result.success) {
+    const issue = result.error.issues[0]
+    if (issue?.code === 'too_big') {
+      const field = issue.path.at(-1)
+      if (field === 'blocks') throw new Error(blockLimit)
+      if (field === 'sections') throw new Error('Choose up to 2,000 sections per file.')
+      if (field === 'runs') throw new Error('Split this heavily formatted paragraph into shorter paragraphs.')
+      if (field === 'rows') throw new Error('Use up to 4,000 rows per table, including the header.')
+      if (issue.path.at(-2) === 'rows') throw new Error('Use up to 24 columns per table.')
+      if (issue.path.at(-3) === 'rows') throw new Error('Use up to 32,767 characters per table cell.')
+    }
+    throw new Error('This content cannot be exported. Check the draft or choose fewer items and try again.')
+  }
   let blocks = 0, cells = 0, characters = 0, pixels = 0
   for (const section of result.data.sections) {
     characters += section.heading.length
@@ -38,7 +51,9 @@ export function checkedDocument(input: unknown): ExportDocument {
       } else pixels += part.data.length
     }
   }
-  if (blocks > 4000 || cells > 16000 || characters > 300_000 || pixels > 16_000_000) {
+  if (blocks > 4000) throw new Error(blockLimit)
+  if (cells > 16000) throw new Error('Choose up to 16,000 table cells across the entire file.')
+  if (characters > 300_000 || pixels > 16_000_000) {
     throw new Error('This export is too large. Choose fewer messages or cards and try again.')
   }
   return result.data

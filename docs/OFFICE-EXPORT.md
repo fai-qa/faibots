@@ -8,7 +8,7 @@ You can save work on your computer without a connection, a model account, Office
 - **Several messages** · Open **Summary & share**, select the messages, then choose **Review**. You can also choose **Write summary** and type your own text. **Summarize in chat** is a separate action that sends a request to the selected model.
 - **A Dashboard report** · Choose **Publish report**, select the cards and enter a title. Save a file directly from this draft, or choose **Publish to Library** to keep a fixed copy in faibots. You can open that copy under **Library → Reports** and export it later.
 
-Chat exports include the reviewed text. They omit attachments, tool activity and internal metadata. Common credentials are masked. Check for private information before sharing a file, including names, figures and any source labels or filters on report cards.
+Chat exports include the reviewed text. They omit attachments, tool activity and internal metadata. The review masks some common keys and passwords, including labeled values in Markdown tables. It can miss credentials in unusual formats or without labels. Check the text yourself before saving. Dashboard reports use the data shown on the cards, so check names, figures, source labels and filters before sharing.
 
 ## Pick a format
 
@@ -21,11 +21,16 @@ Chat exports include the reviewed text. They omit attachments, tool activity and
 
 For a useful Excel export, start with a reply that includes a Markdown table, or use a chart or number card in a report. Plain paragraphs stay on the Overview sheet. Leading zeros and formula-like text stay literal. Missing chart values read **Unavailable**. The file does not refresh from your CSV.
 
-To set a chat export title, put `# Weekly review` on the first line of the draft and replace **Weekly review** with your title. Headings and tables use Markdown syntax. Links become labels, external images are omitted and code stays text. Use **Save Markdown** if you need the original Markdown syntax. Files are unencrypted, so share them only with the intended recipients.
+To set a chat export title, put `# Weekly review` on the first line of the draft and replace **Weekly review** with your title. Headings and tables use Markdown syntax. Links become labels, external images are omitted and code stays text. Struck-through text stays visible with a deletion marker, so `~~Reject budget~~` becomes `[deleted Reject budget]`. Use **Save Markdown** if you need the original Markdown syntax. Files are unencrypted, so share them only with the intended recipients.
 
 ## If the selection is too large
 
-Split the draft or select fewer messages or cards. A chat draft supports up to 180,000 characters. Tables support up to 24 columns. Wide tables repeat their first column across pages in Word, PowerPoint and PDF. Excel keeps the complete grid. For more than 100 tables in one workbook or 250 slides in one presentation, save smaller groups.
+Split the draft or select fewer messages or cards. Wide tables repeat their first column across pages in Word, PowerPoint and PDF. Excel keeps the complete grid.
+
+- A chat draft supports up to 180,000 characters and 2,000 sections. Each file supports up to 4,000 paragraphs, tables and figures combined.
+- A table supports up to 24 columns and 4,000 rows including the header. Keep each cell under 32,768 characters and all tables together within 16,000 cells.
+- Excel supports up to 100 tables per workbook and 16,000 rows on the Overview sheet. A new line in a paragraph starts a new row.
+- PowerPoint supports up to 250 slides per presentation.
 
 ## Verify a development build
 

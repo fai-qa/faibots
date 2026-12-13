@@ -59,7 +59,7 @@ export function ShareConversation({ conv, onClose }: { conv: Conversation; onClo
     setText(shareMarkdown(title, chosen)); setDraftKind('messages'); setStage('review'); setError(''); setNotice('')
   }
   const writeSummary = () => {
-    setText(`# ${title.replace(/[\r\n]+/g, ' ')}\n\n`)
+    setText(maskShareCredentials(`# ${title.replace(/[\r\n]+/g, ' ')}\n\n`))
     setDraftKind('summary'); setStage('review'); setError(''); setNotice('')
   }
   const prepareSummary = () => {
@@ -149,7 +149,7 @@ export function ShareConversation({ conv, onClose }: { conv: Conversation; onClo
         <Field label={draftKind === 'summary' ? 'Write your summary' : 'Review and edit'}>
           <TextArea rows={13} value={text} onChange={(event) => { setText(event.target.value); setNotice('') }} aria-label="Share draft" />
         </Field>
-        <p className="text-[12px] leading-relaxed text-fg-3">Common credential formats are masked. Check names, business information and anything else you do not want to share. This is not a complete privacy check.</p>
+        <p className="text-[12px] leading-relaxed text-fg-3">Masking can miss credentials. Check for keys, passwords, names and private business information before sharing.</p>
         <ExportButtons disabled={!text.trim()} source={() => {
           const reviewed = maskShareCredentials(text)
           setText(reviewed); setNotice(''); setError('')

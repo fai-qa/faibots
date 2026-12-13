@@ -4,6 +4,7 @@ import remarkGfm from 'remark-gfm'
 import type { Nodes, RootContent } from 'mdast'
 import type { DashboardReport } from '@shared/dashboard-report'
 import { checkedDocument, type ExportDocument, type ExportRow, type ExportRun, type ExportSection } from '@shared/export-document'
+import { maskShareCredentials } from '../../components/chat/chat-share'
 import { cardSeries, type ChartCard } from '../../components/insights/chart-model'
 import { officeText } from '../imageOffice'
 
@@ -12,6 +13,7 @@ const plain = (node: Nodes) => inline(node).map(run => run.text).join('')
 
 // Never dereference links, render raw HTML or import images from chat.
 function inline(node: Nodes, format: Omit<ExportRun, 'text'> = {}): ExportRun[] {
+  if (node.type === 'delete') return [{ ...format, text: '[deleted ' + node.children.map(plain).join('') + ']' }]
   if ('children' in node) {
     const next = node.type === 'strong' ? { ...format, bold: true } : node.type === 'emphasis' ? { ...format, italic: true } : format
     return node.children.flatMap(child => inline(child, next))
@@ -32,7 +34,8 @@ export function cellValue(text: string): string | number {
 export function fromMarkdown(markdown: string): ExportDocument {
   if (!markdown.trim()) throw new Error('Add some text before exporting.')
   if (markdown.length > 180_000) throw new Error('Choose fewer messages or save Markdown for this long draft.')
-  const tree = parser.parse(officeText(markdown))
+  const reviewed = maskShareCredentials(officeText(markdown))
+  const tree = parser.parse(reviewed)
   const first = tree.children[0]
   const heading = first?.type === 'heading' && first.depth === 1 ? plain(first) : ''
   const title = heading && heading.length <= 180 ? heading : 'faibots'
@@ -65,7 +68,7 @@ export function fromMarkdown(markdown: string): ExportDocument {
   for (const node of tree.children) visit(node)
   push()
   // A draft made entirely of Markdown definitions, rules or whitespace still needs visible output.
-  if (!sections.length && !heading) sections.push({ heading: '', blocks: [{ kind: 'paragraph', runs: [{ text: officeText(markdown) }] }] })
+  if (!sections.length && !heading) sections.push({ heading: '', blocks: [{ kind: 'paragraph', runs: [{ text: reviewed }] }] })
   return checkedDocument({ title, sections })
 }
 

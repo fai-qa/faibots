@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { strFromU8, unzipSync } from 'fflate'
 import type { DashboardReport } from '@shared/dashboard-report'
-import { pageTables } from '@shared/export-document'
+import { checkedDocument, pageTables } from '@shared/export-document'
 import { cellValue, fromMarkdown, fromReport } from './content'
 import { downloadName } from './download'
 import { createWord } from './word'
@@ -42,6 +42,24 @@ function open(bytes: Uint8Array) {
 }
 
 describe('offline review exports', () => {
+  it('retains deletion meaning and masks Markdown credentials in the print model and all Office packages', async () => {
+    const doc = fromMarkdown([
+      '# Decision', '', '**API key**: SYNTHETIC_ONLY', '', '~~Reject budget~~ Approve budget',
+      '', '| Field | Value |', '| --- | --- |', '|password|SYNTHETIC_ONLY|'
+    ].join('\n'))
+    const contents = [JSON.stringify(doc)]
+    for (const file of [await createWord(doc), createWorkbook(doc), await createSlides(doc)]) {
+      const { parts, get } = open(file)
+      contents.push(Object.keys(parts).filter(name => name.endsWith('.xml')).map(get).join('\n'))
+    }
+    for (const text of contents) {
+      expect(text).not.toContain('SYNTHETIC_ONLY')
+      expect(text).toContain('[deleted Reject budget]')
+      expect(text).toContain('Approve budget')
+      expect(text.match(/\[credential removed\]/g)?.length).toBeGreaterThanOrEqual(2)
+    }
+  })
+
   it('reopens Word with editable headings, emphasis, lists, a repeating table header and inert code', async () => {
     const { get } = open(await createWord(sample))
     const xml = get('word/document.xml')
@@ -98,6 +116,18 @@ describe('offline review exports', () => {
       [['City', 'A', 'B'], ['Doha', 0, 1]],
       [['City', 'C', 'D'], ['Doha', 2, '']]
     ])
+  })
+
+  it('identifies the specific limit when a file is too large', () => {
+    const table = (rows: string[][]) => ({ kind: 'table', rows })
+    const check = (blocks: unknown[]) => checkedDocument({ title: 'Limits', sections: [{ heading: '', blocks }] })
+    expect(() => check([table(Array(4001).fill(['a', 'b']))])).toThrow(/4,000 rows.*header/)
+    expect(() => check([table([Array(25).fill('a')])])).toThrow(/24 columns/)
+    expect(() => check([table([['a'.repeat(32768)]])])).toThrow(/32,767 characters/)
+    expect(() => check([table(Array(4000).fill(['a', 'b', 'c', 'd', 'e']))])).toThrow(/16,000 table cells/)
+    expect(() => check(Array(4001).fill({ kind: 'paragraph', runs: [{ text: 'a' }] }))).toThrow(/4,000 paragraphs/)
+    const lines = fromMarkdown('~~~\n' + '\n'.repeat(160_000) + '~~~')
+    expect(() => createWorkbook(lines)).toThrow(/Overview sheet.*16,000 rows/)
   })
 
   it('uses local Windows-safe names and refuses oversized drafts without silent truncation', () => {

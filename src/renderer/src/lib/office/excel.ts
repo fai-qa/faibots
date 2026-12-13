@@ -59,20 +59,24 @@ function worksheet(rows: ExportRow[], overview: boolean) {
 
 export function createWorkbook(doc: ExportDocument) {
   const overview: ExportRow[] = [['Section', 'Content'], ['Title', doc.title]]
+  function addOverview(row: ExportRow) {
+    if (overview.length >= 16_000) throw new Error('Choose fewer messages to keep the Overview sheet within 16,000 rows.')
+    overview.push(row)
+  }
   const sheets: { name: string; rows: ExportRow[] }[] = [{ name: 'Overview', rows: overview }]
   for (const section of doc.sections) {
-    if (!section.blocks.length) overview.push([section.heading, ''])
+    if (!section.blocks.length) addOverview([section.heading, ''])
     for (const block of section.blocks) {
       if (block.kind === 'paragraph') {
         const text = block.runs.map(r => r.text).join('')
         for (const line of text.split('\n')) {
           const chars = Array.from(line)
-          for (let i = 0; i < Math.max(chars.length, 1); i += 800) overview.push([section.heading, chars.slice(i, i + 800).join('')])
+          for (let i = 0; i < Math.max(chars.length, 1); i += 800) addOverview([section.heading, chars.slice(i, i + 800).join('')])
         }
       } else if (block.kind === 'table') {
         if (sheets.length > 100) throw new Error('Choose up to 100 tables per workbook.')
         const name = 'Table ' + sheets.length
-        overview.push([section.heading || 'Data', name])
+        addOverview([section.heading || 'Data', name])
         sheets.push({ name, rows: block.rows })
       }
     }

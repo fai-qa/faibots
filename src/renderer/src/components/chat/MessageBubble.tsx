@@ -157,7 +157,7 @@ export function MessageBubble({
         </div>
       )}
       {review !== undefined && <Dialog title="Export reply" width={670} onClose={() => setReview(undefined)}
-        description="Only this text goes into the file. Check for private details. Common credentials are masked. Saving works offline.">
+        description="Only this text goes into the file. Masking can miss credentials. Check for keys, passwords and private details before saving offline.">
         <div className="space-y-4">
           <Field label="Review and edit">
             <TextArea aria-label="Reply to export" rows={11} value={review} onChange={event => setReview(event.target.value)} />

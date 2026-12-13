@@ -79,10 +79,30 @@ describe('reviewable chat shares', () => {
     expect(safe).not.toMatch(/example-secret|private word|abcdef1234|0123456789|BEGIN PRIVATE/)
     expect(safe).toContain('[credential removed]')
     expect(safe).toContain('[private key removed]')
+    expect(maskShareCredentials('|password|' + beginKey + '\nSYNTHETIC_ONLY\n' + endKey + '|')).not.toContain('SYNTHETIC_ONLY')
     expect(maskShareCredentials(safe)).toBe(safe)
     const json = maskShareCredentials('{"api_key":"private-json","refresh_token":"private-refresh"}')
     expect(json).not.toMatch(/private-json|private-refresh/)
     expect(maskShareCredentials(json)).toBe(json)
+  })
+
+  it('masks formatted assignments, table fields and columns without damaging the review grid', () => {
+    const text = [
+      '**API key**: SYNTHETIC_ONLY', '**Access token:** SYNTHETIC_ONLY', '__password__ = "SYNTHETIC_ONLY"',
+      '', '| Field | Value |', '| --- | --- |', '|password|SYNTHETIC_ONLY|', '| **Client secret** | SYNTHETIC_ONLY |',
+      '| Region | Doha |', '', 'Team | *API key* | Count', ':--- | --- | ---:', 'Doha | SYNTHETIC_ONLY | 57',
+      'Paris | SYNTHETIC_ONLY | 15', '', 'Team | Region | Count'
+    ].join('\n')
+    const reviewed = maskShareCredentials(text)
+    expect(reviewed).not.toContain('SYNTHETIC_ONLY')
+    expect(reviewed).toContain('**API key**: [credential removed]')
+    expect(reviewed).toContain('|password|[credential removed]|')
+    expect(reviewed).toContain('| **Client secret** | [credential removed] |')
+    expect(reviewed).toContain('| Region | Doha |')
+    expect(reviewed).toContain(':--- | --- | ---:\nDoha | [credential removed] | 57\nParis | [credential removed] | 15')
+    expect(reviewed).toContain('Team | Region | Count')
+    expect(maskShareCredentials(reviewed)).toBe(reviewed)
+    expect(shareFileName('**API key**: SYNTHETIC_ONLY')).not.toContain('SYNTHETIC_ONLY')
   })
 
   it('builds a user-reviewed summary prompt from only the chosen messages', () => {
