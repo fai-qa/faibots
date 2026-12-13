@@ -97,6 +97,8 @@ A dashboard card can show a note, a number with a unit, a chart, or live workspa
 
 ![A dashboard chart created through a faibots conversation](media/workspace-dashboard.png)
 
+Choose **Export chart** on a card or open **Dashboard → Charts & diagrams** to [save a chart, process or timeline](VISUAL-EXPORT.md) as a PNG, SVG, Word document or PowerPoint slide. This works offline.
+
 **Refresh** reloads the board, its live workspace feeds and any linked CSV charts. Activity, upcoming runs and usage also update after relevant workspace events. Under **Import CSV**, use **Link a CSV file** to keep a chart connected to a file on this computer. While the dashboard is visible, fai checks the file once a minute and applies the saved columns, grouping and filters. If the file is missing or the columns have changed, the chart keeps its last successful values and shows the problem.
 
 A **Saved snapshot** keeps the figures last saved by you or a bot. To update a bot’s card, choose **Ask for an update** and send the draft in its source chat. Each published Library report keeps the snapshot you shared.

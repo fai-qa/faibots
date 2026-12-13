@@ -112,6 +112,7 @@ async function exercise(view, profile, origin) {
   if (!cards[chartIndex].wide) await click('Make ' + chartTitle + ' wider')
   await click('Finish editing')
   await screenshot('dashboard', chartTitle)
+  await require('./fixtures/visual-export.cjs').verifyVisualExport({ ...renderer(view), view, profile, chartTitle, screenshot })
   await route('Analytics')
   await select('Chart metric', 'tokens')
   await contains('Input')
