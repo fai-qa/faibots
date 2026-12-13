@@ -7,6 +7,7 @@
 //
 // Honesty rules (P0): a failed chief or reviewer turn is never success; partial text with a
 // failure stays partial/failed; human acceptance stays manual, so nothing auto-accepts here.
+import { botInactive } from '@shared/bot-availability'
 import { resolveToolAccess } from '@shared/permission-presets'
 
 import { mkdirSync, realpathSync } from 'node:fs'
@@ -153,7 +154,7 @@ export function createMissionRunService(deps: MissionRunServiceDeps): MissionRun
     const choices: { bot: Bot; reason: string; fit: number; running: number; skill?: string }[] = []
     let setupIssue = ''
     for (const bot of store.bots.list()) {
-      if (bot.id === chief.id || bot.isPrimary || bot.hidden) continue
+      if (bot.id === chief.id || bot.isPrimary || bot.hidden || botInactive(bot)) continue
       const roleFit = Math.max(...[bot.label, bot.name, bot.handle, bot.description].map(reviewFit))
       const skill = deps.skills.list(bot.id)
         .map(s => ({ name: s.name, fit: Math.max(reviewFit(s.name), reviewFit(s.description)) }))

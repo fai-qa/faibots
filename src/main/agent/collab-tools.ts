@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import type { Bot, Conversation, Id, ModelRoute } from '@shared/domain'
 import { billingRoute, kindInfo, resolveModelId } from '@shared/provider-catalog'
+import { availabilityIssue, botInactive } from '@shared/bot-availability'
 import type { EventBus, SkillService, Store, ToolContext, ToolRegistry } from '../contracts'
 import { defineTool, errorResult, textResult, type PlatformToolDefinition } from '../tools/define'
 import { buildHandleIndex } from './mentions'
@@ -58,14 +59,14 @@ type Directory = Pick<Store, 'bots' | 'providers'>
 export function recipientRevision(store: Directory, bot: Bot) {
   const provider = store.providers.get(bot.model.providerId)
   return createHash('sha256').update(JSON.stringify([
-    bot.id, bot.createdAt, bot.name, bot.handle, bot.model, provider, bot.skillIds, bot.mcpServerIds, bot.toolPermissions
+    bot.id, bot.createdAt, bot.updatedAt, bot.name, bot.handle, bot.model, provider, bot.skillIds, bot.mcpServerIds, bot.toolPermissions, bot.availability
   ])).digest('hex')
 }
 
 export function reviewRecipient(store: Directory) {
   return (input: { to: string }, ctx: ToolContext) => {
     const target = findBot(store.bots.list().filter(b => b.id !== ctx.bot.id), input.to)
-    if (!target) return undefined
+    if (!target || botInactive(target)) return undefined
     const provider = store.providers.get(target.model.providerId)
     const route = provider ? `${resolveModelId(provider, target.model.modelId)} via ${provider.label}` : 'model unavailable'
     return {
@@ -93,7 +94,7 @@ function comparisonLine(kind: SpecialistJobKind, sample?: AssignmentSample): str
 }
 
 export function collabTools(deps: { store: Pick<Store, 'bots' | 'providers' | 'settings' | 'conversations'>; skills: SkillService; tools: Pick<ToolRegistry, 'forTurn'>; bus: EventBus; runtime: CollabRuntime }): PlatformToolDefinition[] {
-  const others = (self: Id) => deps.store.bots.list().filter((b) => b.id !== self && !b.hidden)
+  const others = (self: Id) => deps.store.bots.list().filter((b) => b.id !== self && !b.hidden && !botInactive(b))
   const configuredModel = (route: ModelRoute | null) => {
     if (!route) return undefined
     const provider = deps.store.providers.get(route.providerId)
@@ -159,6 +160,8 @@ export function collabTools(deps: { store: Pick<Store, 'bots' | 'providers' | 's
         }
       }
       try {
+        const issue = availabilityIssue(target)
+        if (issue) throw new CollabRefusal(issue)
         if (deps.runtime.jobHistory(target, ctx.conversation.id).remaining === 0) throw new CollabRefusal(`@${target.handle} reached its daily limit for automatic runs.`)
         const revision = recipientRevision(deps.store, target)
         const missing = await missingCapabilities(ctx.bot, target, input)

@@ -12,6 +12,7 @@
 
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { join } from 'node:path'
+import { availabilityIssue, botInactive } from '@shared/bot-availability'
 import { captureAcceptance, normalizeAcceptance, unverifiedAcceptance, verifyAcceptance } from './acceptance'
 import {
   MAX_ROUTINE_PROMPT_CHARS,
@@ -131,6 +132,8 @@ export function createRoutineService(deps: RoutineServiceDeps): RoutineService &
     const startedAt = now()
     const bot = store.bots.get(routine.botId)
     if (!bot) throw new Error('Bot not found')
+    const issue = availabilityIssue(bot)
+    if (issue) throw new Error(issue)
     const workspace = join(store.settings.get().workspaceRoot, bot.handle)
     const evidence = captureAcceptance(workspace, normalizeAcceptance(routine.acceptance))
     const text = retryOf?.taskPrompt ?? (payload ? `${routine.prompt}\n\n${webhookPayloadBlock(payload)}` : routine.prompt)
@@ -194,10 +197,16 @@ export function createRoutineService(deps: RoutineServiceDeps): RoutineService &
     }, delay)
   }
 
-  function consumeOnce(routine: Routine, t: number, trigger: 'schedule' | 'catch-up', paused: boolean) {
+  function plannedSkip(routine: Routine, paused: boolean): string | undefined {
+    if (paused) return 'Skipped: scheduled runs were paused.'
+    const issue = availabilityIssue(store.bots.get(routine.botId))
+    return issue ? `Skipped: ${issue}` : undefined
+  }
+
+  function consumeOnce(routine: Routine, t: number, trigger: 'schedule' | 'catch-up', skipReason?: string) {
     if (routine.schedule.kind !== 'once') return false
     const missed = trigger === 'catch-up' && t-routine.schedule.at > CATCH_UP_WINDOW_MS
-    const why = paused ? 'Skipped: scheduled runs were paused.' : missed ? 'Missed: faibots was not running at the planned time.' : undefined
+    const why = skipReason ?? (missed ? 'Missed: faibots was not running at the planned time.' : undefined)
     if (!why && running.has(routine.id)) return true
     const claimed = repo.claimOnce(routine.schedule.at,{routineId:routine.id,botId:routine.botId,trigger,
       startedAt:t, taskPrompt:routine.prompt, status:why?'skipped':'running',...(why && {summary:why,endedAt:t})})
@@ -215,11 +224,12 @@ export function createRoutineService(deps: RoutineServiceDeps): RoutineService &
     const t = now()
     for (const routine of repo.list()) {
       if (!routine.enabled || routine.nextRunAt === undefined || routine.nextRunAt > t) continue
-      if (consumeOnce(routine,t,'schedule',paused)) continue
+      const skipReason = plannedSkip(routine, paused)
+      if (consumeOnce(routine, t, 'schedule', skipReason)) continue
       const nextRunAt = nextRunAfter(routine.schedule, t, routine.nextRunAt)
       const current = repo.update(routine.id, { nextRunAt })
       // While paused, planned runs pass by without running or cluttering the history.
-      if (paused) continue
+      if (skipReason) continue
       if (running.has(routine.id)) recordSkipped(current, 'schedule', 'Skipped: the previous run was still going.')
       else execute(current, 'schedule')
     }
@@ -345,6 +355,9 @@ export function createRoutineService(deps: RoutineServiceDeps): RoutineService &
       if (payload.length > MAX_WEBHOOK_PAYLOAD_CHARS) {
         throw new WebhookError(413, `Send at most ${MAX_WEBHOOK_PAYLOAD_CHARS} characters.`)
       }
+      // Authenticate first. Keep profile details private and leave the quota untouched.
+      const bot = store.bots.get(routine.botId)
+      if (!bot || botInactive(bot)) throw new WebhookError(409, 'The routine’s bot is unavailable. Check its profile before trying again.')
       const t = now()
       const hits = (webhookHits.get(id) ?? []).filter((at) => at > t - 3_600_000)
       if (hits.length >= WEBHOOK_RUNS_PER_HOUR) throw new WebhookError(429, `At most ${WEBHOOK_RUNS_PER_HOUR} runs per hour.`)
@@ -373,10 +386,11 @@ export function createRoutineService(deps: RoutineServiceDeps): RoutineService &
           continue
         }
         if (routine.nextRunAt > t) continue
-        if (consumeOnce(routine,t,'catch-up',paused)) continue
+        const skipReason = plannedSkip(routine, paused)
+        if (consumeOnce(routine, t, 'catch-up', skipReason)) continue
         const missedBy = t - routine.nextRunAt
         const current = repo.update(routine.id, { nextRunAt: nextRunAfter(routine.schedule, t, routine.nextRunAt) })
-        if (paused) continue
+        if (skipReason) continue
         if (missedBy <= CATCH_UP_WINDOW_MS) execute(current, 'catch-up')
         else recordSkipped(current, 'catch-up', 'Missed: faibots was not running at the planned time.')
       }

@@ -404,6 +404,36 @@ describe('mission run (M1c)', () => {
     expect(h!.services.store.artifacts.reviews(revisions[0]!.id)).toEqual([])
   })
 
+  it.each(['paused', 'archived'] as const)('chooses an available editor when the proposal reviewer is %s', async availability => {
+    const { adapter, missions, projectId, chiefId, reviewerId } = setup()
+    const harness = h!
+    const { store } = harness.services
+    store.bots.update(reviewerId, { availability })
+    const editor = harness.bot('Editor')
+    adapter.push(writeDraft(harness, chiefId), say('Draft saved.'), reviewDispatch(harness, chiefId),
+      say('VERDICT: accepted — the claims are supported.'), endTurn)
+    missions.start(projectId)
+    await missions.idle()
+    const run = store.journeyRuns.listByProject(projectId)[0]!
+    expect(run.status).toBe('complete')
+    const [revision] = store.artifacts.revisions(run.artifactId!)
+    expect(store.artifacts.reviews(revision!.id)[0]?.reviewer).toBe(editor.id)
+    expect(store.conversations.findExchange(chiefId, reviewerId)).toBeUndefined()
+  })
+
+  it.each(['paused', 'archived'] as const)('keeps an unreviewed draft when the only reviewer is %s', async availability => {
+    const { adapter, missions, projectId, chiefId, reviewerId } = setup()
+    const { store } = h!.services
+    store.bots.update(reviewerId, { availability })
+    adapter.push(writeDraft(h!, chiefId), say('Draft saved.'))
+    missions.start(projectId)
+    await missions.idle()
+    const run = store.journeyRuns.listByProject(projectId)[0]!
+    expect(run).toMatchObject({ status: 'partial', error: expect.stringMatching(/No reviewer bot/) })
+    expect(store.artifacts.get(run.artifactId!)?.status).toBe('draft')
+    expect(store.conversations.findExchange(chiefId, reviewerId)).toBeUndefined()
+  })
+
   it('chooses a ready review skill over older disabled, unrelated and missing-key specialists', async () => {
     const { adapter, missions, projectId, chiefId, reviewerId } = setup()
     const harness = h!

@@ -36,6 +36,7 @@ import {
   type TurnTrigger
 } from '@shared/domain'
 import { MAX_ASKS_PER_CHAIN } from '@shared/work-brief'
+import { availabilityIssue, botInactive } from '@shared/bot-availability'
 import type { SendMessageRequest } from '@shared/ipc'
 import type { AutomatedRunResult, Runtime, Services, ToolContext, ToolDefinition, ToolResult } from '../contracts'
 import type { EngineKind } from '../providers/catalog'
@@ -202,6 +203,7 @@ export class Orchestrator implements Runtime, CollabRuntime {
   private readonly queues = new SerialQueues()
   private readonly runs = new Map<Id, ConversationRun>()
   private readonly active = new Map<Id, ActiveTurn>()
+  private readonly botStops = new Map<Id, AbortController>()
   private readonly background = new Set<Promise<unknown>>()
   private readonly delegations: ReturnType<typeof createDelegationRepo>
   private readonly briefs: ReturnType<typeof workBriefs>
@@ -268,7 +270,15 @@ export class Orchestrator implements Runtime, CollabRuntime {
     const text = req.text.trim()
     if (!text && req.attachmentPaths.length === 0) throw new Error('Type a message or attach a file.')
 
-    const mentions = resolveMentionHints(text, this.membersOf(conversation), req.mentions, req.mentionsEveryone)
+    const members = this.membersOf(conversation)
+    const mentions = resolveMentionHints(text, members, req.mentions, req.mentionsEveryone)
+    // Never quietly redirect a paused recipient's message to someone else.
+    const addressed = members.filter(b => conversation.kind === 'dm' || mentions.ids.includes(b.id))
+    for (const bot of addressed) {
+      const issue = availabilityIssue(bot)
+      if (issue) throw new Error(issue)
+    }
+    if (!members.some(b => !botInactive(b))) throw new Error('Resume a member or add an available bot to send a message.')
     const replyOrigin = conversation.kind === 'dm' && req.replyToId && projectReplyOrigin(store, conversation.id, req.replyToId)
     const append = () => {
       const attachments = req.attachmentPaths.length ? this.deps.attachments.ingest(req.attachmentPaths) : []
@@ -327,6 +337,11 @@ export class Orchestrator implements Runtime, CollabRuntime {
     }
   }
 
+  stopBot(botId: Id): void {
+    this.botStops.get(botId)?.abort()
+    this.botStops.delete(botId)
+  }
+
   stop(conversationId: Id): void {
     this.assignments.stopChat(conversationId)
     const run = this.runs.get(conversationId)
@@ -367,6 +382,8 @@ export class Orchestrator implements Runtime, CollabRuntime {
     const bots = botIds.map((id) => {
       const bot = store.bots.get(id)
       if (!bot) throw new Error('One of the bots no longer exists.')
+      const issue = availabilityIssue(bot)
+      if (issue) throw new Error(issue)
       return bot
     })
     const title = input.title?.trim() || bots.map((b) => b.name).join(', ')
@@ -396,6 +413,8 @@ export class Orchestrator implements Runtime, CollabRuntime {
     const { store } = this.deps
     const text = input.text.trim()
     if (!text) throw new Error('A routine needs something to do.')
+    const issue = availabilityIssue(store.bots.get(input.botId))
+    if (issue) throw new Error(issue)
     const conversation = this.openDm(input.botId)
     // FaiBots, not the user, speaks here: the bot must not take a routine's words as yours.
     const entry = store.entries.append({
@@ -487,6 +506,8 @@ export class Orchestrator implements Runtime, CollabRuntime {
   async askBot(ctx: ToolContext, target: Bot, message: string, reason?: string, jobKind?: SpecialistJobKind): Promise<{ reply: string; exchange: Conversation }> {
     const { store, bus } = this.deps
     const from = ctx.bot
+    const issue = availabilityIssue(store.bots.get(from.id)) ?? availabilityIssue(store.bots.get(target.id))
+    if (issue) throw new CollabRefusal(issue)
     if (target.id === from.id) throw new CollabRefusal('You cannot send a message to yourself.')
     if (ctx.chain.includes(target.id)) {
       const names = [...ctx.chain, from.id].map((id) => store.bots.get(id)?.name ?? 'a bot').join(' → ')
@@ -659,6 +680,9 @@ export class Orchestrator implements Runtime, CollabRuntime {
     for (const older of run.cascades) older.superseded = true
     const first = this.deps.store.conversations.get(conversationId)
     if (!first) return
+    // Capture eligibility before the router or a serial participant can yield.
+    // A resume permits the next request, never this one again.
+    const admitted = new Map(this.membersOf(first).filter(b => !botInactive(b)).map(b => [b.id, this.botSignal(b.id)]))
     const settings = normalizeGroupSettings(first.group)
     const cascade = new Cascade(settings.maxBotPosts)
     run.cascades.add(cascade)
@@ -669,7 +693,7 @@ export class Orchestrator implements Runtime, CollabRuntime {
         if (stopSignal.aborted || cascade.stopped) return
         const conversation = this.deps.store.conversations.get(conversationId)
         if (!conversation) return
-        const members = this.membersOf(conversation)
+        const members = this.membersOf(conversation).filter(b => admitted.get(b.id)?.aborted === false && !botInactive(b))
         const participants =
           round === 1
             ? await this.firstRound(members, trigger, settings.turnPolicy, stopSignal)
@@ -684,6 +708,7 @@ export class Orchestrator implements Runtime, CollabRuntime {
             isWindingDown,
             inGroup: true,
             chain: [],
+            parentSignal: admitted.get(p.bot.id),
             cascade
           })
         const outcomes: TurnOutcome[] = []
@@ -719,6 +744,7 @@ export class Orchestrator implements Runtime, CollabRuntime {
     if (trigger.mentionsEveryone) return members.map((bot) => ({ bot, mustAnswer: true }))
     const mentioned = members.filter((b) => trigger.mentions.includes(b.id))
     if (mentioned.length > 0) return mentioned.map((bot) => ({ bot, mustAnswer: true }))
+    if (trigger.mentions.length > 0) return []
     if (policy === 'mentions') {
       const primary = members.find((b) => b.isPrimary) ?? members[0]!
       return [{ bot: primary, mustAnswer: true }]
@@ -831,9 +857,15 @@ export class Orchestrator implements Runtime, CollabRuntime {
     }).finally(() => this.scheduledResults.delete(entry.id)))
   }
 
+  private botSignal(botId: Id): AbortSignal {
+    const stopBot = this.botStops.get(botId) ?? new AbortController()
+    this.botStops.set(botId, stopBot)
+    return stopBot.signal
+  }
+
   private scheduleTurn(conversationId: Id, botId: Id, req: TurnRequest): Promise<TurnOutcome> {
     // Captured now, so a Stop also cancels turns still waiting in the queue.
-    const stopSignal = this.runFor(conversationId).stop.signal
+    const stopSignal = AbortSignal.any([this.runFor(conversationId).stop.signal, this.botSignal(botId)])
     return this.queues.run(`${conversationId}\u0000${botId}`, async () => {
       if (stopSignal.aborted || req.parentSignal?.aborted || this.closed) return { status: 'cancelled', posts: [] }
       return this.runTurn(conversationId, botId, req, stopSignal)
@@ -845,6 +877,7 @@ export class Orchestrator implements Runtime, CollabRuntime {
     const conversation = req.assignment ? store.conversations.update(conversationId, { origin: req.assignment.origin }) : store.conversations.get(conversationId)
     const bot = store.bots.get(botId)
     if (!conversation || !bot || !conversation.botIds.includes(botId)) return { status: 'skipped', posts: [] }
+    if (botInactive(bot)) return { status: 'error', posts: [], error: availabilityIssue(bot) }
 
     const context = store.botContext.get(conversationId, botId)
     // An assignment can only consume its own question. A second one may already be queued in this exchange.
@@ -989,7 +1022,7 @@ export class Orchestrator implements Runtime, CollabRuntime {
         mcpTools,
         admittedTools: new Set(turnTools.map((tool) => tool.name))
       }
-      const others = members.filter((b) => b.id !== bot.id)
+      const others = members.filter((b) => b.id !== bot.id && !botInactive(b))
       const lastAsker = [...unseen].reverse().find((e) => e.author.kind === 'bot')
       const asker = lastAsker?.author.kind === 'bot' ? store.bots.get(lastAsker.author.botId) : undefined
       const system = buildSystemPrompt({
@@ -1028,6 +1061,9 @@ export class Orchestrator implements Runtime, CollabRuntime {
           for (const id of cancelAfterReview) this.assignments.abort(id)
         } else recorder.event('Cancellation permission changed. Check the remaining assignments before continuing.')
       }
+      if (signal.aborted) throw new Error('Cancelled.')
+      const issue = availabilityIssue(store.bots.get(botId))
+      if (issue) throw new Error(issue)
       if (recipientChanged()) throw new Error('The recipient or model changed before starting. Review before trying again.')
       await engine.run({
         turnId,

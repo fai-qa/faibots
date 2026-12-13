@@ -528,6 +528,7 @@ export interface Runtime {
    */
   runAutomated(input: { botId: Id; text: string; trigger: EntryTrigger; signal?: AbortSignal; readProjectNote?: ToolContext['readProjectNote']; projectRun?: { projectId: Id; runId: Id }; manifestLite?: { sources: ManifestLiteSource[] } }): Promise<AutomatedRunResult>
   cancelBrief(workId: Id): void
+  stopBot(botId: Id): void
   stop(conversationId: Id): void
   reset(conversationId: Id): void
   liveStates(): BotLiveState[]

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { AVATAR_SHAPES, BOT_COLORS, type Bot, type BotAvatar, type Id, type ModelRoute } from '@shared/domain'
+import { AVATAR_SHAPES, BOT_COLORS, type AppSettings, type Bot, type BotAvatar, type Id, type ModelRoute } from '@shared/domain'
 import type { BotRepo, SettingsRepo } from '../contracts'
 import { bool, defined, num, parseJson, str, transaction, type Db, type Row } from './db'
 
@@ -39,17 +39,21 @@ function randomAvatar(): BotAvatar {
   }
 }
 
-function toBot(r: Row): Bot {
+function toBot(r: Row, statuses: AppSettings['botAvailability']): Bot {
+  const id = str(r['id'])
+  const name = str(r['name'])
+  const isPrimary = bool(r['is_primary'])
+  const availability = isPrimary && name === MAIN_BOT_NAME ? undefined : statuses?.[id]
   return {
-    id: str(r['id']),
-    name: str(r['name']),
+    id,
+    name,
     handle: str(r['handle']),
     label: str(r['label']),
     description: str(r['description']),
     soul: str(r['soul']),
     avatar: parseJson<BotAvatar>(r['avatar'], { shape: 'blob', color: 'gray' }),
     model: parseJson<ModelRoute>(r['model'], { providerId: '', modelId: '' }),
-    isPrimary: bool(r['is_primary']),
+    isPrimary,
     toolPermissions: parseJson(r['tool_permissions'], {}),
     mcpServerIds: parseJson<Bot['mcpServerIds']>(r['mcp_server_ids'], 'all'),
     skillIds: parseJson<Id[]>(r['skill_ids'], []),
@@ -57,6 +61,7 @@ function toBot(r: Row): Bot {
     dailyRunLimit: num(r['daily_run_limit']),
     pinned: bool(r['pinned']),
     hidden: bool(r['hidden']),
+    ...(availability && { availability }),
     createdAt: num(r['created_at']),
     updatedAt: num(r['updated_at'])
   }
@@ -87,7 +92,16 @@ export function createBotRepo(
 
   const get = (id: Id) => {
     const row = selectOne.get(id)
-    return row ? toBot(row) : undefined
+    return row ? toBot(row, settings.get().botAvailability) : undefined
+  }
+
+  // Keep the sparse map inside the same SQLite transaction as the bot row.
+  const setAvailability = (id: Id, value: NonNullable<Bot['availability']>) => {
+    const statuses = { ...settings.get().botAvailability }
+    if (value === 'active') delete statuses[id]
+    else if (value === 'paused' || value === 'archived') statuses[id] = value
+    else throw new Error('Unknown bot availability')
+    settings.update({ botAvailability: Object.keys(statuses).length ? statuses : undefined })
   }
 
   const handleTaken = (handle: string, exceptId?: Id) => {
@@ -113,7 +127,12 @@ export function createBotRepo(
     if (handleTaken(handle, exceptId)) throw new Error(`@${handle} is already taken`)
   }
 
-  const write = (bot: Bot) => {
+  const write = (bot: Bot, availability: Bot['availability']) => {
+    if (bot.isPrimary && bot.name === MAIN_BOT_NAME) {
+      if (availability !== undefined && availability !== 'active') throw new Error('fai must stay active as your main bot.')
+      // Startup may promote a legacy bot to become the permanent main bot.
+      if (bot.availability) availability = 'active'
+    }
     db.prepare(
       `insert into bots (id, name, handle, label, description, soul, avatar, model, is_primary, tool_permissions,
          mcp_server_ids, skill_ids, notify, daily_run_limit, pinned, hidden, created_at, updated_at)
@@ -130,14 +149,22 @@ export function createBotRepo(
       bot.notify ? 1 : 0, bot.dailyRunLimit, bot.pinned ? 1 : 0, bot.hidden ? 1 : 0, bot.createdAt, bot.updatedAt
     )
     if (bot.isPrimary) clearPrimary.run(bot.id)
+    if (availability !== undefined) {
+      setAvailability(bot.id, availability)
+      if (availability === 'active') delete bot.availability
+      else bot.availability = availability
+    }
   }
 
   return {
-    list: () => selectAll.all().map(toBot),
+    list() {
+      const statuses = settings.get().botAvailability
+      return selectAll.all().map(row => toBot(row, statuses))
+    },
     get,
     getByHandle(handle) {
       const row = selectByHandle.get(handle.replace(/^@/, '').toLowerCase())
-      return row ? toBot(row) : undefined
+      return row ? toBot(row, settings.get().botAvailability) : undefined
     },
 
     create(input) {
@@ -176,7 +203,7 @@ export function createBotRepo(
           createdAt: now,
           updatedAt: now
         }
-        write(bot)
+        write(bot, input.availability)
         return bot
       })
     },
@@ -195,14 +222,15 @@ export function createBotRepo(
                    patch.name.trim().toLowerCase() === MAIN_BOT_NAME)) && mainBot.get(MAIN_BOT_NAME)) {
           throw new Error('fai is your permanent main bot. Give the specialist its own name and role.')
         }
-        const next: Bot = { ...current, ...defined(patch), id, createdAt: current.createdAt, updatedAt: Date.now() }
+        // A pause and resume can share a clock tick. Each write must invalidate prior approvals.
+        const next: Bot = { ...current, ...defined(patch), id, createdAt: current.createdAt, updatedAt: Math.max(Date.now(), current.updatedAt + 1) }
         if (patch.name !== undefined) next.name = checkName(patch.name)
         if (patch.dailyRunLimit !== undefined) next.dailyRunLimit = checkLimit(patch.dailyRunLimit)
         if (patch.handle !== undefined && patch.handle !== current.handle) {
           next.handle = patch.handle.replace(/^@/, '').toLowerCase()
           checkHandle(next.handle, id)
         }
-        write(next)
+        write(next, patch.availability)
         return next
       })
     },
@@ -236,6 +264,7 @@ export function createBotRepo(
         db.prepare('delete from memory_profiles where bot_id = ?').run(id)
         db.prepare('delete from secrets where bot_id = ?').run(id)
         db.prepare('delete from bots where id = ?').run(id)
+        if (bot.availability) setAvailability(id, 'active')
         return { bot, deletedConversationIds, changedConversationIds }
       })
       if (deletion) onDeleted(deletion)

@@ -76,6 +76,8 @@ export interface Bot {
   dailyRunLimit: number
   pinned: boolean
   hidden: boolean
+  /** Missing means active. Paused and archived bots keep their history and cannot start new runs. */
+  availability?: 'active' | 'paused' | 'archived'
   createdAt: number
   updatedAt: number
 }
@@ -468,6 +470,8 @@ export interface AppSettings {
   /** Optional limits over existing tool overrides. Older profiles use their configured permissions. */
   permissionPreset?: import('./permission-presets').PermissionPreset
   botPermissionPresets?: Record<Id, import('./permission-presets').PermissionPreset>
+  /** Managed by the bot repository. Only inactive bots need an entry. */
+  botAvailability?: Record<Id, 'paused' | 'archived'>
   theme: 'system' | 'light' | 'dark'
   /** Colour 1:1 bubbles with the bot's colour. */
   botColorInChat: boolean

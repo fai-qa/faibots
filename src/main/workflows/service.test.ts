@@ -19,6 +19,26 @@ describe('workflow execution', () => {
   })
   afterEach(async () => { await service.shutdown(); await h.runtime.shutdown(); h.cleanup() })
 
+  it('preflights unavailable recipients before earlier steps and preserves review during a pause', async () => {
+    const first = h.bot('First'), last = h.bot('Final')
+    h.engine.script(first.handle, api => api.say('Draft'))
+    h.engine.script(last.handle, api => api.say('Checked'))
+    const flow = service.save({ name: 'Review', steps: [step('draft', first.id), gate, step('report', last.id)] })
+    store.bots.update(last.id, { availability: 'paused' })
+    expect(() => service.start(flow.id, flow.revision, '')).toThrow(/paused/)
+    expect(h.engine.turns).toHaveLength(0)
+    store.bots.update(last.id, { availability: 'active' })
+    const run = service.start(flow.id, flow.revision, '')
+    await service.idle()
+    store.bots.update(last.id, { availability: 'archived' })
+    expect(() => service.review(run.id, gate.id, true)).toThrow(/archived/)
+    expect(service.run(run.id).status).toBe('waiting')
+    store.bots.update(last.id, { availability: 'active' })
+    service.review(run.id, gate.id, true)
+    await service.idle()
+    expect(h.engine.turns.map(t => t.botId)).toEqual([first.id, last.id])
+  })
+
   it('runs real bot turns, pauses durably, forwards output, and keeps the original definition and receipts', async () => {
     const a = h.bot('Editor'), b = h.bot('Publisher')
     h.engine.script(a.handle, api => api.say('Checked draft'))

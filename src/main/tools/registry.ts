@@ -3,6 +3,7 @@
 
 import type { ApprovalDecision, Bot, Id, PermissionMode, ToolInfo } from '@shared/domain'
 import { resolveToolAccess } from '@shared/permission-presets'
+import { botInactive } from '@shared/bot-availability'
 import type {
   ApprovalService, EventBus, SecretVault, Store, ToolContext, ToolDefinition, ToolRegistry, ToolResult
 } from '../contracts'
@@ -115,6 +116,7 @@ export function createToolRegistry(deps: {
     },
 
     async forTurn(ctx, omitted) {
+      if (botInactive(ctx.bot)) return []
       const defs = [...registered.values(), ...(await mcpTools(ctx.bot, ctx.cacheOnly))]
       const admitted: ToolDefinition[] = []
       const settings = deps.store.settings.get()
@@ -150,6 +152,8 @@ export function createToolRegistry(deps: {
 
     async execute(name, input, ctx) {
       if (ctx.signal.aborted) return cancelled()
+      if (botInactive(deps.store.bots.get(ctx.bot.id) ?? ctx.bot))
+        return { ...errorResult('This bot is paused or archived.'), outcome: 'denied', refusedBeforeRun: true }
       if (ctx.selectedResultAvailable && !ctx.selectedResultAvailable())
         return errorResult('The selected project result is unavailable.')
       if (ctx.grantsCurrent && !ctx.grantsCurrent())
@@ -203,7 +207,7 @@ export function createToolRegistry(deps: {
           if (parent.grantsCurrent && !parent.grantsCurrent()) return false
           const bot = deps.store.bots.get(parent.bot.id)
           const conversation = deps.store.conversations.get(parent.conversation.id)
-          if (!bot || !conversation || !conversation.botIds.includes(bot.id)) return false
+          if (!bot || botInactive(bot) || !conversation || !conversation.botIds.includes(bot.id)) return false
           if (def.isAvailable && !def.isAvailable({ ...parent, bot, conversation })) return false
           const now = resolve(def, bot)
           return now.mode !== 'never' && (initial.mode !== 'always' || now.mode === 'always')
@@ -273,7 +277,7 @@ export function createToolRegistry(deps: {
         // The approval card may have been open a while: check the grant again right before dispatch.
         if (isConnector && !(await granted())) return revoked()
         const current = resolve(def, deps.store.bots.get(ctx.bot.id) ?? bot)
-        if (current.mode === 'never' || (autoAllowed && current.mode === 'ask' && (current.limit || mode === 'always'))) {
+        if (botInactive(deps.store.bots.get(ctx.bot.id) ?? bot) || current.mode === 'never' || (autoAllowed && current.mode === 'ask' && (current.limit || mode === 'always'))) {
           return { ...errorResult('The permission changed before this action ran.'), outcome: 'denied' }
         }
         if (ctx.selectedResultAvailable && !ctx.selectedResultAvailable())

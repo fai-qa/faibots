@@ -2,6 +2,7 @@
 // Handlers stay thin: validation and behaviour live in the services.
 
 import { calendarHistory } from '../routines/calendar-history'
+import { availabilityIssue, botInactive } from '@shared/bot-availability'
 import { workflowHandlers } from '../workflows/service'
 import { contentLibraryHandlers } from '../content-library/files'
 import { reportHandlers } from '../dashboard/reports'
@@ -144,6 +145,7 @@ export function buildHandlers(s: Services, getWindow: () => BrowserWindow | null
         }
       }
       const bot = s.store.bots.update(id, patch)
+      if (botInactive(bot)) s.runtime.stopBot(id)
       emitBots()
       return bot
     },
@@ -154,6 +156,7 @@ export function buildHandlers(s: Services, getWindow: () => BrowserWindow | null
       for (const conversation of s.store.conversations.list()) {
         if (conversation.botIds.includes(id)) s.runtime.stop(conversation.id)
       }
+      s.runtime.stopBot(id)
       s.store.bots.delete(id)
       emitBots()
     },
@@ -190,6 +193,11 @@ export function buildHandlers(s: Services, getWindow: () => BrowserWindow | null
         if (new Set(patch.botIds).size !== patch.botIds.length) throw new Error('A bot can only be in a group once')
         if (patch.botIds.length > MAX_GROUP_BOTS) throw new Error(`A group has at most ${MAX_GROUP_BOTS} bots`)
         if (patch.botIds.some((botId) => !s.store.bots.get(botId))) throw new Error('Bot not found')
+        for (const botId of patch.botIds) {
+          if (current.botIds.includes(botId)) continue
+          const issue = availabilityIssue(s.store.bots.get(botId))
+          if (issue) throw new Error(issue)
+        }
       }
       // A removed member stops its turn in this group.
       if (patch.botIds !== undefined && current.botIds.some((botId) => !patch.botIds!.includes(botId))) {
@@ -319,6 +327,8 @@ export function buildHandlers(s: Services, getWindow: () => BrowserWindow | null
     // Settings
     'settings:get': () => s.store.settings.get(),
     'settings:update': async (patch) => {
+      // Availability changes go through bots:update, which also cancels outstanding work.
+      if (Object.hasOwn(patch, 'botAvailability')) throw new Error('Change availability from the bot profile.')
       if (patch.defaultModel !== undefined) {
         const choice = ++defaultModelChange
         if (patch.defaultModel) {

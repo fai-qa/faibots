@@ -1,6 +1,7 @@
 import type { PlatformStore } from '../store'
 import type { EventBus, McpHost, Runtime, Services, Store } from '../contracts'
 import type { Bot } from '@shared/domain'
+import { availabilityIssue } from '@shared/bot-availability'
 import { CONNECTOR_DEFAULT_PERMISSION, resolveToolAccess } from '@shared/permission-presets'
 import { WORKFLOW_TEXT_LIMIT, workflowIsActive, type WorkflowRun, type WorkflowStep, type WorkflowToolRequirement } from '@shared/workflows'
 import { workflowRepository } from './repository'
@@ -51,8 +52,14 @@ export function createWorkflowService(store: Pick<PlatformStore, 'db' | 'bots' |
 
   function checkBots(steps: WorkflowStep[], starting = false) {
     for (const step of steps) {
-      if (step.kind === 'task' && !store.bots.get(step.botId)) throw new Error(`Choose an available bot for "${step.name}".`)
-      if (starting && step.kind === 'task' && step.requiredTool && !step.requiredTool.binding) throw new Error(`Bind the required tool for “${step.name}” in Connected tools before running.`)
+      if (step.kind !== 'task') continue
+      const bot = store.bots.get(step.botId)
+      if (!bot) throw new Error(`Choose an available bot for "${step.name}".`)
+      if (starting) {
+        const issue = availabilityIssue(bot)
+        if (issue) throw new Error(`${step.name}. ${issue}`)
+      }
+      if (starting && step.requiredTool && !step.requiredTool.binding) throw new Error(`Bind the required tool for “${step.name}” in Connected tools before running.`)
     }
   }
 
@@ -97,6 +104,8 @@ export function createWorkflowService(store: Pick<PlatformStore, 'db' | 'bots' |
         } else {
           const bot = store.bots.get(step.botId)
           if (!bot) throw new Error('The assigned bot is no longer available.')
+          const issue = availabilityIssue(bot)
+          if (issue) throw new Error(issue)
           if (step.requiredTool) await checkRequiredTool(step.requiredTool, bot)
           const input = taskInput(step, run)
           const instructions = step.requiredTool ? `${step.prompt}\n\nRequired tool: use ${JSON.stringify(step.requiredTool.name)} from ${JSON.stringify(step.requiredTool.connection)}. Report any approval or tool failure.` : step.prompt
@@ -183,6 +192,8 @@ export function createWorkflowService(store: Pick<PlatformStore, 'db' | 'bots' |
       }
       receipt.status = 'done'
       receipt.endedAt = Date.now()
+      // A pause can be temporary. Keep the persisted review open until it is safe to resume.
+      checkBots(run.steps.slice(run.cursor + 1), true)
       receipt.detail = 'Approved by you.'
       advance(run, run.steps[run.cursor]!.next)
       run.status = 'running'
