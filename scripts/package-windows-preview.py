@@ -66,6 +66,7 @@ def assemble(app, target):
             guide = GUIDE.format(version=version, commit=commit).replace("\n", "\r\n")
             archive.writestr(f"{TOP}/Read me.txt", guide.encode("utf-8"))
             docs = SOURCE / "docs"
+            archive.write(docs / "VOICE.md", f"{TOP}/VOICE.md")
             archive.write(docs / "CAPABILITIES.md", f"{TOP}/Capability guide.md")
             archive.write(docs / "CONNECTIONS.md", f"{TOP}/CONNECTIONS.md")
             archive.write(docs / "WORKSPACE.md", f"{TOP}/WORKSPACE.md")
