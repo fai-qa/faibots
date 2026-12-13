@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { ArrowDown, ArrowUp, Bot as BotIcon, ChevronRight, Cable, GitBranch, Play, Search, ShieldCheck, Trash2, X } from 'lucide-react'
 import type { Bot } from '@shared/domain'
+import { availabilityIssue, botInactive } from '@shared/bot-availability'
 import type { StepReceipt, WorkflowRun, WorkflowStep } from '@shared/workflows'
 import { Field, Select, TextArea, TextInput } from '../ui/Field'
 import { Button, IconButton } from '../ui/Button'
@@ -102,8 +103,11 @@ export function WorkflowStepPanel({ step, steps, bots, update, close, move, remo
       {step.kind === 'task' && <>
         <Field label="Assigned bot"><Select aria-label="Assigned bot" value={step.botId} onChange={e => update({ ...step, botId: e.target.value })}>
           {!bot && <option value={step.botId}>{bots.length ? 'Choose a bot' : 'No bots available'}</option>}
-          {bots.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</Select></Field>
-        {bot && appAction && <WorkflowStepTools key={bot.id} bot={bot} prompt={step.prompt} add={prompt => update({ ...step, prompt })} required={step.requiredTool} actionMode manageApps={manageApps}
+          {bots.map(item => <option key={item.id} value={item.id} disabled={botInactive(item)}>
+            {item.name} · @{item.handle}{botInactive(item) ? ' · ' + item.availability : ''}
+          </option>)}</Select></Field>
+        {bot && botInactive(bot) && <p className="wf-hint">{availabilityIssue(bot)}</p>}
+        {bot && !botInactive(bot) && appAction && <WorkflowStepTools key={bot.id} bot={bot} prompt={step.prompt} add={prompt => update({ ...step, prompt })} required={step.requiredTool} actionMode manageApps={manageApps}
           bind={requiredTool => {
             const name = requiredTool && step.name === 'App action' ? requiredTool.name.replace(/[_-]+/g, ' ').slice(0, 100) : step.name
             const prompt = requiredTool && !step.prompt.trim() ? 'Use the connected action with the incoming details and return its result.' : step.prompt
@@ -126,7 +130,7 @@ export function WorkflowStepPanel({ step, steps, bots, update, close, move, remo
         }}><option value="previous">{index ? 'Previous result' : 'Run input'}</option><option value="input">Original run input</option>
           {steps.slice(0, index).filter(item => item.kind === 'task').map(item => <option key={item.id} value={'step:' + item.id}>{item.name}</option>)}</Select></Field>
         {routePicker}
-        {bot && !appAction && <WorkflowStepTools key={bot.id} bot={bot} prompt={step.prompt} add={prompt => update({ ...step, prompt })} manageApps={manageApps}
+        {bot && !botInactive(bot) && !appAction && <WorkflowStepTools key={bot.id} bot={bot} prompt={step.prompt} add={prompt => update({ ...step, prompt })} manageApps={manageApps}
           bind={requiredTool => update({ ...step, requiredTool })}/>}</div></details>}
       <div className="wf-step-actions"><div><IconButton size="sm" label="Move step earlier" disabled={index === 0} icon={ArrowUp} onClick={() => move(-1)}/>
         <IconButton size="sm" label="Move step later" disabled={index === steps.length - 1} icon={ArrowDown} onClick={() => move(1)}/>

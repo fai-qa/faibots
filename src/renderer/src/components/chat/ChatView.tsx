@@ -1,8 +1,10 @@
 import { ArrowLeft, Eye, PanelRight, Search, Share2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Bot, Conversation } from '@shared/domain'
+import { availabilityIssue, botInactive } from '@shared/bot-availability'
+import { confirmBotAvailability } from '../details/BotAvailability'
 import { liveFor, useData } from '../../store/data'
-import { navigate, useUi } from '../../store/ui'
+import { navigate, openDetails, useUi } from '../../store/ui'
 import { loadEntries, markRead, sendMessage, stopConversation } from '../../store/actions'
 import { conversationTitle, mainBotRole, membersOf } from '../../lib/bots'
 import { joinNames, modKey, plural } from '../../lib/format'
@@ -27,6 +29,7 @@ export function ChatView({ conv }: { conv: Conversation }) {
   const scrollRef = useRef<HTMLDivElement>(null)
   const members = useMemo(() => membersOf(conv, botMap), [conv, botMap])
   const readOnly = conv.kind === 'exchange'
+  const inactive = !members.some(b => !botInactive(b))
   const [overview, setOverview] = useState(false)
   const [sharing, setSharing] = useState(false)
 
@@ -93,7 +96,24 @@ export function ChatView({ conv }: { conv: Conversation }) {
       </div>
       )}
       {!overview && <PresenceLine conversationId={conv.id} />}
-      {!readOnly && !overview && (
+      {!readOnly && !overview && inactive && (
+        <div className="flex flex-wrap items-center justify-center gap-3 border-t border-line bg-panel p-4 text-[13px]" role="status">
+          {directBot ? (
+            <>
+              <span className="min-w-0 break-words">{availabilityIssue(directBot)}</span>
+              <button className="font-semibold text-accent hover:underline" onClick={() => void confirmBotAvailability(directBot, 'active')}>
+                {directBot.availability === 'archived' ? 'Restore bot' : 'Resume bot'}
+              </button>
+            </>
+          ) : (
+            <>
+              No active group members. Add or resume a bot to continue.
+              <button className="font-semibold text-accent hover:underline" onClick={() => openDetails()}>Group details</button>
+            </>
+          )}
+        </div>
+      )}
+      {!readOnly && !overview && !inactive && (
         <Composer
           draftKey={conv.id}
           conversationId={conv.id}

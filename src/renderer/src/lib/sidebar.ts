@@ -17,6 +17,7 @@ export interface SidebarSections {
   bots: SidebarItem[]
   groups: SidebarItem[]
   hidden: SidebarItem[]
+  archived: SidebarItem[]
 }
 
 export function sidebarSections(bots: Bot[], conversations: Conversation[], query = ''): SidebarSections {
@@ -24,9 +25,10 @@ export function sidebarSections(bots: Bot[], conversations: Conversation[], quer
   const matches = (text: string) => !q || text.toLowerCase().includes(q)
   const botItem = (bot: Bot): SidebarItem => ({ key: `bot:${bot.id}`, kind: 'bot', bot, conv: findDm(conversations, bot.id) })
   const primary = bots.find((bot) => bot.isPrimary)
-  const visible = bots
+  const specialists = bots
     .filter((bot) => !bot.isPrimary && matches(`${bot.name} ${bot.handle} ${bot.label}`))
     .sort((a, b) => a.createdAt - b.createdAt)
+  const visible = specialists.filter(bot => bot.availability !== 'archived')
   const map = new Map(bots.map((b) => [b.id, b]))
   const groups = conversations
     .filter((c) => c.kind === 'group')
@@ -38,11 +40,12 @@ export function sidebarSections(bots: Bot[], conversations: Conversation[], quer
     pinned: visible.filter((b) => b.pinned && !b.hidden).map(botItem),
     bots: visible.filter((b) => !b.pinned && !b.hidden).map(botItem),
     groups,
-    hidden: visible.filter((b) => b.hidden).map(botItem)
+    hidden: visible.filter((b) => b.hidden).map(botItem),
+    archived: specialists.filter(bot => bot.availability === 'archived').map(botItem)
   }
 }
 
-/** Flat list in on-screen order, without hidden bots. */
+/** Flat list in on-screen order, without hidden or archived bots. */
 export function sidebarOrder(bots: Bot[], conversations: Conversation[]): SidebarItem[] {
   const s = sidebarSections(bots, conversations)
   return [...(s.main ? [s.main] : []), ...s.pinned, ...s.bots, ...s.groups]

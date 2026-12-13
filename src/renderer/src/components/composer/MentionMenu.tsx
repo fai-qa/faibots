@@ -2,6 +2,7 @@ import clsx from 'clsx'
 import { Users } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import type { Bot } from '@shared/domain'
+import { botInactive } from '@shared/bot-availability'
 import { BotAvatar } from '../avatar/BotAvatar'
 
 export type MentionOption = { kind: 'everyone' } | { kind: 'bot'; bot: Bot }
@@ -9,6 +10,7 @@ export type MentionOption = { kind: 'everyone' } | { kind: 'bot'; bot: Bot }
 export function mentionOptions(query: string, members: Bot[], allowEveryone: boolean): MentionOption[] {
   const q = query.toLowerCase()
   const bots = members
+    .filter(b => !botInactive(b))
     .filter((b) => !q || b.handle.startsWith(q) || b.name.toLowerCase().includes(q))
     .map((bot): MentionOption => ({ kind: 'bot', bot }))
   const everyone = allowEveryone && (!q || 'everyone'.startsWith(q) || 'all'.startsWith(q)) ? [{ kind: 'everyone' } as const] : []

@@ -1,6 +1,6 @@
 import clsx from 'clsx'
-import { Ellipsis, Eye, EyeOff, MailOpen, Pencil, Pin, PinOff, RotateCcw, Settings2, Star, Trash } from 'lucide-react'
-import { useState } from 'react'
+import { Archive, Ellipsis, Eye, EyeOff, MailOpen, Pause, Pencil, Pin, PinOff, RotateCcw, Settings2, Star, Trash } from 'lucide-react'
+import { useRef, useState } from 'react'
 import type { Bot, Conversation } from '@shared/domain'
 import { botStatus, lastActivityLabel, liveFor, useData } from '../../store/data'
 import { confirmDialog, navigate, openDetails, useUi } from '../../store/ui'
@@ -12,6 +12,7 @@ import { eventLineText } from '../chat/EventLine'
 import { plainPreview, shortWhen } from '../../lib/format'
 import { approvalOutcome } from '../../lib/tools'
 import { BotAvatar, GroupAvatar } from '../avatar/BotAvatar'
+import { botAvailabilityActions } from '../details/BotAvailability'
 import { Menu, type Anchor, type MenuEntry } from '../ui/Popover'
 import { RenameDialog } from './RenameDialog'
 
@@ -22,10 +23,14 @@ export function SidebarRow({ item, compact }: { item: SidebarItem; compact: bool
   const live = useData((s) => s.live)
   const last = useData((s) => (item.conv ? s.lastEntry[item.conv.id] : undefined))
   const [menu, setMenu] = useState<Anchor | null>(null)
+  const moreRef = useRef<HTMLButtonElement>(null)
   const [renaming, setRenaming] = useState(false)
 
   const conv = item.conv
   const bot = item.bot
+  const archived = bot?.availability === 'archived'
+  const availability = archived ? 'Archived' : bot?.availability === 'paused' ? 'Paused' : undefined
+  const StatusIcon = archived ? Archive : Pause
   const active = route.kind === 'conversation' && !!conv && route.id === conv.id
   const unread = conv?.unreadCount ?? 0
   const title = bot ? bot.name : conv ? conversationTitle(conv, botMap) : ''
@@ -38,7 +43,8 @@ export function SidebarRow({ item, compact }: { item: SidebarItem; compact: bool
       ? liveFor(live, conv.id).sort((a, b) => Number(!!a.stale) - Number(!!b.stale) || PHASE_RANK[b.phase] - PHASE_RANK[a.phase])[0]
       : undefined
   const waiting = !status?.stale && status?.phase === 'waiting'
-  const statusText = status?.stale ? lastActivityLabel(status) : status ? activityLabel(status) : undefined
+  const statusText = availability ? `${availability} · @${bot?.handle}` :
+    status?.stale ? lastActivityLabel(status) : status ? activityLabel(status) : undefined
 
   let preview = ''
   if (draft?.text) preview = `Draft: ${plainPreview(draft.text, 80)}`
@@ -62,7 +68,7 @@ export function SidebarRow({ item, compact }: { item: SidebarItem; compact: bool
 
   const items: MenuEntry[] = []
   if (bot) {
-    if (!bot.isPrimary) {
+    if (!bot.isPrimary && !archived) {
       items.push({ label: bot.pinned ? 'Unpin' : 'Pin', icon: bot.pinned ? PinOff : Pin, onSelect: () => void updateBot(bot.id, { pinned: !bot.pinned }) })
     }
     items.push(
@@ -76,13 +82,14 @@ export function SidebarRow({ item, compact }: { item: SidebarItem; compact: bool
         }
       }
     )
-    if (!bot.isPrimary) {
+    if (!bot.isPrimary && !archived) {
       items.push({
         label: bot.hidden ? 'Show in sidebar' : 'Hide from sidebar',
         icon: bot.hidden ? Eye : EyeOff,
         onSelect: () => void updateBot(bot.id, { hidden: !bot.hidden, pinned: bot.hidden ? bot.pinned : false })
       })
     }
+    items.push(...botAvailabilityActions(bot))
     if (conv) items.push({ label: 'Reset conversation', icon: RotateCcw, onSelect: () => void confirmReset(conv) })
     if (!bot.isPrimary) items.push('separator', { label: 'Delete Bot', icon: Trash, danger: true, onSelect: () => void confirmDeleteBot(bot) })
   } else if (conv) {
@@ -102,9 +109,34 @@ export function SidebarRow({ item, compact }: { item: SidebarItem; compact: bool
       <BotAvatar bot={bot} size={compact ? 34 : 30} state={status?.stale ? undefined : status?.phase} attention={waiting} />
     ) : null
 
+  const actions = (
+    <>
+      <button
+        ref={moreRef}
+        type="button"
+        aria-label={`More actions for ${title}`}
+        aria-haspopup="menu"
+        aria-expanded={!!menu}
+        title="More actions"
+        onClick={(e) => setMenu(e.currentTarget.getBoundingClientRect())}
+        className={clsx(
+          'absolute flex items-center justify-center rounded-control bg-sidebar text-fg-3 opacity-0 transition-colors duration-150 hover:bg-hover hover:text-fg focus-visible:opacity-100 group-hover:opacity-100',
+          compact ? '-right-1 -top-0.5 z-[2] size-6 shadow-sm group-focus-within:opacity-100' : 'right-1.5 top-1.5 size-7'
+        )}
+      >
+        <Ellipsis size={15} />
+      </button>
+      {menu && <Menu anchor={menu} items={items} onClose={() => {
+        setMenu(null)
+        moreRef.current?.focus({ preventScroll: true })
+      }} />}
+      {renaming && conv && <RenameDialog conv={conv} onClose={() => setRenaming(false)} />}
+    </>
+  )
+
   if (compact) {
     return (
-      <>
+      <div className="group relative size-11 shrink-0">
         <button
           type="button"
           onClick={open}
@@ -113,7 +145,7 @@ export function SidebarRow({ item, compact }: { item: SidebarItem; compact: bool
             setMenu({ x: e.clientX, y: e.clientY })
           }}
           title={statusText ? `${title}: ${statusText}` : title}
-          aria-label={title}
+          aria-label={availability ? `${title}, ${availability}` : title}
           aria-current={active ? 'page' : undefined}
           className={clsx(
             'relative flex size-11 items-center justify-center rounded-control transition-[background-color,translate] duration-150 hover:-translate-y-[2px] hover:z-[1]',
@@ -121,11 +153,15 @@ export function SidebarRow({ item, compact }: { item: SidebarItem; compact: bool
           )}
         >
           {avatar}
+          {availability && (
+            <span className="absolute bottom-0 left-0 rounded-full bg-sidebar p-0.5 text-fg-2">
+              <StatusIcon size={13} aria-hidden="true" />
+            </span>
+          )}
           {unread > 0 && <span className="absolute right-0.5 top-0.5 size-2.5 rounded-full border-2 border-sidebar bg-danger" />}
         </button>
-        {menu && <Menu anchor={menu} items={items} onClose={() => setMenu(null)} />}
-        {renaming && conv && <RenameDialog conv={conv} onClose={() => setRenaming(false)} />}
-      </>
+        {actions}
+      </div>
     )
   }
 
@@ -140,7 +176,8 @@ export function SidebarRow({ item, compact }: { item: SidebarItem; compact: bool
         setMenu({ x: e.clientX, y: e.clientY })
       }}
     >
-      <button type="button" onClick={open} className="absolute inset-0 rounded-control" aria-label={`Open ${title}`} aria-current={active ? 'page' : undefined} />
+      <button type="button" onClick={open} className="absolute inset-0 rounded-control"
+        aria-label={availability ? `Open ${title}, ${availability}` : `Open ${title}`} aria-current={active ? 'page' : undefined} />
       <span className={clsx('pointer-events-none relative', bot && `bot-${bot.avatar.color}`)}>{avatar}</span>
       <span className="pointer-events-none relative min-w-0 flex-1">
         <span className="flex items-center gap-1.5">
@@ -165,17 +202,7 @@ export function SidebarRow({ item, compact }: { item: SidebarItem; compact: bool
           )}
         </span>
       </span>
-      <button
-        type="button"
-        aria-label={`More actions for ${title}`}
-        title="More actions"
-        onClick={(e) => setMenu(e.currentTarget.getBoundingClientRect())}
-        className="absolute right-1.5 top-1.5 flex size-7 items-center justify-center rounded-control bg-sidebar text-fg-3 opacity-0 transition-colors duration-150 hover:bg-hover hover:text-fg focus-visible:opacity-100 group-hover:opacity-100"
-      >
-        <Ellipsis size={15} />
-      </button>
-      {menu && <Menu anchor={menu} items={items} onClose={() => setMenu(null)} />}
-      {renaming && conv && <RenameDialog conv={conv} onClose={() => setRenaming(false)} />}
+      {actions}
     </div>
   )
 }
@@ -193,7 +220,7 @@ async function confirmReset(conv: Conversation) {
 async function confirmDeleteBot(bot: Bot) {
   const ok = await confirmDialog({
     title: `Delete ${bot.name}?`,
-    body: 'This permanently deletes the Bot, its chat history, memory and private skills. This can’t be undone.',
+    body: `This permanently deletes @${bot.handle}, its direct chats, exchanges, memory and private skills. Groups with no remaining members are deleted too. This can’t be undone. ${bot.availability === 'archived' ? 'Leave it archived to keep its history.' : 'Archive it instead to keep its history.'}`,
     confirmLabel: 'Delete Bot',
     danger: true
   })

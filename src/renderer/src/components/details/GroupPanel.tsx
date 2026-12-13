@@ -4,6 +4,7 @@ import { MessageSquare, Minus, Plus, RotateCcw, Trash, UserMinus, UserPlus, X } 
 import { useState } from 'react'
 import { MAX_GROUP_BOTS, type Conversation, type GroupSettings, type GroupTurnPolicy } from '@shared/domain'
 import { directModelIssue } from '@shared/provider-capabilities'
+import { botInactive } from '@shared/bot-availability'
 import { useData } from '../../store/data'
 import { openSettings, confirmDialog, openDetails } from '../../store/ui'
 import { openBot, updateConversation } from '../../store/actions'
@@ -46,7 +47,7 @@ export function GroupPanel({ conv, onClose }: { conv: Conversation; onClose: () 
   const [title, setTitle] = useDraftValue(conv.title, conv.id)
   const [notes, setNotes] = useDraftValue(conv.notes, conv.id)
   const [picker, setPicker] = useState<DOMRect | null>(null)
-  const candidates = bots.filter((b) => !conv.botIds.includes(b.id))
+  const candidates = bots.filter((b) => !conv.botIds.includes(b.id) && !botInactive(b))
   const full = conv.botIds.length >= MAX_GROUP_BOTS
 
   const setGroup = (patch: Partial<GroupSettings>) => void updateConversation(conv.id, { group: patch })
@@ -91,7 +92,7 @@ export function GroupPanel({ conv, onClose }: { conv: Conversation; onClose: () 
                   <BotAvatar bot={b} size={30} />
                   <span className="min-w-0">
                     <span className="block truncate text-ui font-medium text-bot-fg">{b.name}</span>
-                    <span className="block truncate text-[12px] text-fg-3">{b.label || `@${b.handle}`}</span>
+                    <span className="block truncate text-[12px] text-fg-3">{botInactive(b) ? `${b.availability} · @${b.handle}` : b.label || `@${b.handle}`}</span>
                   </span>
                 </button>
                 <span className="flex opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
@@ -101,7 +102,7 @@ export function GroupPanel({ conv, onClose }: { conv: Conversation; onClose: () 
               </li>
             ))}
           </ul>
-          {candidates.length === 0 && <p className="mt-2 px-2 text-[12px] text-fg-3">Create more Bots to add them here.</p>}
+          {candidates.length === 0 && <p className="mt-2 px-2 text-[12px] text-fg-3">Create or resume a bot to add another member.</p>}
         </section>
 
         {settings && (

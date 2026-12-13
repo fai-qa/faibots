@@ -102,22 +102,26 @@ export const useUi = create<UiState>()(() => ({
 }))
 
 let saveTimer: ReturnType<typeof setTimeout> | undefined
-useUi.subscribe((s) => {
+function flushDraftsAndLayout() {
+  if (saveTimer === undefined) return
   clearTimeout(saveTimer)
-  saveTimer = setTimeout(() => {
-    const data: Persisted = {
-      lastSettingsSection: s.lastSettingsSection,
-      drafts: s.drafts,
-      compactSidebar: s.compactSidebar,
-      detailsOpen: s.detailsOpen
-    }
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(data))
-    } catch {
-      // Storage full or blocked: drafts just won't survive a restart.
-    }
-  }, 300)
+  saveTimer = undefined
+  const { lastSettingsSection, drafts, compactSidebar, detailsOpen } = useUi.getState()
+  const data: Persisted = { lastSettingsSection, drafts, compactSidebar, detailsOpen }
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(data))
+  } catch {
+    // Storage full or blocked: drafts just won't survive a restart.
+  }
+}
+useUi.subscribe((s, previous) => {
+  if (s.drafts === previous.drafts && s.lastSettingsSection === previous.lastSettingsSection &&
+      s.compactSidebar === previous.compactSidebar && s.detailsOpen === previous.detailsOpen) return
+  clearTimeout(saveTimer)
+  saveTimer = setTimeout(flushDraftsAndLayout, 300)
 })
+// A fast close, including one immediately after pausing a chat, can beat the debounce.
+if (typeof window !== 'undefined') window.addEventListener?.('pagehide', flushDraftsAndLayout)
 
 const sameRoute = (a: Route, b: Route) => {
   if (a.kind !== b.kind) return false

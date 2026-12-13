@@ -7,6 +7,8 @@ import clsx from 'clsx'
 import { ArrowUp, AtSign, CornerUpLeft, FileText, Paperclip, Scan, Square, X } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Bot, Id } from '@shared/domain'
+import { availabilityIssue } from '@shared/bot-availability'
+import { resolveMentions } from '../../lib/bots'
 import { invoke } from '../../lib/bridge'
 import { basename, plainPreview } from '../../lib/format'
 import { useData } from '../../store/data'
@@ -97,6 +99,9 @@ export function Composer({ draftKey, placeholder, members, allowEveryone, busy, 
   const send = () => {
     if (disabled || setup) return
     if (!draft.text.trim() && draft.attachmentPaths.length === 0) return
+    const { ids } = resolveMentions(draft.text, members)
+    const issue = members.filter(bot => bot === directBot || ids.includes(bot.id)).map(availabilityIssue).find(Boolean)
+    if (issue) return toast(issue, 'error')
     const toSend = draft
     setDraft(draftKey, EMPTY)
     setMention(null)

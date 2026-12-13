@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { AlertCircle, GitBranch, Undo2, X } from 'lucide-react'
 import type { Bot } from '@shared/domain'
+import { botInactive } from '@shared/bot-availability'
 import { validateWorkflow, WORKFLOW_STEP_LIMIT, type Workflow, type WorkflowDraft, type WorkflowRun, type WorkflowStep } from '@shared/workflows'
 import { errorMessage, invoke } from '../../lib/bridge'
 import { confirmDialog, navigate, useUi } from '../../store/ui'
@@ -123,7 +124,7 @@ export function WorkflowEditor({ initial, bots, saved, close, toolbar, sidebar, 
   }
   function addConnected(origin: WorkflowPortOrigin, kind: AddStepKind) {
     if (draft.steps.length >= WORKFLOW_STEP_LIMIT) { setError('A workflow can contain up to ' + WORKFLOW_STEP_LIMIT + ' steps.'); return }
-    const next = makeStep(kind, (bots.find(bot => bot.isPrimary) ?? bots[0])?.id ?? '', crypto.randomUUID())
+    const next = makeStep(kind, (bots.find(bot => bot.isPrimary) ?? bots.find(bot => !botInactive(bot)))?.id ?? '', crypto.randomUUID())
     const added = structure('Step added', () => insertConnectedStep(draft.steps, origin, next), { type: 'step', id: next.id })
     if (added) { onInspectStep?.(); return next.id }
   }
