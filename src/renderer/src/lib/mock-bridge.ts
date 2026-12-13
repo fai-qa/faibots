@@ -1563,6 +1563,7 @@ export function createMockBridge(): FaiBotsBridge {
         .sort((a, b) => b.startedAt - a.startedAt)
         .slice(0, limit ?? 30),
 
+    'export:pdf': () => { throw new Error('Open the desktop app to create a PDF.') },
     'dialog:open-files': ({ filters, directories }) => {
       if (directories) return ['C:\\Users\\sample\\Documents\\skills\\standup-notes']
       const wantsText = filters?.some((f) => f.extensions.includes('md'))

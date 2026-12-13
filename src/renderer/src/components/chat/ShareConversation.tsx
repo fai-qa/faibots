@@ -8,6 +8,7 @@ import { liveFor, upsertEntry, useData } from '../../store/data'
 import { openDetails, setDraft, useUi } from '../../store/ui'
 import { Button } from '../ui/Button'
 import { Dialog } from '../ui/Dialog'
+import { ExportButtons } from '../ui/ExportButtons'
 import { Field, Select, TextArea } from '../ui/Field'
 import { maskShareCredentials, readShareSnapshot, saveShareMarkdown, shareMarkdown, shareMessages, summaryPrompt, summarySendRequest, type ShareMessage } from './chat-share'
 
@@ -149,6 +150,11 @@ export function ShareConversation({ conv, onClose }: { conv: Conversation; onClo
           <TextArea rows={13} value={text} onChange={(event) => { setText(event.target.value); setNotice('') }} aria-label="Share draft" />
         </Field>
         <p className="text-[12px] leading-relaxed text-fg-3">Common credential formats are masked. Check names, business information and anything else you do not want to share. This is not a complete privacy check.</p>
+        <ExportButtons disabled={!text.trim()} source={() => {
+          const reviewed = maskShareCredentials(text)
+          setText(reviewed); setNotice(''); setError('')
+          return reviewed
+        }} />
       </>}
       {error && <div role="alert" className="text-[12.5px] text-danger-fg">{error}{loadFailed && stage === 'choose' && <Button size="sm" className="ml-2" onClick={() => setAttempt((value) => value + 1)}>Retry loading</Button>}</div>}
       {notice && <p role="status" className="text-[12.5px] text-fg-2">{notice}</p>}

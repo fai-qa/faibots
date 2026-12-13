@@ -212,6 +212,18 @@ function runDesktop() {
           view.reload()
           await loaded
           await until(() => exists('#entry-business-fixture-2'), 'seeded visible messages')
+          await clickSelector('#entry-business-fixture-2 button[aria-label="Export reply"]')
+          const replySelector = 'textarea[aria-label="Reply to export"]'
+          await until(() => exists(replySelector), 'offline reply review without a provider')
+          assert.match(await evaluate(`${query(replySelector)}.value`), /\[credential removed\]/)
+          await fill(replySelector, '# Team review\n\nEdited agenda. api_key=fixture-private-value\n\n| Region | Orders |\n| --- | --- |\n| Doha | 57 |')
+          await require('./fixtures/office-export.cjs').verifyFiles({
+            view, evaluate, dir: profile, click: name => click(name, shareDialog)
+          }, 'offline-reply', ['Edited agenda', 'Doha', '57', 'credential removed'],
+          /INTERNAL_TOOL_ONLY|SYSTEM_EVENT_ONLY|HIDDEN_METADATA_ONLY|ATTACHMENT_ONLY|fixture-private-value|UNSENT_DRAFT_KEEP_ME|fictional checklist/)
+          assert.equal(await requestCount(), 0, 'Export must work before connecting a provider')
+          await closeShare()
+          receipt.offlineReply = { edited: true, word: true, excel: true, slides: true, pdf: true }
           await share()
           await until(() => exists('input[aria-label="Include message 2 from fai"]'), 'share snapshot')
           assert(await evaluate(`[...${shareDialog}.querySelectorAll('button')].find(button=>button.textContent==='Summarize in chat').disabled`), 'Unconfigured model must not send')
@@ -336,7 +348,7 @@ async function runSmoke() {
     }
     assert.deepEqual(fixture.errors, [], 'Loopback model rejected the summary request')
     assert.equal(fixture.requests.length, 1)
-    console.log(JSON.stringify({ status: 'passed', profile, modelRequests: fixture.requests.length, checks: ['sidebar routes and restart', 'settings search and app discovery', 'default-off connector', 'explicit native summary', 'unsent draft preservation', 'local Markdown export', 'narrow drawer keyboard focus'] }, null, 2))
+    console.log(JSON.stringify({ status: 'passed', profile, modelRequests: fixture.requests.length, checks: ['sidebar routes and restart', 'settings search and app discovery', 'default-off connector', 'offline Word, Excel, PowerPoint and PDF', 'explicit native summary', 'unsent draft preservation', 'local Markdown export', 'narrow drawer keyboard focus'] }, null, 2))
   } finally {
     fixture.server.closeAllConnections()
     fixture.server.close()

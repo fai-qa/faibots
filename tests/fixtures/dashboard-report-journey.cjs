@@ -196,6 +196,10 @@ async function verifyReportJourney(driver) {
     await snapshot('library-report-narrow')
   }
   const exportSha256 = await checkExport(driver)
+  if (mode === 'publish') {
+    await require('./office-export.cjs').verifyFiles(driver, 'offline-report',
+      ['Dispatch review', 'Week 4', '64', 'Planned', 'Completed'], /fixture-private-row|Internal reference/, true)
+  }
   return { cardId:saved.id, reportId:full.id, exportSha256, ...timing }
 }
 
