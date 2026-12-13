@@ -292,7 +292,12 @@ async function shutdown(): Promise<void> {
 }
 
 function reportStartupFailure(error: unknown): void {
-  const message = error instanceof Error ? error.message : String(error)
+  let message = error instanceof Error ? error.message : String(error)
+  if (/ENOSPC|database or disk is full/i.test(message)) {
+    message = 'Free up space on the drive that holds your data, then reopen faibots. Keep the data folder and its backups intact.'
+  } else if (/EBUSY|EACCES|EPERM|database is locked/i.test(message)) {
+    message = 'Close other apps using the data folder and check that you can write to it, then reopen faibots. Keep the backups intact.'
+  }
   console.error('[main] startup failed:', error)
   dialog.showErrorBox('faibots could not start', `${message}\n\nData folder: ${app.getPath('userData')}`)
   app.exit(1)
