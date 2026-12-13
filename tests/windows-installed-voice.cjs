@@ -59,7 +59,24 @@ async function prepareModel(temp, devModel) {
       }
     }
   }
-  return models.readyPath('fast', AbortSignal.timeout(30_000))
+  return { model: await models.readyPath('fast', AbortSignal.timeout(30_000)), VoiceModels }
+}
+
+// Hosted installer check only. The runner may expose its own temporary volume
+// over loopback. Read only the model we just created, never create a share.
+async function loopbackModel(profile, VoiceModels) {
+  assert.match(profile, /^[a-z]:\\/i)
+  const unc = '\\\\127.0.0.1\\' + profile[0] + '$' + profile.slice(2)
+  try {
+    await stat(join(unc, 'voice-models', 'ggml-base.bin'))
+  } catch (error) {
+    if (['ENOENT', 'EACCES', 'EPERM', 'ENETUNREACH', 'EHOSTUNREACH', 'ETIMEDOUT', 'UNKNOWN'].includes(error.code)) {
+      return { status: 'unavailable: ' + error.code }
+    }
+    throw error
+  }
+  // Once accessible, require both normal integrity verification and recognition.
+  return { status: 'verified', model: await new VoiceModels(unc).readyPath('fast', AbortSignal.timeout(30_000)) }
 }
 
 async function main() {
@@ -75,7 +92,12 @@ async function main() {
   await checkRuntime(dir)
   const temp = await mkdtemp(join(tmpdir(), 'faibots صوت '))
   try {
-    const model = await prepareModel(temp, installed ? undefined : arg)
+    // Redirected profiles can easily exceed the traditional 260-character limit.
+    const profile = join(temp, ...Array(3).fill('voice profile '.repeat(6) + 'صوت'))
+    await mkdir(profile, { recursive: true })
+    const { model, VoiceModels } = await prepareModel(profile, installed ? undefined : arg)
+    assert(model.length > 260)
+    const loopback = installed ? await loopbackModel(profile, VoiceModels) : { status: 'local only' }
     const pcm = await spokenDigits()
     // All downloads are finished. The child sees no PATH, account settings,
     // application profile or provider credentials. Audio travels over stdin.
@@ -91,12 +113,15 @@ async function main() {
     }
     const { avx2 } = run(baseline, ['--cpu'])
     assert.equal(typeof avx2, 'boolean')
-    for (const file of avx2 ? [baseline, optimized] : [baseline]) {
-      const { text, confidence } = run(file, [model, 'en'], pcm)
+    function checkDigits(file, path) {
+      const { text, confidence } = run(file, [path, 'en'], pcm)
       assert.match(text.toLowerCase().replace(/[\s\p{P}]/gu, ''), /^(one|1)(two|2)(three|3)$/)
       assert(Number.isFinite(confidence) && confidence > 0 && confidence <= 1)
     }
-    console.log(JSON.stringify({ installed, baseline: true, avx2, notices: true, recognizedDigits: '123' }))
+    checkDigits(baseline, model)
+    if (avx2) checkDigits(optimized, model)
+    if (loopback.model) checkDigits(avx2 ? optimized : baseline, loopback.model)
+    console.log(JSON.stringify({ installed, baseline: true, avx2, notices: true, unc: loopback.status, recognizedDigits: '123' }))
   } finally {
     await rm(temp, { recursive: true, force: true, maxRetries: 3 })
   }

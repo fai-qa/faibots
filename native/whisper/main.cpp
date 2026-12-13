@@ -43,8 +43,51 @@ int reply(const std::string & text, double confidence) {
     return std::fwrite(json.data(), 1, json.size(), stdout) == json.size() ? 0 : 1;
 }
 
-// Pass a wide path straight to Windows. The model stays local and streams into
-// whisper without a second full copy or a path conversion through a code page.
+// Purely lexical. The main process supplies a verified model under the user's
+// profile, which Windows may redirect to a file share. Never resolve a relative
+// path against the helper's working directory or accept raw device namespaces.
+std::filesystem::path model_path(std::wstring value) {
+    std::replace(value.begin(), value.end(), L'/', L'\\');
+    const bool unc = value.rfind(L"\\\\", 0) == 0;
+    if (!unc && (value.size() < 3 || value[1] != L':' || value[2] != L'\\' ||
+        !((value[0] >= L'A' && value[0] <= L'Z') || (value[0] >= L'a' && value[0] <= L'z')))) return {};
+
+    std::wstring_view rest(value);
+    rest.remove_prefix(unc ? 2 : 3);
+    for (int index = 0; ; ++index) {
+        const auto end = rest.find(L'\\');
+        const auto part = rest.substr(0, end);
+        if (part.empty() || part == L"." || part == L".." || part.back() == L' ' ||
+            (part.back() == L'.' && !(unc && index == 0)) ||
+            part.find_first_of(L":*?\"<>|") != part.npos ||
+            std::any_of(part.begin(), part.end(), [](wchar_t c) { return c < 32; })) return {};
+
+        std::wstring name(part);
+        for (auto & c : name) if (c >= L'a' && c <= L'z') c -= L'a' - L'A';
+        if (unc && index == 1 && (name == L"PIPE" || name == L"MAILSLOT" || name == L"IPC$")) return {};
+        if (!unc || index >= 2) {
+            // DOS devices remain reserved with an extension, such as NUL.bin.
+            if (const auto dot = name.find(L'.'); dot != name.npos) name.resize(dot);
+            while (!name.empty() && name.back() == L' ') name.pop_back();
+            if (name == L"CON" || name == L"CONIN$" || name == L"CONOUT$" || name == L"AUX" ||
+                name == L"PRN" || name == L"NUL") return {};
+            if (name.size() == 4 && (name.compare(0, 3, L"COM") == 0 || name.compare(0, 3, L"LPT") == 0) &&
+                std::wstring_view(L"0123456789¹²³").find(name.back()) != part.npos) return {};
+        }
+        if (end == rest.npos) {
+            if (unc && index < 2) return {}; // server, share and a file are required
+            break;
+        }
+        rest.remove_prefix(end + 1);
+    }
+    if (std::filesystem::path(value).extension() != L".bin") return {};
+    // The native helper has no longPathAware manifest. Add an extended prefix
+    // only after validating all components, including separators and dot names.
+    if (value.size() >= 260) return unc ? L"\\\\?\\UNC\\" + value.substr(2) : L"\\\\?\\" + value;
+    return value;
+}
+
+// Use the wide path directly without a conversion through a code page.
 whisper_context * load(const std::filesystem::path & path) {
     std::ifstream model(path, std::ios::binary);
     if (!model) return nullptr;
@@ -183,8 +226,8 @@ int wmain(int argc, wchar_t ** argv) try {
     const std::wstring option(argv[2]);
     const char * language = option == L"en" ? "en" : option == L"ar" ? "ar" : "auto";
     if (option != L"en" && option != L"ar" && option != L"auto") return 1;
-    const std::filesystem::path path(argv[1]);
-    if (!path.is_absolute() || path.root_name().native().size() != 2 || path.extension() != L".bin") return 1;
+    const auto path = model_path(argv[1]);
+    if (path.empty()) return 1;
     if (_setmode(_fileno(stdin), _O_BINARY) < 0) return 1;
 
     // One extra byte distinguishes an exact 30 second recording from overflow.

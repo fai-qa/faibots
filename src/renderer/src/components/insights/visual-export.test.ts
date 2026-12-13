@@ -1,9 +1,26 @@
 import { describe, expect, it } from 'vitest'
 import { comparisonExample, readChart } from './chart-editor'
 import { chartFromTable, visualFileName } from './visual-data'
+import { imageSource } from './visual-download'
 import { renderVisual } from './visual-svg'
 
 describe('chart and diagram export', () => {
+  it('paints the same vector content at the final PNG resolution, keeping preview and SVG unchanged', () => {
+    const title = 'A & B <Review> 1600 × 900'
+    const steps = [{ name: 'Review', detail: '' }, { name: 'Approve', detail: '' }]
+    for (const art of [
+      renderVisual({ title, caption: '', chart: comparisonExample }),
+      renderVisual({ title, caption: '', diagram: 'process', steps }),
+      renderVisual({ title, caption: '', diagram: 'timeline', steps })
+    ]) {
+      const preview = decodeURIComponent(imageSource(art).split(',')[1]!)
+      const raster = decodeURIComponent(imageSource(art, 'png').split(',')[1]!)
+      expect(preview).toBe(art.svg)
+      expect(preview).toContain('width="1600" height="900" viewBox="0 0 1600 900"')
+      expect(raster).toBe(preview.replace('width="1600" height="900"', 'width="3200" height="1800"'))
+    }
+  })
+
   it('reads spreadsheet and CSV headers, keeps order and gaps and never silently merges labels', () => {
     const rows = chartFromTable('Week\tTarget\tActual\r\nNorth, Doha\t1,000\t٠\r\nSouth\t4\t', 'line')
     expect(readChart(rows, 'kg')).toMatchObject({ chartType: 'line', unit: 'kg', seriesName: 'Target',

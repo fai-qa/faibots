@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto'
-import { createReadStream } from 'node:fs'
+import type { BigIntStats } from 'node:fs'
 import { lstat, mkdir, open, rename, rm, statfs } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
+import { setTimeout as delay } from 'node:timers/promises'
 import { MODEL_BYTES, type WhisperModel } from '@shared/voice'
 
 // Multilingual models, pinned to the SHA-256 LFS pointers at this exact upstream revision.
@@ -34,6 +35,26 @@ export class VoiceModelError extends Error {
 const diskError = () => { throw new VoiceModelError('disk') }
 type Progress = (downloaded: number, total: number) => void
 const downloading = new Set<string>()
+
+// Keep the file ID and nanosecond timestamps as bigints. Modification time can
+// be restored after an edit, and a new file can have the same length and name.
+function sameFile(a: BigIntStats, b: BigIntStats) {
+  return a.dev === b.dev && a.ino === b.ino && a.size === b.size &&
+    a.birthtimeNs === b.birthtimeNs && a.mtimeNs === b.mtimeNs
+}
+function unchanged(a: BigIntStats, b: BigIntStats) {
+  return sameFile(a, b) && a.ctimeNs === b.ctimeNs
+}
+
+// Windows can give consecutive writes the very same 100 ns timestamp within a
+// system clock tick. For a just-written file, let two 16 ms ticks pass before
+// reading the bytes. A later write can then invalidate this digest even when
+// the writer restores mtime. This is never on the unchanged-model path.
+async function settleChangeTime(info: BigIntStats, signal: AbortSignal) {
+  if (process.platform === 'win32' && Date.now() - Number(info.ctimeNs / 1_000_000n) < 32) {
+    await delay(32, undefined, { signal })
+  }
+}
 
 function check(model: WhisperModel, signal: AbortSignal) {
   if (model !== 'fast' && model !== 'accurate') throw new VoiceModelError('invalid')
@@ -105,6 +126,8 @@ async function transfer(model: WhisperModel, partial: string, cancel: AbortSigna
 
 export class VoiceModels {
   private readonly dir: string
+  private readonly verified = new Map<WhisperModel, BigIntStats>()
+  private readonly pending = new Map<WhisperModel, Promise<void>>()
   constructor(userData: string) {
     this.dir = join(userData, 'voice-models')
   }
@@ -119,35 +142,71 @@ export class VoiceModels {
     }
   }
 
-  /** Verification never accesses the network and never trusts a saved "installed" flag. */
+  /** A cold session checks the pinned digest. Each use rechecks the path and file identity. */
   async readyPath(model: WhisperModel, signal: AbortSignal): Promise<string> {
     check(model, signal)
     const path = join(this.dir, files[model].name)
-    await this.verifyFile(path, model, signal)
-    return path
+    // Let simultaneous setup and push-to-talk share the first hash. Each caller
+    // still checks its own cancellation and stats the path again after waiting.
+    const request = this.verifyInstalled(path, model, signal, this.pending.get(model))
+    this.pending.set(model, request)
+    try {
+      await request
+      check(model, signal)
+      return path
+    } finally {
+      if (this.pending.get(model) === request) this.pending.delete(model)
+    }
   }
 
-  /** Hash the bytes on disk, including the staged file before atomic publication. */
-  private async verifyFile(path: string, model: WhisperModel, signal: AbortSignal) {
+  private remember(model: WhisperModel, info: BigIntStats) {
+    // Some filesystems expose no usable file identity or change time. Fail
+    // closed there by hashing on every use. No trust record is written to disk.
+    if (info.dev && info.ino && info.mtimeNs && info.ctimeNs % 1_000_000_000n !== 0n) this.verified.set(model, info)
+    else this.verified.delete(model)
+  }
+
+  private async inspect(path: string, model: WhisperModel) {
+    if (!(await lstat(this.dir)).isDirectory()) throw new VoiceModelError('disk')
+    const info = await lstat(path, { bigint: true })
+    if (!info.isFile() || info.size !== BigInt(MODEL_BYTES[model])) throw new VoiceModelError('integrity')
+    return info
+  }
+
+  private async verifyInstalled(path: string, model: WhisperModel, signal: AbortSignal, previous?: Promise<void>) {
+    if (previous) await previous.catch(() => {})
+    check(model, signal)
     try {
-      if (!(await lstat(this.dir)).isDirectory()) throw new VoiceModelError('disk')
-      const info = await lstat(path, { bigint: true })
-      if (!info.isFile() || info.size !== BigInt(MODEL_BYTES[model])) throw new VoiceModelError('integrity')
-      const hash = createHash('sha256')
-      const stream = createReadStream(path, { signal, highWaterMark: 1024 * 1024, end: MODEL_BYTES[model] })
-      for await (const chunk of stream) hash.update(chunk)
-      const after = await lstat(path, { bigint: true })
+      const info = await this.inspect(path, model)
       check(model, signal)
-      if (info.dev !== after.dev || info.ino !== after.ino || info.size !== after.size ||
-          info.mtimeNs !== after.mtimeNs || hash.digest('hex') !== files[model].sha256) {
-        throw new VoiceModelError('integrity')
-      }
+      const known = this.verified.get(model)
+      if (known && unchanged(known, info)) return
+      this.verified.delete(model)
+      await this.verifyFile(path, model, info, signal)
+      this.remember(model, info)
     } catch (error) {
       check(model, signal)
+      this.verified.delete(model)
       if (error instanceof VoiceModelError) throw error
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw new VoiceModelError('missing')
       throw new VoiceModelError('disk')
     }
+  }
+
+  /** Bind the hash to the open file and reject a replacement during the read. */
+  private async verifyFile(path: string, model: WhisperModel, info: BigIntStats, signal: AbortSignal) {
+    await settleChangeTime(info, signal)
+    const file = await open(path, 'r')
+    try {
+      if (!unchanged(info, await file.stat({ bigint: true }))) throw new VoiceModelError('integrity')
+      const hash = createHash('sha256')
+      const stream = file.createReadStream({ signal, highWaterMark: 1024 * 1024, end: MODEL_BYTES[model] })
+      for await (const chunk of stream) hash.update(chunk)
+      if (!unchanged(info, await this.inspect(path, model)) || hash.digest('hex') !== files[model].sha256) {
+        throw new VoiceModelError('integrity')
+      }
+    } finally { await file.close() }
+    check(model, signal)
   }
 
   async download(model: WhisperModel, signal: AbortSignal, progress: Progress): Promise<void> {
@@ -167,9 +226,24 @@ export class VoiceModels {
         check(model, signal)
         try {
           await transfer(model, partial, signal, progress)
-          await this.verifyFile(partial, model, signal)
+          const staged = await this.inspect(partial, model)
+          await this.verifyFile(partial, model, staged, signal)
           check(model, signal)
           await rename(partial, target).catch(diskError)
+          // Rename can change ctime. Carry trust across only this publication
+          // and only for the very same verified file, then pin its new ctime.
+          const published = await this.inspect(target, model)
+          if (sameFile(staged, published)) {
+            if (published.ctimeNs !== staged.ctimeNs) {
+              await settleChangeTime(published, signal)
+              if (!unchanged(published, await this.inspect(target, model))) throw new VoiceModelError('integrity')
+            }
+            this.remember(model, published)
+          } else await this.readyPath(model, signal)
+        } catch (error) {
+          check(model, signal)
+          if (error instanceof VoiceModelError) throw error
+          throw new VoiceModelError('disk')
         } finally {
           await rm(partial, { force: true }).catch(diskError)
         }

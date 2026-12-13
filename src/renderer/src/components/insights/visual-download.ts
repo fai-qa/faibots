@@ -1,27 +1,29 @@
 import { createImageOffice } from '../../lib/imageOffice'
 import { visualFileName, type VisualFormat } from './visual-data'
-import { visualWidth, visualHeight, type Artwork } from './visual-svg'
+import { pngWidth, pngHeight, type Artwork } from './visual-svg'
 
-const width = visualWidth * 2, height = visualHeight * 2
 const officeType = {
   docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
 }
 
-export function imageSource(artwork: Artwork) {
-  return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(artwork.svg)
+export function imageSource(artwork: Artwork, target: 'preview' | 'png' = 'preview') {
+  return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(target === 'png' ? artwork.pngSvg : artwork.svg)
 }
 
 async function rasterize(artwork: Artwork) {
   const image = new Image()
-  image.src = imageSource(artwork)
+  image.src = imageSource(artwork, 'png')
   await image.decode()
+  if (image.naturalWidth !== pngWidth || image.naturalHeight !== pngHeight) {
+    throw new Error('Could not render the full-size image. Try SVG instead.')
+  }
   const canvas = document.createElement('canvas')
-  canvas.width = width
-  canvas.height = height
+  canvas.width = pngWidth
+  canvas.height = pngHeight
   const context = canvas.getContext('2d')
   if (!context) throw new Error('Could not prepare the image. Try SVG instead.')
-  context.drawImage(image, 0, 0, width, height)
+  context.drawImage(image, 0, 0)
   return new Promise<Blob>((resolve, reject) => canvas.toBlob(
     blob => blob ? resolve(blob) : reject(new Error('Could not encode the image. Try SVG instead.')), 'image/png'
   ))
@@ -32,7 +34,7 @@ export async function visualBlob(artwork: Artwork, format: VisualFormat) {
   const png = await rasterize(artwork)
   if (format === 'png') return png
   const bytes = await createImageOffice(format, {
-    title: artwork.title, description: artwork.description, png: new Uint8Array(await png.arrayBuffer()), width, height
+    title: artwork.title, description: artwork.description, png: new Uint8Array(await png.arrayBuffer()), width: pngWidth, height: pngHeight
   })
   return new Blob([new Uint8Array(bytes)], { type: officeType[format] })
 }
