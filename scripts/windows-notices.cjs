@@ -16,6 +16,9 @@ function contents(file) {
 
 function expectedNotices() {
   const notices = new Map()
+  for (const name of manifest.spellingFiles) {
+    notices.set(join('resources', 'spelling', name), contents(join(source, 'node_modules/.cache/faibots-spelling/runtime', name)))
+  }
   notices.set(join('resources', 'voice', 'LICENSE-whisper.txt'), contents(join(source, 'native/whisper/LICENSE-whisper.txt')))
   for (const [name, file] of Object.entries(manifest.files)) {
     notices.set(join('licenses', name), contents(join(source, file)))
@@ -39,7 +42,7 @@ module.exports = function afterPack({ appOutDir, electronPlatformName }) {
   if (electronPlatformName !== 'win32') return
   const notices = expectedNotices()
   for (const [name, bytes] of notices) {
-    // electron-builder copies the voice and PDF notices with their respective runtimes.
+    // electron-builder copies the runtime notices with their respective files.
     if (!name.startsWith('licenses')) continue
     const file = join(appOutDir, name)
     mkdirSync(dirname(file), { recursive: true })

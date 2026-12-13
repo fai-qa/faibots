@@ -1,5 +1,7 @@
 # Third-party notices
 
+- **Offline spelling** uses [Hunspell](https://github.com/hunspell/hunspell) and [US English and Arabic dictionaries](https://github.com/LibreOffice/dictionaries). Windows packages include the original Hunspell source archive, dictionary source files and license texts in `resources/spelling`. See [the spelling notice](../native/spelling/NOTICE.txt) for upstream revisions and credits.
+
 - **Agent Trail (Clean)** by affectUI is integrated into the proposal workflow and chat. Its source file carries the affectUI Pro notice and remains under the [affectUI Pro license](https://www.affectui.com/license).
 - **Approval Card (Clean)** by affectUI is integrated into chat approvals. Its source file carries the affectUI Pro notice and remains under the [affectUI Pro license](https://www.affectui.com/license).
 - **Agent Graph (Clean)** by affectUI is integrated into the group overview map. Its source file carries the affectUI Pro notice and remains under the [affectUI Pro license](https://www.affectui.com/license).

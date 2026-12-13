@@ -1,0 +1,13 @@
+Offline spelling in faibots
+
+Hunspell 1.7.6 from https://github.com/hunspell/hunspell/tree/15faca15532b34db3106d50f162e5edc2503d6d6.
+The unmodified source is included here in hunspell.tar.gz. See license.hunspell,
+license.myspell and COPYING.MPL for copyright, contributors, terms and warranty
+disclaimers. We distribute Hunspell under the Mozilla Public License 1.1.
+
+Dictionaries from https://github.com/LibreOffice/dictionaries/tree/79195b017e6d70151337856c59e7d13d311d6630.
+The original editable dictionary and affix files are included in full.
+For the Arabic Ayaspell dictionary (ar) see AUTHORS.txt, README_ar.txt and
+COPYING.txt. We use the Mozilla Public License 1.1 option, see COPYING.MPL.
+For US English (en_US) see README_en_US.txt for all SCOWL and affix credits,
+permissions, notices and disclaimers. No endorsement is implied.
