@@ -342,6 +342,8 @@ export interface ToolContext {
   projectResultTrigger?: {entryId: Id; wake?: {id: Id; revision: number}}
   /** Host authority over the selected result, checked again before any later tool action. */
   selectedResultAvailable?(): boolean
+  /** A nested call must retain every enclosing tool grant until admission. */
+  grantsCurrent?(): boolean
   bot: Bot
   conversation: Conversation
   /** Resolve a selected virtual project note in this turn, checking its current access. */
@@ -400,7 +402,7 @@ export interface ToolDefinition {
 export interface ToolRegistry {
   register(def: ToolDefinition): void
   /** Tools the bot can call in this context; 'never' tools are omitted. Includes MCP tools. */
-  forTurn(ctx: Pick<ToolContext, 'bot' | 'conversation' | 'inGroup' | 'projectResultTrigger' | 'interactive'>, omitted?: (name: string, reason: 'scope' | 'permission') => void): Promise<ToolDefinition[]>
+  forTurn(ctx: Pick<ToolContext, 'bot' | 'conversation' | 'inGroup' | 'projectResultTrigger' | 'interactive'> & { cacheOnly?: boolean }, omitted?: (name: string, reason: 'scope' | 'permission') => void): Promise<ToolDefinition[]>
   /** UI listing with effective permissions. */
   info(botId?: Id): Promise<ToolInfo[]>
   setPermission(toolName: string, mode: PermissionMode | null, botId?: Id): void
@@ -450,7 +452,7 @@ export interface McpHost {
   tools(id: Id, cacheOnly?: boolean): Promise<{ name: string; description: string; disabled: boolean; toolKey?: string }[]>
   import(source: McpImportSource, json?: string): McpServerConfig[]
   /** Namespaced tool definitions for the servers a bot may use (starts servers lazily). */
-  toolsForBot(bot: Bot): Promise<ToolDefinition[]>
+  toolsForBot(bot: Bot, cacheOnly?: boolean): Promise<ToolDefinition[]>
   /** Custom instructions of the servers a bot may use. */
   instructionsForBot(bot: Bot): string
   shutdown(): Promise<void>

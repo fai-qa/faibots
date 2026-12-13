@@ -579,12 +579,13 @@ export function createMcpHost(deps: {
     })
   }
 
-  const toolsFor = async (servers: McpServerConfig[]) => {
+  const toolsFor = async (servers: McpServerConfig[], cacheOnly = false) => {
     const lists = await Promise.all(
       servers.map(async (server) => {
         try {
           const revision = revisionFor(server)
-          const connection = await ensure(server.id)
+          const connection = cacheOnly ? conns.get(server.id) : await ensure(server.id)
+          if (!connection?.client || connection.status.state !== 'ready') return []
           const current = get(server.id)
           if (!current?.enabled || revision !== revisionFor(current) || revision !== connection.destinationRevision) return []
           return definitions(current, connection, revision)
@@ -756,9 +757,9 @@ export function createMcpHost(deps: {
       return created
     },
 
-    toolsForBot: (bot) => toolsFor(serversForBot(bot)),
+    toolsForBot: (bot, cacheOnly) => toolsFor(serversForBot(bot), cacheOnly),
 
-    allTools: () => toolsFor(all().filter((s) => s.enabled)),
+    allTools: cacheOnly => toolsFor(all().filter((s) => s.enabled), cacheOnly),
 
     instructionsForBot(bot) {
       const blocks: string[] = []

@@ -46,7 +46,7 @@ import { backgroundAnchor, createDelegationRepo, type AssignmentRoot, type Deleg
 import { errorResult } from '../tools/define'
 import { MAX_RESULT_CHARS, truncateText } from '../tools/registry'
 import { nativeActionId } from '../tools/action-executor'
-import { CollabError, CollabRefusal, collabTools, findBot, type CollabRuntime } from './collab-tools'
+import { CollabError, CollabRefusal, collabTools, findBot, recipientRevision, type CollabRuntime } from './collab-tools'
 import { attachmentContext, projectSelections, safeModelId, saveTurnContext } from '../store/turn-context'
 import { startOfLocalDay } from '../store/turns'
 import { comparableAssignments, comparableRoute, type JobComparison } from '../store/comparable-assignments'
@@ -104,8 +104,10 @@ interface TurnRequest {
   chain: Id[]
   /** Selected sources for this turn (manifest-lite, FJ-09); only mission runs set it. */
   projectRun?: { projectId: Id; runId: Id }
-  /** A single immutable input for a project or workflow task sharing a bot's ordinary chat. */
+  /** A single input for a scoped task sharing a chat or exchange transcript. */
   isolatedInputId?: Id
+  inheritedSource?: ToolContext['selectedResultAvailable']
+  grantsCurrent?: ToolContext['grantsCurrent']
   manifestLite?: { sources: ManifestLiteSource[] }
   readProjectNote?: ToolContext['readProjectNote']
   /** Aborts the turn from outside (the asking bot's turn, the exchange timeout). */
@@ -114,7 +116,7 @@ interface TurnRequest {
   root?: AssignmentRoot
   userRequest?: { id: Id; seq: number }
   wake?: { id: string; revision: number; entryId: string }
-  assignment?: { lease: DelegationLease; questionId: Id; questionSeq: number; origin: NonNullable<Conversation['origin']> }
+  assignment?: { lease: DelegationLease; questionId: Id; questionSeq: number; revision: string; origin: NonNullable<Conversation['origin']> }
 }
 
 interface ActiveTurn {
@@ -592,8 +594,13 @@ export class Orchestrator implements Runtime, CollabRuntime {
         mustAnswer: true,
         inGroup: false,
         ...(asking?.projectRun && { projectRun: asking.projectRun }),
-        ...(protectedWork && { isolatedInputId: question.id }),
-        assignment: { lease, questionId: question.id, questionSeq: question.seq, origin: { conversationId: ctx.conversation.id, entryId: parent.id, fromBotId: from.id } },
+        // One exchange transcript can contain requests from different private
+        // chats and groups. Only this brief belongs in the specialist's input.
+        isolatedInputId: question.id,
+        inheritedSource: ctx.selectedResultAvailable,
+        grantsCurrent: ctx.grantsCurrent,
+        assignment: { lease, questionId: question.id, questionSeq: question.seq, revision: recipientRevision(store, target),
+          origin: { conversationId: ctx.conversation.id, entryId: parent.id, fromBotId: from.id } },
         chain: [...ctx.chain, from.id],
         parentSignal: AbortSignal.any([ctx.signal, timeout.signal]),
         root: { ...root, parentAssignmentId: id }
@@ -849,7 +856,15 @@ export class Orchestrator implements Runtime, CollabRuntime {
       store.entries.update(selectedResultTrigger.id,{meta:{...selectedResultTrigger.meta,selectedResultEntryId:resultOrigin}})
     const isolatedTrigger = selectedResultTrigger ?? (req.isolatedInputId ? store.entries.get(req.isolatedInputId) : undefined)
     if (req.isolatedInputId && isolatedTrigger?.conversationId !== conversationId) return { status: 'skipped', posts: [] }
-    const projectScoped = !!isolatedTrigger && isolatedTrigger.trigger?.kind !== 'workflow'
+    const projectScoped = req.assignment ? !!isolatedTrigger?.meta?.projectScoped :
+      !!isolatedTrigger && isolatedTrigger.trigger?.kind !== 'workflow'
+    const recipientChanged = () => {
+      if (!req.assignment) return false
+      const current = store.bots.get(botId)
+      return !current || recipientRevision(store, current) !== req.assignment.revision ||
+        (req.grantsCurrent && !req.grantsCurrent())
+    }
+    if (recipientChanged()) return { status: 'error', posts: [], error: 'The recipient or model changed while queued. Review before trying again.' }
     const upToSeq = isolatedTrigger?.seq ?? req.userRequest?.seq ?? wakeEntry?.seq ?? req.assignment?.questionSeq ?? store.entries.page(conversationId, { limit: 1 }).entries[0]?.seq ?? context.lastSeenSeq
     const unseen = isolatedTrigger ? [isolatedTrigger] : wakeEntry ? [wakeEntry] : store.entries.since(conversationId, context.lastSeenSeq).filter((e) => e.seq <= upToSeq && e.kind === 'message' && inOrdinaryPrompt(e) && !isOwn(e, botId))
     // Nothing new (an earlier queued turn already answered it): no model call.
@@ -888,7 +903,7 @@ export class Orchestrator implements Runtime, CollabRuntime {
       resultWithdrawn = true
       recorder.withdrawSelectedResult()
       return false
-    } : undefined
+    } : req.inheritedSource
     let lateBuffer = ''
     const childRoute = req.assignment && route && comparableRoute(route.provider, route.modelId, route.effort, route.speed)
     const recorder: TurnRecorder = new TurnRecorder(
@@ -907,6 +922,7 @@ export class Orchestrator implements Runtime, CollabRuntime {
           if (lateBuffer.length < 8192) lateBuffer += delta.slice(0, 8192 - lateBuffer.length)
         } }),
         meta: { ...(route && {providerId:route.provider.id,modelId:route.modelId}), ...(childRoute && {comparisonRoute:childRoute.routeKey}),
+          ...(isolatedTrigger && { isolatedRun: true }),
           ...(projectScoped && {projectScoped:true}), ...(selectedResultTrigger && {selectedResultEntryId:resultOrigin}) },
         ...(req.cascade && { reservePost: () => req.cascade!.reserve(), onRefused: () => abort.abort() })
       }
@@ -960,6 +976,7 @@ export class Orchestrator implements Runtime, CollabRuntime {
         ...(userEntry && { userEntryId: userEntry.id }),
         projectResultTrigger,
         selectedResultAvailable,
+        grantsCurrent: req.grantsCurrent,
         bot,
         conversation,
         turnId,
@@ -998,7 +1015,7 @@ export class Orchestrator implements Runtime, CollabRuntime {
       const labels = new Map(turnTools.map((t) => [t.name, t.activityLabel]))
       // The app may have closed or waited in the queue after the owner clicked. Recheck before
       // the configured provider sees even the new instruction, which can itself quote the source.
-      if (selectedResultTrigger && resultOrigin &&
+      if ((req.inheritedSource && !req.inheritedSource()) || selectedResultTrigger && resultOrigin &&
         (projectResultOrigin(store, conversationId, selectedResultTrigger, req.wake) !== resultOrigin ||
           !selectedResultAvailable?.())) {
         recorder.event(SELECTED_RESULT_WITHHELD)
@@ -1011,6 +1028,7 @@ export class Orchestrator implements Runtime, CollabRuntime {
           for (const id of cancelAfterReview) this.assignments.abort(id)
         } else recorder.event('Cancellation permission changed. Check the remaining assignments before continuing.')
       }
+      if (recipientChanged()) throw new Error('The recipient or model changed before starting. Review before trying again.')
       await engine.run({
         turnId,
         bot,
@@ -1043,7 +1061,10 @@ export class Orchestrator implements Runtime, CollabRuntime {
           })
         },
         toolContext,
-        context: isolatedTrigger ? {botId,conversationId,lastSeenSeq:0,summarizedUpToSeq:0,summary:''} : context,
+        context: isolatedTrigger ? {
+          botId, conversationId, lastSeenSeq: req.assignment ? isolatedTrigger.seq - 1 : 0,
+          summarizedUpToSeq: 0, summary: ''
+        } : context,
         isolatedTrigger,
         upToSeq,
         turnNote: [turnNote({ inGroup: req.inGroup, mustAnswer: req.mustAnswer, isWindingDown: !!req.isWindingDown }),

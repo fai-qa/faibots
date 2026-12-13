@@ -2,6 +2,7 @@
 // pass_turn. They are registered into the shared ToolRegistry, so permissions and approval cards
 // work as for any tool (create_bot asks first by default).
 
+import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import type { Bot, Conversation, Id, ModelRoute } from '@shared/domain'
 import { billingRoute, kindInfo, resolveModelId } from '@shared/provider-catalog'
@@ -51,6 +52,29 @@ export function findBot(bots: Bot[], query: string): Bot | undefined {
   return id ? bots.find((b) => b.id === id) : undefined
 }
 
+type Directory = Pick<Store, 'bots' | 'providers'>
+
+/** Bind both the recipient and where their instructions will be sent. */
+export function recipientRevision(store: Directory, bot: Bot) {
+  const provider = store.providers.get(bot.model.providerId)
+  return createHash('sha256').update(JSON.stringify([
+    bot.id, bot.createdAt, bot.name, bot.handle, bot.model, provider, bot.skillIds, bot.mcpServerIds, bot.toolPermissions
+  ])).digest('hex')
+}
+
+export function reviewRecipient(store: Directory) {
+  return (input: { to: string }, ctx: ToolContext) => {
+    const target = findBot(store.bots.list().filter(b => b.id !== ctx.bot.id), input.to)
+    if (!target) return undefined
+    const provider = store.providers.get(target.model.providerId)
+    const route = provider ? `${resolveModelId(provider, target.model.modelId)} via ${provider.label}` : 'model unavailable'
+    return {
+      label: `${target.name} (@${target.handle}) · ${route}`,
+      revision: recipientRevision(store, target)
+    }
+  }
+}
+
 const directoryLine = (b: Bot) =>
   `- @${b.handle}: ${b.name}${b.label ? `, ${b.label}` : ''}${b.isPrimary ? ' (primary bot)' : ''}${b.description ? `. ${b.description}` : ''}`
 
@@ -80,13 +104,9 @@ export function collabTools(deps: { store: Pick<Store, 'bots' | 'providers' | 's
   const newBotModel = (creator: Bot) =>
     configuredModel(deps.store.settings.get().defaultModel) ?? configuredModel(creator.model)
 
-  async function missingCapabilities(caller: Bot, bot: Bot, requirements: { requiredTools?: string[] | undefined; requiredSkills?: string[] | undefined }): Promise<string[]> {
+  async function missingCapabilities(caller: Bot, bot: Bot, requirements: { requiredTools?: string[] | undefined; requiredSkills?: string[] | undefined }, cacheOnly = false): Promise<string[]> {
     const missing: string[] = []
     if (!configuredModel(bot.model)) missing.push('model needs setup')
-    if (requirements.requiredSkills?.length) {
-      const available = new Set(deps.skills.list(bot.id).map((skill) => skill.name))
-      for (const skill of requirements.requiredSkills) if (!available.has(skill)) missing.push(`skill ${skill} unavailable`)
-    }
     if (requirements.requiredTools?.length) {
       // Check the tool set that the specialist would actually see in the exchange.
       // Previewing a role for the directory must not open a new conversation.
@@ -94,10 +114,17 @@ export function collabTools(deps: { store: Pick<Store, 'bots' | 'providers' | 's
         id: '', kind: 'exchange', title: '', botIds: [caller.id, bot.id], notes: '',
         lastEntryAt: 0, unreadCount: 0, createdAt: 0, updatedAt: 0
       } satisfies Conversation
-      const available = await deps.tools.forTurn({ bot, conversation: exchange, inGroup: false })
+      const available = await deps.tools.forTurn({ bot, conversation: exchange, inGroup: false, cacheOnly })
       for (const name of requirements.requiredTools) {
         const allowed = available.some((tool) => tool.name === name)
         if (!allowed) missing.push(`tool ${name} unavailable`)
+      }
+    }
+    if (requirements.requiredSkills?.length) {
+      const available = deps.skills.list(bot.id)
+      for (const name of requirements.requiredSkills) {
+        const matches = available.filter(skill => skill.name.toLowerCase() === name.toLowerCase())
+        if (matches.length !== 1) missing.push(`skill ${name} ${matches.length ? 'ambiguous' : 'unavailable'}`)
       }
     }
     return missing
@@ -119,6 +146,7 @@ export function collabTools(deps: { store: Pick<Store, 'bots' | 'providers' | 's
     source: 'faibots',
     defaultPermission: 'always',
     activityLabel: 'Messaging another bot',
+    reviewTarget: reviewRecipient(deps.store),
     summarize: (input) => `Message ${input.to}: ${input.message.slice(0, 300)}`,
     async execute(input, ctx) {
       const candidates = deps.store.bots.list().filter((b) => b.id !== ctx.bot.id)
@@ -132,7 +160,13 @@ export function collabTools(deps: { store: Pick<Store, 'bots' | 'providers' | 's
       }
       try {
         if (deps.runtime.jobHistory(target, ctx.conversation.id).remaining === 0) throw new CollabRefusal(`@${target.handle} reached its daily limit for automatic runs.`)
+        const revision = recipientRevision(deps.store, target)
         const missing = await missingCapabilities(ctx.bot, target, input)
+        const current = deps.store.bots.get(target.id)
+        if ((ctx.grantsCurrent && !ctx.grantsCurrent()) || (ctx.selectedResultAvailable && !ctx.selectedResultAvailable()))
+          throw new CollabRefusal('Access changed while checking the assignment. Review the current permissions.')
+        if (!current || recipientRevision(deps.store, current) !== revision)
+          throw new CollabRefusal('The recipient or model changed while checking access. Review the current recipient.')
         if (missing.length) throw new CollabRefusal(`Cannot assign this job to @${target.handle}: ${missing.join(', ')}.`)
         const brief = input.deliverable ? `${input.message}\n\nExpected result: ${input.deliverable}` : input.message
         const { reply, exchange } = await deps.runtime.askBot(ctx, target, brief, input.reason, input.jobKind)
@@ -175,7 +209,7 @@ export function collabTools(deps: { store: Pick<Store, 'bots' | 'providers' | 's
         const comparison = input.jobKind && route ? { kind: input.jobKind, ...route } : undefined
         const history = deps.runtime.jobHistory(bot, ctx.conversation.id, comparison)
         const skills = deps.skills.list(bot.id).map((skill) => skill.name)
-        const missing = input.requiredSkills?.length || input.requiredTools?.length ? await missingCapabilities(ctx.bot, bot, input) : []
+        const missing = input.requiredSkills?.length || input.requiredTools?.length ? await missingCapabilities(ctx.bot, bot, input, true) : []
         return [directoryLine(bot), model ? `Model configured: ${model.label}` : 'Model needs setup',
           `Running assignments: ${history.running}`,
           ...(model ? [`Billing configuration: ${model.billing}`] : []),

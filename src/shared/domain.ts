@@ -228,6 +228,8 @@ export interface Entry {
     userQuestion?: import('./user-questions').UserQuestion
     providerId?: Id; modelId?: string; inputTokens?: number; outputTokens?: number; turnId?: Id
     selectedResultEntryId?: Id; projectScoped?: boolean; selectionReason?: string
+    /** Visible to the owner, excluded from later ordinary model history. */
+    isolatedRun?: boolean
     jobKind?: import('./specialist-work').SpecialistJobKind; comparisonRoute?: string; measuredChildUsage?: true
     selectionComparison?: import('./specialist-work').SelectionComparison & { questionId: Id }
   }

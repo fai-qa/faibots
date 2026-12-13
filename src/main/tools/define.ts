@@ -3,6 +3,8 @@ import type { JsonSchema, ToolContext, ToolDefinition, ToolResult } from '../con
 
 /** ToolDefinition plus the platform-only hook the registry understands. */
 export interface PlatformToolDefinition extends ToolDefinition {
+  /** Resolve a human-readable choice locally before review. Revision never enters the transcript. */
+  reviewTarget?(input: unknown, ctx: ToolContext): { label: string; revision: string } | undefined
   /** A read that must recheck grants and must never replay or persist a previous result. */
   requiresLiveRead?: boolean
   /**
@@ -38,6 +40,7 @@ export function defineTool<S extends z.ZodType>(spec: {
   defaultPermission: ToolDefinition['defaultPermission']
   activityLabel: string
   summarize?(input: z.infer<S>, ctx: ToolContext): string
+  reviewTarget?(input: z.infer<S>, ctx: ToolContext): { label: string; revision: string } | undefined
   isAvailable?: ToolDefinition['isAvailable']
   autoAllow?(input: z.infer<S>, ctx: ToolContext): boolean
   autoAllowedInWorkspace?: boolean
@@ -52,6 +55,12 @@ export function defineTool<S extends z.ZodType>(spec: {
     defaultPermission: spec.defaultPermission,
     activityLabel: spec.activityLabel,
     ...(spec.isAvailable && { isAvailable: spec.isAvailable }),
+    ...(spec.reviewTarget && {
+      reviewTarget(input: unknown, ctx: ToolContext) {
+        const parsed = parse(input)
+        return parsed.success ? spec.reviewTarget!(parsed.data, ctx) : undefined
+      }
+    }),
     ...(spec.autoAllowedInWorkspace && { autoAllowedInWorkspace: true }),
     summarize(input, ctx) {
       const parsed = parse(input)

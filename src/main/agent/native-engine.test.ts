@@ -60,9 +60,31 @@ describe('native engine', () => {
     await h.send(chat.id,'Ordinary follow-up request')
     expect(JSON.stringify(adapter.specs[1]!.messages)).toContain('Issue disposable dispatch notice exactly once')
     const follow=JSON.stringify(adapter.specs[2]!.messages)
+    expect(follow).not.toContain('Dispatch review complete')
     expect(follow).not.toContain('Issue disposable dispatch notice exactly once')
     expect(follow).not.toContain('Complete the task and return its output')
     for(const text of ['Ordinary opening message','Reply before the workflow','Ordinary follow-up request']) expect(follow).toContain(text)
+  })
+
+  it('does not replay a DM assignment or its answer into the same pair’s next group job', async () => {
+    setup()
+    const chief = h.bot('Lead'), reader = h.bot('Reader')
+    const dm = h.runtime.openDm(chief.id)
+    const group = h.group([chief, h.bot('Editor')], { turnPolicy: 'mentions', maxRounds: 1 })
+    const ask = (id: string, message: string) => callTools([{ id, name: 'send_to_agent', input: { to: reader.id, message } }])
+    adapter.push(ask('one', 'Confidential job'), say('Private response'), say('First done'),
+      ask('two', 'Public job'), say('Public response'), say('Second done'))
+    await h.send(dm.id, 'Personal background')
+    await h.send(group.id, '@lead review')
+    // Each parent model session has a second step with the tool result.
+    expect(adapter.specs).toHaveLength(4)
+    expect(adapter.toolResults).toHaveLength(2)
+    const child = JSON.stringify(adapter.specs[3]!.messages)
+    expect(child).toContain('Public job')
+    for (const secret of ['Personal background', 'Confidential job', 'Private response', '@lead review']) {
+      expect(child).not.toContain(secret)
+    }
+    expect(JSON.stringify(adapter.toolResults[1])).toContain('Public response')
   })
 
   it('runs the tool loop: text, tool call, results back, more text', async () => {

@@ -272,6 +272,26 @@ describe('McpHost', () => {
     expect(connects).toEqual(['Browser app'])
   })
 
+  it('does not connect when browsing permissions or looking up a specialist’s tools', async () => {
+    servers.set('local', fakeServer([{ name: 'find' }, { name: 'unused' }]))
+    const server = host.save(stdio('local', { disabledTools: ['unused'] }))
+    const bot = store.bots.create({ name: 'Reader', mcpServerIds: [server.id] })
+    const registry = createToolRegistry({ store, mcp: host, secrets: { redact: text => text }, bus,
+      approvals: { request: async () => 'deny', resolve() {}, subscribe: () => () => {} } })
+    const discovery = () => registry.forTurn({ bot, conversation: ctx().conversation, inGroup: false, cacheOnly: true })
+    expect(await registry.info(bot.id)).toEqual([])
+    expect(await registry.info()).toEqual([])
+    expect(await discovery()).toEqual([])
+    expect(connects).toEqual([])
+    await host.restart(server.id)
+    expect(await discovery()).toMatchObject([{ serverId: server.id, remoteName: 'find' }])
+    expect(await registry.info(bot.id)).toHaveLength(1)
+    expect(await registry.info('deleted')).toEqual([])
+    store.bots.update(bot.id, { mcpServerIds: [] })
+    expect(await registry.info(bot.id)).toEqual([])
+    expect(connects).toEqual(['local'])
+  })
+
   it('starts lazily, maps tools for the bots allowed to use them, and calls them', async () => {
     servers.set('github', fakeServer([{ name: 'create_issue', description: 'Create an issue' }, { name: 'delete_repo' }], 'Prefer small issues.'))
     servers.set('notes', fakeServer([{ name: 'search' }]))

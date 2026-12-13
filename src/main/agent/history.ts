@@ -16,7 +16,7 @@ export function isProjectHistory(entry: Entry): boolean {
 
 /** Workflow commands are consumed by their own isolated turn. Keep ordinary chat and routine history. */
 export function inOrdinaryPrompt(entry: Entry): boolean {
-  return entry.trigger?.kind !== 'workflow' && !isProjectHistory(entry)
+  return entry.trigger?.kind !== 'workflow' && !entry.meta?.isolatedRun && !isProjectHistory(entry)
 }
 
 export interface ViewInput {

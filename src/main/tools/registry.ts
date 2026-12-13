@@ -14,9 +14,9 @@ export const MAX_RESULT_CHARS = 30_000
 
 /** Where MCP tools come from (the McpHost). */
 export interface McpToolSource {
-  toolsForBot(bot: Bot): Promise<ToolDefinition[]>
+  toolsForBot(bot: Bot, cacheOnly?: boolean): Promise<ToolDefinition[]>
   /** Every enabled server's tools, for the global permissions screen. */
-  allTools(): Promise<ToolDefinition[]>
+  allTools(cacheOnly?: boolean): Promise<ToolDefinition[]>
 }
 
 export function truncateText(text: string, max: number): string {
@@ -40,7 +40,7 @@ function redactDeep(value: unknown, redact: (s: string) => string): unknown {
 }
 
 export function createToolRegistry(deps: {
-  store: Pick<Store, 'bots' | 'settings' | 'actions'>
+  store: Pick<Store, 'bots' | 'conversations' | 'settings' | 'actions'>
   approvals: ApprovalService
   secrets: Pick<SecretVault, 'redact'>
   mcp: McpToolSource
@@ -51,9 +51,9 @@ export function createToolRegistry(deps: {
   const resolve = (def: Pick<ToolDefinition, 'name' | 'defaultPermission'>, bot?: Bot) =>
     resolveToolAccess(deps.store.settings.get(), bot, def.name, def.defaultPermission)
 
-  const mcpTools = async (bot?: Bot): Promise<ToolDefinition[]> => {
+  const mcpTools = async (bot?: Bot, cacheOnly = false): Promise<ToolDefinition[]> => {
     try {
-      return bot ? await deps.mcp.toolsForBot(bot) : await deps.mcp.allTools()
+      return bot ? await deps.mcp.toolsForBot(bot, cacheOnly) : await deps.mcp.allTools(cacheOnly)
     } catch (err) {
       console.warn('[tools] MCP tools unavailable:', err instanceof Error ? err.message : err)
       return []
@@ -115,7 +115,7 @@ export function createToolRegistry(deps: {
     },
 
     async forTurn(ctx, omitted) {
-      const defs = [...registered.values(), ...(await mcpTools(ctx.bot))]
+      const defs = [...registered.values(), ...(await mcpTools(ctx.bot, ctx.cacheOnly))]
       const admitted: ToolDefinition[] = []
       const settings = deps.store.settings.get()
       for (const def of defs) {
@@ -129,7 +129,8 @@ export function createToolRegistry(deps: {
 
     async info(botId) {
       const bot = botId ? deps.store.bots.get(botId) : undefined
-      const defs: PlatformToolDefinition[] = [...registered.values(), ...(await mcpTools(bot))]
+      if (botId !== undefined && !bot) return []
+      const defs: PlatformToolDefinition[] = [...registered.values(), ...(await mcpTools(bot, true))]
       const settings = deps.store.settings.get()
       return defs.map((def): ToolInfo => {
         const { mode, limit } = resolveToolAccess(settings, bot, def.name, def.defaultPermission)
@@ -151,7 +152,9 @@ export function createToolRegistry(deps: {
       if (ctx.signal.aborted) return cancelled()
       if (ctx.selectedResultAvailable && !ctx.selectedResultAvailable())
         return errorResult('The selected project result is unavailable.')
-      if (ctx.actionId) {
+      if (ctx.grantsCurrent && !ctx.grantsCurrent())
+        return { ...errorResult('The original permission changed. Ask the user before continuing.'), outcome: 'denied', refusedBeforeRun: true }
+      if (ctx.actionId || registered.get(name)?.reviewTarget) {
         try { input = snapshotInput(input) } catch { return errorResult('Action input must be serializable JSON.') }
       }
       const isConnector = !registered.has(name) && name.startsWith('mcp__')
@@ -190,6 +193,23 @@ export function createToolRegistry(deps: {
       if (!def) return errorResult(`Unknown tool "${name}".`)
       if (def.isAvailable && !def.isAvailable(ctx)) return errorResult(`${name} is not available here.`)
 
+      // An outer assignment can still be waiting on a nested message approval.
+      // Recheck all enclosing grants up to the actual effect, including after
+      // asynchronous capability lookup and queueing.
+      if (def.reviewTarget) {
+        const parent = ctx
+        const initial = resolve(def, deps.store.bots.get(ctx.bot.id) ?? ctx.bot)
+        ctx = { ...ctx, grantsCurrent: () => {
+          if (parent.grantsCurrent && !parent.grantsCurrent()) return false
+          const bot = deps.store.bots.get(parent.bot.id)
+          const conversation = deps.store.conversations.get(parent.conversation.id)
+          if (!bot || !conversation || !conversation.botIds.includes(bot.id)) return false
+          if (def.isAvailable && !def.isAvailable({ ...parent, bot, conversation })) return false
+          const now = resolve(def, bot)
+          return now.mode !== 'never' && (initial.mode !== 'always' || now.mode === 'always')
+        } }
+      }
+
       // Limit: a call already dispatched to the connector runs to completion; revoking does not cancel it.
       const authorize = async (dispatch: () => Promise<ToolResult>): Promise<ToolResult> => {
         // Read the bot fresh: an "Always" earlier in this turn changed its overrides.
@@ -209,6 +229,11 @@ export function createToolRegistry(deps: {
         }
 
         if (!autoAllowed) {
+          const target = def.reviewTarget?.(input, ctx)
+          if (def.reviewTarget && !target) {
+            return { ...errorResult('The selected bot or skill is unavailable or ambiguous. Check the name and access first.'),
+              outcome: 'denied', refusedBeforeRun: true }
+          }
           let summary: string
           try {
             summary = def.summarize?.(input, ctx) ?? `${def.activityLabel}: ${JSON.stringify(input)}`
@@ -220,14 +245,19 @@ export function createToolRegistry(deps: {
             decision = await deps.approvals.request({
               ctx,
               toolName: name,
-                ...(isConnector && { toolLabel: deps.secrets.redact(def.activityLabel) }),
-              summary: deps.secrets.redact(summary),
+              ...(isConnector && { toolLabel: deps.secrets.redact(def.activityLabel) }),
+              summary: deps.secrets.redact(target ? target.label + '\n' + summary : summary),
               toolInput: redactDeep(input, deps.secrets.redact)
             })
           } catch (err) {
             return errorResult(`Could not ask the user for approval: ${err instanceof Error ? err.message : String(err)}`)
           }
           if (isConnector && !(await granted())) return revoked()
+          if (decision !== 'never' && decision !== 'deny' && target &&
+              (!ctx.grantsCurrent?.() || target.revision !== def.reviewTarget?.(input, ctx)?.revision)) {
+            return { ...errorResult('The bot, model or skill changed during review. Nothing ran. Check the current selection and try again.'),
+              outcome: 'denied', refusedBeforeRun: true }
+          }
           const current = resolve(def, deps.store.bots.get(ctx.bot.id) ?? bot)
           if ((decision === 'always' && !limit && !current.limit && current.mode !== 'never') || decision === 'never') {
             try {
@@ -248,6 +278,8 @@ export function createToolRegistry(deps: {
         }
         if (ctx.selectedResultAvailable && !ctx.selectedResultAvailable())
           return errorResult('The selected project result is unavailable.')
+        if (ctx.grantsCurrent && !ctx.grantsCurrent())
+          return { ...errorResult('The permission changed before this action ran.'), outcome: 'denied', refusedBeforeRun: true }
         return dispatch()
       }
       if (ctx.actionId && !def.requiresLiveRead) return executeAction({ actions: deps.store.actions, ctx, def, input, finalize, authorize })

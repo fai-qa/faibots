@@ -152,7 +152,7 @@ function ServerRow({ row, onEdit }: { row: McpRow; onEdit: () => void }) {
 
 function ServerDetails({ server, ready }: { server: McpServerConfig; ready: boolean }) {
   const version = useData((s) => s.versions.mcp)
-  const tools = useAsync(() => invoke('mcp:tools', { id: server.id }), [server.id, version])
+  const tools = useAsync(() => ready ? invoke('mcp:tools', { id: server.id, cacheOnly: true }) : Promise.resolve([]), [server.id, version, ready])
   const [instructions, setInstructions] = useState(server.customInstructions)
   useEffect(() => setInstructions(server.customInstructions), [server.customInstructions])
 
@@ -174,7 +174,7 @@ function ServerDetails({ server, ready }: { server: McpServerConfig; ready: bool
         {tools.error ? (
           <p className="text-[12.5px] text-danger-fg">Couldn't load this connector's tools: {tools.error}</p>
         ) : list.length === 0 && !tools.loading ? (
-          <p className="text-[12.5px] text-fg-3">{ready ? 'This server has no tools.' : 'Tools show up once the server has started.'}</p>
+          <p className="text-[12.5px] text-fg-3">{ready ? 'This server has no tools.' : server.enabled ? 'Choose Restart to connect and load tools.' : 'This connection is off.'}</p>
         ) : (
           <ul className="divide-y divide-line-soft rounded-lg border border-line-soft">
             {list.map((t) => (
