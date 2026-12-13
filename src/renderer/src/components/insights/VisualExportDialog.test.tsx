@@ -54,5 +54,26 @@ it('previews a copy, blocks incomplete edits, preserves drafts across layouts an
     expect(download.mock.calls[1]![0].description).toContain('Planned 60')
     expect(download.mock.calls[1]![0].description).not.toContain('Delivered')
     expect(source.chart).toEqual(comparisonExample)
+    await click('Line')
+    expect(document.body.textContent).not.toContain('Download requested')
+    download.mockRejectedValueOnce(new Error('Failed export'))
+    await click('Export PNG')
+    expect(document.body.textContent).toContain('Failed export')
+    await click('Remove row 1')
+    expect(document.body.textContent).not.toContain('Failed export')
+
+    for (const success of [true, false]) {
+      let finish!: () => void
+      download.mockImplementationOnce(() => new Promise<string>((resolve, reject) => {
+        finish = () => success ? resolve('old.png') : reject(new Error('Old failure'))
+      }))
+      await click('Export PNG')
+      expect(document.body.textContent).toContain('Preparing file')
+      await click('Add category')
+      await click('Remove row 4')
+      await act(async () => finish())
+      expect(find('Export PNG').hasAttribute('disabled')).toBe(false)
+      expect(document.body.textContent).not.toMatch(/old\.png|Old failure/)
+    }
   } finally { await act(async () => root.unmount()) }
 })

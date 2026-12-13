@@ -8,7 +8,7 @@ import { ChartComposer } from './ChartComposer'
 import { draftChart, readChart } from './chart-editor'
 import { chartFromTable, type VisualFormat } from './visual-data'
 import { downloadVisual, imageSource } from './visual-download'
-import { renderVisual, type DiagramStep, type DiagramStyle } from './visual-svg'
+import { renderVisual, type Artwork, type DiagramStep, type DiagramStyle } from './visual-svg'
 
 export interface ChartSource { title: string; chart: ChartCard }
 const chartExample: ChartSource = {
@@ -70,8 +70,7 @@ export function VisualExportDialog({ source, onClose }: { source?: ChartSource; 
   const [pasteError, setPasteError] = useState('')
   const [large, setLarge] = useState(false)
   const [busy, setBusy] = useState<VisualFormat>()
-  const [notice, setNotice] = useState('')
-  const [error, setError] = useState('')
+  const [feedback, setFeedback] = useState<{ art: Artwork; notice?: string; error?: string }>()
   const isChart = mode === 'chart'
   const title = isChart ? chartTitle : diagramTitle
   const caption = isChart ? chartNote : diagramNote
@@ -84,6 +83,8 @@ export function VisualExportDialog({ source, onClose }: { source?: ChartSource; 
     } catch (err) { return { issue: err instanceof Error ? err.message : 'Check the data.' } }
   }, [mode, title, caption, draft, unit, steps])
   const pasting = isChart && paste !== undefined
+  // Download completion can arrive after an edit. Show it only for the exact preview that started it.
+  const current = feedback?.art === preview.art && !pasting ? feedback : undefined
   function applyTable() {
     try {
       setDraft(chartFromTable(paste ?? '', draft.style))
@@ -92,15 +93,15 @@ export function VisualExportDialog({ source, onClose }: { source?: ChartSource; 
     } catch (err) { setPasteError(err instanceof Error ? err.message : 'Check the table.') }
   }
   async function save(format: VisualFormat) {
-    if (!preview.art || busy || pasting) return
-    setNotice('')
-    setError('')
+    const { art } = preview
+    if (!art || busy || pasting) return
+    setFeedback(undefined)
     setBusy(format)
     try {
-      const file = await downloadVisual(preview.art, format)
-      setNotice('Download requested for ' + file)
+      const file = await downloadVisual(art, format)
+      setFeedback({ art, notice: 'Download requested for ' + file })
     } catch (err) {
-      setError('Couldn’t export this file. ' + (err instanceof Error ? err.message : 'Try again.'))
+      setFeedback({ art, error: 'Couldn’t export this file. ' + (err instanceof Error ? err.message : 'Try again.') })
     } finally { setBusy(undefined) }
   }
 
@@ -108,17 +109,17 @@ export function VisualExportDialog({ source, onClose }: { source?: ChartSource; 
     description="Export a copy on this computer. Closing the editor discards changes and leaves your dashboard untouched."
     footer={<div className="flex w-full flex-wrap items-center justify-end gap-2">
       <span className="mr-auto min-w-0 flex-1 break-words text-[12.5px] text-fg-2" role="status">
-        {busy ? 'Preparing file…' : pasting ? 'Replace chart data or cancel paste to export.' : notice || 'Export as'}
+        {busy ? 'Preparing file…' : pasting ? 'Replace chart data or cancel paste to export.' : current?.notice || 'Export as'}
       </span>
       {formats.map(({ format, name, icon }) => <Button key={format} icon={icon} size="sm" disabled={!!busy || !preview.art || pasting}
         aria-label={`Export ${name}`} variant={format === 'png' ? 'primary' : 'secondary'} onClick={() => void save(format)}>{name}</Button>)}
     </div>}>
     <div className={large ? '' : 'grid items-start gap-5 min-[820px]:grid-cols-[minmax(320px,34%)_minmax(0,1fr)]'}>
-      {!large && <div className="min-w-0 space-y-3" onChange={() => { setNotice(''); setError('') }}>
+      {!large && <div className="min-w-0 space-y-3">
         <div role="group" aria-label="Visual type" className="grid grid-cols-3 gap-1.5">
           {([['chart','Chart',ChartColumn],['process','Process',Workflow],['timeline','Timeline',CalendarRange]] as const)
             .map(([key, label, Icon]) => <button key={key} type="button" aria-pressed={mode === key} className={modeClass(mode === key)}
-              onClick={() => { setMode(key); setNotice(''); setError('') }}><Icon size={14} aria-hidden />{label}</button>)}
+              onClick={() => setMode(key)}><Icon size={14} aria-hidden />{label}</button>)}
         </div>
         <div className={isChart ? 'grid grid-cols-[minmax(0,1fr)_104px] gap-2' : ''}>
           <Field label="Visual title"><TextInput value={title} maxLength={100}
@@ -153,7 +154,7 @@ export function VisualExportDialog({ source, onClose }: { source?: ChartSource; 
         : <div className="grid aspect-video place-items-center rounded-control border border-dashed border-line-strong bg-sunken p-5 text-center text-ui text-fg-2"
           role="status">{preview.issue}</div>}
         {preview.art?.warning && <p role="status" className="text-[12.5px] text-warn-fg">{preview.art.warning}</p>}
-        {error && <p role="alert" className="break-words text-[12.5px] text-danger-fg">{error}</p>}
+        {current?.error && <p role="alert" className="break-words text-[12.5px] text-danger-fg">{current.error}</p>}
         {!large && <div className="space-y-1 text-[12.5px] leading-relaxed text-fg-2">
           <p>PNG at 3200 × 1800 pixels or scalable SVG. Word and PowerPoint include the visual as a picture.</p>
           <p>{isChart && source ? 'The figures are a snapshot from when you opened this editor.' : 'Replace the example with your own details.'} SVG and Office include the full data in accessible text.</p>
