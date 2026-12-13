@@ -344,6 +344,14 @@ export interface ToolContext {
   selectedResultAvailable?(): boolean
   /** A nested call must retain every enclosing tool grant until admission. */
   grantsCurrent?(): boolean
+  /** These fields are set by the host only. A model cannot add a recipient to a reviewed turn. */
+  handoffLocked?: boolean
+  /** Names appearing anywhere in this group input may not receive a duplicate model handoff. */
+  addressedText?: string
+  reviewedHandoff?: {
+    recipient: import('@shared/team').SpecialistRequest
+    files: import('@shared/domain').Attachment[]
+  }
   bot: Bot
   conversation: Conversation
   /** Resolve a selected virtual project note in this turn, checking its current access. */
@@ -402,7 +410,7 @@ export interface ToolDefinition {
 export interface ToolRegistry {
   register(def: ToolDefinition): void
   /** Tools the bot can call in this context; 'never' tools are omitted. Includes MCP tools. */
-  forTurn(ctx: Pick<ToolContext, 'bot' | 'conversation' | 'inGroup' | 'projectResultTrigger' | 'interactive'> & { cacheOnly?: boolean }, omitted?: (name: string, reason: 'scope' | 'permission') => void): Promise<ToolDefinition[]>
+  forTurn(ctx: Pick<ToolContext, 'bot' | 'conversation' | 'inGroup' | 'projectResultTrigger' | 'interactive' | 'handoffLocked'> & { cacheOnly?: boolean }, omitted?: (name: string, reason: 'scope' | 'permission') => void): Promise<ToolDefinition[]>
   /** UI listing with effective permissions. */
   info(botId?: Id): Promise<ToolInfo[]>
   setPermission(toolName: string, mode: PermissionMode | null, botId?: Id): void

@@ -2,6 +2,7 @@
 // Handlers stay thin: validation and behaviour live in the services.
 
 import { calendarHistory } from '../routines/calendar-history'
+import { currentRecipient, teamDirectory } from '../agent/team'
 import { availabilityIssue, botInactive } from '@shared/bot-availability'
 import { workflowHandlers } from '../workflows/service'
 import { contentLibraryHandlers } from '../content-library/files'
@@ -126,6 +127,7 @@ export function buildHandlers(s: Services, getWindow: () => BrowserWindow | null
 
     // Bots
     'bots:list': () => s.store.bots.list(),
+    'team:directory': () => teamDirectory(s),
     'bots:create': async (req) => {
       const model = req.model && await selectedModelRoute(req.model, store.providers.get(req.model.providerId), id => s.providers.models(id))
       const bot = s.store.bots.create({ ...req, model })
@@ -184,9 +186,14 @@ export function buildHandlers(s: Services, getWindow: () => BrowserWindow | null
     'conv:list': () => s.store.conversations.list(),
     'conv:open-dm': ({ botId }) => s.runtime.openDm(botId),
     'conv:create-group': (req) => s.runtime.createGroup(req),
-    'conv:update': ({ id, patch }) => {
+    'conv:update': ({ id, patch, invite }) => {
       const current = s.store.conversations.get(id)
       if (!current) throw new Error('Conversation not found')
+      if (invite) {
+        const bot = currentRecipient(store, invite)
+        if (current.botIds.includes(bot.id) || JSON.stringify(patch.botIds) !== JSON.stringify([...current.botIds, bot.id]))
+          throw new Error('Group membership changed. Review the members before inviting someone.')
+      }
       if (patch.botIds !== undefined) {
         if (current.kind !== 'group') throw new Error('Only group members can be changed')
         if (patch.botIds.length === 0) throw new Error('A group needs at least one bot')

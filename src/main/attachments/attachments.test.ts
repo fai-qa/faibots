@@ -27,6 +27,18 @@ describe('AttachmentStore', () => {
     expect(readdirSync(join(dir, 'data', 'attachments'))).toHaveLength(2)
   })
 
+  it('keeps a damaged copy separate and sends exactly the newly selected bytes', () => {
+    const store = createAttachmentStore({ dataDir: join(dir, 'data') })
+    const file = join(dir, 'report.txt')
+    writeFileSync(file, 'safe')
+    const old = store.ingest([file])[0]!
+    writeFileSync(old.path, 'else')
+    const fresh = store.ingest([file])[0]!
+    expect(fresh.path).not.toBe(old.path)
+    expect(store.read(fresh).toString()).toBe('safe')
+    expect(store.read(old).toString()).toBe('else')
+  })
+
   it('refuses folders and reads outside the store', () => {
     const store = createAttachmentStore({ dataDir: join(dir, 'data') })
     expect(() => store.ingest([dir])).toThrow(/not a file/)

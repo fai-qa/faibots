@@ -230,6 +230,9 @@ export interface Entry {
     userQuestion?: import('./user-questions').UserQuestion
     providerId?: Id; modelId?: string; inputTokens?: number; outputTokens?: number; turnId?: Id
     selectedResultEntryId?: Id; projectScoped?: boolean; selectionReason?: string
+    team?: import('./team').TeamReceipt
+    /** Restrict delegation even if this user entry is consumed by a later queued turn. */
+    handoffLocked?: boolean
     /** Visible to the owner, excluded from later ordinary model history. */
     isolatedRun?: boolean
     jobKind?: import('./specialist-work').SpecialistJobKind; comparisonRoute?: string; measuredChildUsage?: true

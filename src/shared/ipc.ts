@@ -72,6 +72,8 @@ export interface AppInfo {
 
 export interface SendMessageRequest {
   conversationId: Id
+  addressing?: import('./team').Addressing
+  team?: import('./team').TeamRequest
   text: string
   /** Bot ids the composer resolved from @mention chips. */
   mentions: Id[]
@@ -149,12 +151,13 @@ export interface InvokeMap extends ContentLibraryInvoke, ReportInvoke, Dashboard
   'conv:open-dm': { req: { botId: Id }; res: Conversation }
   'conv:create-group': { req: { title?: string; botIds: Id[]; settings?: Partial<GroupSettings> }; res: Conversation }
   'conv:update': {
-    req: { id: Id; patch: { title?: string; botIds?: Id[]; group?: Partial<GroupSettings>; notes?: string } }
+    req: { id: Id; patch: { title?: string; botIds?: Id[]; group?: Partial<GroupSettings>; notes?: string }; invite?: import('./team').Recipient }
     res: Conversation
   }
   'conv:delete': { req: { id: Id }; res: void }
   'conv:entries': { req: { conversationId: Id; beforeSeq?: number; limit?: number }; res: EntriesPage }
   'conv:send': { req: SendMessageRequest; res: Entry }
+  'team:directory': { req: void; res: import('./team').DirectoryItem[] }
   /** Stop every running bot turn in the conversation. */
   'conv:stop': { req: { conversationId: Id }; res: void }
   /** Clear history (memory, skills, settings are kept). */
@@ -315,7 +318,7 @@ export const INVOKE_CHANNELS = [
   'app:check-update',
   'bots:list', 'bots:create', 'bots:update', 'bots:delete', 'bots:export-recipe', 'bots:import-recipe',
   'conv:list', 'conv:open-dm', 'conv:create-group', 'conv:update', 'conv:delete', 'conv:entries',
-  'conv:send', 'conv:stop', 'conv:reset', 'conv:mark-read', 'conv:live-states',
+  'conv:send', 'conv:stop', 'conv:reset', 'conv:mark-read', 'conv:live-states', 'team:directory',
   'approval:resolve',
   'questions:respond',
   'memory:list', 'memory:add', 'memory:update', 'memory:delete', 'memory:get-profile', 'memory:set-profile',

@@ -10,6 +10,8 @@ import type {
 import { errorResult, type PlatformToolDefinition } from './define'
 import { executeAction, snapshotInput } from './action-executor'
 
+const isHandoff = (name: string) => name === 'send_to_agent' || name === 'assign_to_agent'
+
 /** Total characters of text a tool result may hand to a model. */
 export const MAX_RESULT_CHARS = 30_000
 
@@ -122,7 +124,8 @@ export function createToolRegistry(deps: {
       const settings = deps.store.settings.get()
       for (const def of defs) {
         const { mode: effectivePermission, limit } = resolveToolAccess(settings, ctx.bot, def.name, def.defaultPermission)
-        if (def.isAvailable?.(ctx) === false) omitted?.(def.name, 'scope')
+        if (ctx.handoffLocked && isHandoff(def.name)) omitted?.(def.name, 'scope')
+        else if (def.isAvailable?.(ctx) === false) omitted?.(def.name, 'scope')
         else if (effectivePermission === 'never') omitted?.(def.name, 'permission')
         else admitted.push({ ...def, effectivePermission, ...(limit && { autoAllowedInWorkspace: false }) })
       }
@@ -152,6 +155,8 @@ export function createToolRegistry(deps: {
 
     async execute(name, input, ctx) {
       if (ctx.signal.aborted) return cancelled()
+      if (ctx.handoffLocked && isHandoff(name) && !ctx.reviewedHandoff)
+        return { ...errorResult('The user did not select this handoff. Do not delegate again.'), outcome: 'denied', refusedBeforeRun: true }
       if (botInactive(deps.store.bots.get(ctx.bot.id) ?? ctx.bot))
         return { ...errorResult('This bot is paused or archived.'), outcome: 'denied', refusedBeforeRun: true }
       if (ctx.selectedResultAvailable && !ctx.selectedResultAvailable())
@@ -244,6 +249,11 @@ export function createToolRegistry(deps: {
           } catch {
             summary = `${def.activityLabel}: ${JSON.stringify(input)}`
           }
+          const files = ctx.reviewedHandoff?.files
+          if (files?.length) {
+            summary += '\nFiles to share\n' + files.map(file =>
+              `${file.name} · ${file.sizeBytes} bytes · ${file.sha256?.slice(0, 12) ?? 'unknown'}`).join('\n')
+          }
           let decision: ApprovalDecision
           try {
             decision = await deps.approvals.request({
@@ -251,7 +261,9 @@ export function createToolRegistry(deps: {
               toolName: name,
               ...(isConnector && { toolLabel: deps.secrets.redact(def.activityLabel) }),
               summary: deps.secrets.redact(target ? target.label + '\n' + summary : summary),
-              toolInput: redactDeep(input, deps.secrets.redact)
+              toolInput: redactDeep(files?.length ? { request: input,
+                sharedFiles: files.map(file => ({ name: file.name, bytes: file.sizeBytes, sha256: file.sha256 })) } : input,
+              deps.secrets.redact)
             })
           } catch (err) {
             return errorResult(`Could not ask the user for approval: ${err instanceof Error ? err.message : String(err)}`)
@@ -270,7 +282,7 @@ export function createToolRegistry(deps: {
               console.warn('[tools] could not save permission:', err instanceof Error ? err.message : err)
             }
           }
-          if (decision === 'deny' || decision === 'never') return declined(ctx)
+          if (decision === 'deny' || decision === 'never') return { ...declined(ctx), refusedBeforeRun: true }
         }
 
         if (ctx.signal.aborted) return cancelled()

@@ -10,6 +10,7 @@ import { availabilityIssue, botInactive } from '@shared/bot-availability'
 import type { EventBus, SkillService, Store, ToolContext, ToolRegistry } from '../contracts'
 import { defineTool, errorResult, textResult, type PlatformToolDefinition } from '../tools/define'
 import { buildHandleIndex } from './mentions'
+import { handlesOf } from '@shared/mentions'
 import { SPECIALIST_JOB_KINDS, type SpecialistJobKind } from '@shared/specialist-work'
 import { comparableRoute, type AssignmentSample, type JobComparison } from '../store/comparable-assignments'
 
@@ -63,10 +64,25 @@ export function recipientRevision(store: Directory, bot: Bot) {
   ])).digest('hex')
 }
 
+/** Setup readiness can be inspected without starting a provider or probing an account. */
+export function configuredRoute(store: Pick<Store, 'providers'>, route: ModelRoute | null) {
+  if (!route) return undefined
+  const provider = store.providers.get(route.providerId)
+  if (!provider?.enabled || (kindInfo(provider.kind).needsApiKey && !provider.hasApiKey)) return undefined
+  const modelId = resolveModelId(provider, route.modelId)
+  return modelId ? { route, provider, modelId, billing: provider.kind === 'claude-code' ? 'check sign-in' : billingRoute(provider), label: `${modelId} via ${provider.label}` } : undefined
+}
+
+function alreadyNamed(ctx: ToolContext, bot: Bot) {
+  if (!ctx.addressedText || ctx.reviewedHandoff) return false
+  const source = ctx.addressedText.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
+  return handlesOf(bot).some(({ handle }) => source.includes('@' + handle))
+}
+
 export function reviewRecipient(store: Directory) {
   return (input: { to: string }, ctx: ToolContext) => {
     const target = findBot(store.bots.list().filter(b => b.id !== ctx.bot.id), input.to)
-    if (!target || botInactive(target)) return undefined
+    if (!target || botInactive(target) || alreadyNamed(ctx, target)) return undefined
     const provider = store.providers.get(target.model.providerId)
     const route = provider ? `${resolveModelId(provider, target.model.modelId)} via ${provider.label}` : 'model unavailable'
     return {
@@ -95,13 +111,7 @@ function comparisonLine(kind: SpecialistJobKind, sample?: AssignmentSample): str
 
 export function collabTools(deps: { store: Pick<Store, 'bots' | 'providers' | 'settings' | 'conversations'>; skills: SkillService; tools: Pick<ToolRegistry, 'forTurn'>; bus: EventBus; runtime: CollabRuntime }): PlatformToolDefinition[] {
   const others = (self: Id) => deps.store.bots.list().filter((b) => b.id !== self && !b.hidden && !botInactive(b))
-  const configuredModel = (route: ModelRoute | null) => {
-    if (!route) return undefined
-    const provider = deps.store.providers.get(route.providerId)
-    if (!provider?.enabled || (kindInfo(provider.kind).needsApiKey && !provider.hasApiKey)) return undefined
-    const modelId = resolveModelId(provider, route.modelId)
-    return modelId ? { route, provider, modelId, billing: provider.kind === 'claude-code' ? 'check sign-in' : billingRoute(provider), label: `${modelId} via ${provider.label}` } : undefined
-  }
+  const configuredModel = (route: ModelRoute | null) => configuredRoute(deps.store, route)
   const newBotModel = (creator: Bot) =>
     configuredModel(deps.store.settings.get().defaultModel) ?? configuredModel(creator.model)
 
@@ -162,8 +172,12 @@ export function collabTools(deps: { store: Pick<Store, 'bots' | 'providers' | 's
       try {
         const issue = availabilityIssue(target)
         if (issue) throw new CollabRefusal(issue)
+        if (alreadyNamed(ctx, target)) throw new CollabRefusal('Use the @ menu to request help from this specialist.')
         if (deps.runtime.jobHistory(target, ctx.conversation.id).remaining === 0) throw new CollabRefusal(`@${target.handle} reached its daily limit for automatic runs.`)
         const revision = recipientRevision(deps.store, target)
+        const reviewed = ctx.reviewedHandoff?.recipient
+        if (reviewed && (reviewed.botId !== target.id || reviewed.revision !== revision))
+          throw new CollabRefusal('The selected specialist changed. Review this request again.')
         const missing = await missingCapabilities(ctx.bot, target, input)
         const current = deps.store.bots.get(target.id)
         if ((ctx.grantsCurrent && !ctx.grantsCurrent()) || (ctx.selectedResultAvailable && !ctx.selectedResultAvailable()))

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { EVERYONE_HANDLES } from '@shared/mentions'
 import { AVATAR_SHAPES, BOT_COLORS, type AppSettings, type Bot, type BotAvatar, type Id, type ModelRoute } from '@shared/domain'
 import type { BotRepo, SettingsRepo } from '../contracts'
 import { bool, defined, num, parseJson, str, transaction, type Db, type Row } from './db'
@@ -105,7 +106,7 @@ export function createBotRepo(
   }
 
   const handleTaken = (handle: string, exceptId?: Id) => {
-    if (RESERVED_HANDLE.test(handle)) return true
+    if (RESERVED_HANDLE.test(handle) || EVERYONE_HANDLES.some(word => word === handle)) return true
     const row = selectByHandle.get(handle)
     return !!row && str(row['id']) !== exceptId
   }
@@ -124,6 +125,7 @@ export function createBotRepo(
       throw new Error('Handles use lowercase letters, digits, - and _, up to 32 characters')
     }
     if (RESERVED_HANDLE.test(handle)) throw new Error(`@${handle} is a reserved name on Windows; pick another`)
+    if (EVERYONE_HANDLES.some(word => word === handle)) throw new Error(`@${handle} is reserved for group messages. Choose a different handle.`)
     if (handleTaken(handle, exceptId)) throw new Error(`@${handle} is already taken`)
   }
 

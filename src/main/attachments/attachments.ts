@@ -6,7 +6,7 @@ import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, re
 import { basename, extname, join } from 'node:path'
 import type { Attachment } from '@shared/domain'
 import type { AttachmentStore } from '../contracts'
-import { isInside } from '../tools/paths'
+import { isInside, realPath } from '../tools/paths'
 
 export const MAX_ATTACHMENT_BYTES = 50 * 1024 * 1024
 
@@ -73,15 +73,25 @@ export function createAttachmentStore(deps: { dataDir: string }): AttachmentStor
         const sha256 = createHash('sha256').update(bytes).digest('hex')
         const hash = sha256.slice(0, 16)
         const name = basename(source)
-        const path = join(dir, `${hash}-${safeFileName(name)}`)
-        if (!existsSync(path)) writeFileSync(path, bytes)
+        let path = join(dir, `${hash}-${safeFileName(name)}`)
+        let reusable = false
+        if (existsSync(path)) {
+          // A crash can leave a partial copy. Never replace a transcript file,
+          // or send different bytes just because the short path already exists.
+          try {
+            reusable = isInside(realPath(path), realPath(dir)) && readSizedFile(path, name, bytes.length).equals(bytes)
+          } catch { /* unreadable copies cannot be reused */ }
+          if (!reusable) path = join(dir, `${hash}-${randomUUID()}-${safeFileName(name)}`)
+        }
+        if (!reusable) writeFileSync(path, bytes, { flag: 'wx' })
         return { id: randomUUID(), name, mimeType: mimeTypeFor(name), sizeBytes: bytes.length, sha256, path }
       })
     },
 
     read(attachment, expectedSize) {
       // Attachments come back from the transcript; only ever read inside our own folder.
-      if (!isInside(attachment.path, dir)) throw new Error('Attachment is outside the attachment store')
+      if (!isInside(attachment.path, dir) || !isInside(realPath(attachment.path), realPath(dir)))
+        throw new Error('Attachment is outside the attachment store')
       if (expectedSize === undefined) return readFileSync(attachment.path)
       return readSizedFile(attachment.path, attachment.name, expectedSize)
     }
