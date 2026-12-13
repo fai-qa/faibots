@@ -31,11 +31,8 @@ export function openDatabase(path: string, migrations: string[] = MIGRATIONS): D
       try {
         migrate(db, migrations)
       } catch (error) {
-        try {
-          db.close()
-        } catch {
-          // already closed
-        }
+        // Never replace live files if the connection could still be writing to them.
+        db.close()
         restoreVerifiedBackup(backup)
         throw error
       }

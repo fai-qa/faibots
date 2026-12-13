@@ -200,10 +200,10 @@ const {setTimeout: pause} = require('node:timers/promises');
 const [mode, port, program, data, name, botId, chatId, fixturePath] = process.argv.slice(2);
 const same = (a, b) => path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
 
-async function appCheck(mode, name) {
-  if (document.readyState === 'loading') await new Promise(resolve=>document.addEventListener('DOMContentLoaded',resolve,{once:true}));
+async function appCheck(mode, name, expectedData) {
   const api = window.faibots;
   const info = await api.invoke('app:info');
+  if (info.dataDir.toLowerCase() !== expectedData.toLowerCase()) throw Error('Unexpected installed data directory.');
   if (mode === 'seed') {
     const bot = await api.invoke('bots:create', {name, model:{providerId:'',modelId:''}, notify:false});
     const chat = await api.invoke('conv:open-dm', {botId:bot.id});
@@ -219,30 +219,17 @@ async function evaluate(filename, fn, args) {
   const origin = 'http://127.0.0.1:' + port;
   const pagePath = path.join(program,'resources','app.asar','out','renderer',filename);
   let target;
-  for (let i=0; i<80 && !target; i++) {
+  const deadline = Date.now() + 20000;
+  while (!target && Date.now() < deadline) {
     const pages = await fetch(origin+'/json/list', {signal:AbortSignal.timeout(1000)}).then(r=>r.json()).catch(()=>[]);
     target = pages.find(p => p.type === 'page' && p.url.startsWith('file:') && same(fileURLToPath(p.url),pagePath));
     if (!target) await pause(250);
   }
-  assert.ok(target, 'Expected the installed local renderer.');
+  assert.ok(target, mode + ' did not find the installed ' + filename);
   const addr = new URL(target.webSocketDebuggerUrl);
   assert.equal(addr.protocol, 'ws:'); assert.equal(addr.hostname,'127.0.0.1'); assert.equal(addr.port,port);
-  const ws = new WebSocket(addr.href);
-  const timer = setTimeout(() => { console.error('Installed renderer probe timed out.'); process.exit(1); }, 20000);
-  try {
-    await new Promise((ok, fail) => { ws.onopen=ok; ws.onerror=fail; });
-    const response = new Promise((ok, fail) => {
-      ws.onclose=()=>fail(Error('Installed renderer disconnected.'));
-      ws.onmessage=e=>{const reply=JSON.parse(e.data); if(reply.id===1) ok(reply);};
-    });
-    ws.send(JSON.stringify({id:1,method:'Runtime.evaluate',params:{
-      expression:'('+fn.toString()+')(...'+JSON.stringify(args)+')',
-      awaitPromise:true,returnByValue:true
-    }}));
-    const reply = await response;
-    assert.ok(!reply.error && !reply.result.exceptionDetails,reply.result?.exceptionDetails?.exception?.description || 'Installed app command failed.');
-    return reply.result.result.value;
-  } finally {clearTimeout(timer);ws.close();}
+  const {runInstalledCommand} = require(path.join(path.dirname(fixturePath), 'installed-renderer.cjs'));
+  return runInstalledCommand(new WebSocket(addr.href), target.url, filename, mode, fn, args);
 }
 
 (async () => {
@@ -260,7 +247,7 @@ async function evaluate(filename, fn, args) {
     db.close();
     return;
   }
-  const value = await evaluate('index.html', appCheck, [mode, name]);
+  const value = await evaluate('index.html', appCheck, [mode, name, data]);
   assert.ok(same(value.data,data)); assert.ok(value.bot && value.chat);
   if (mode !== 'seed') { assert.equal(value.bot,botId); assert.equal(value.chat,chatId); }
   if (mode.startsWith('workspace-')) {

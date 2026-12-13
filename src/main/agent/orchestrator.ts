@@ -46,7 +46,7 @@ import { backgroundAnchor, createDelegationRepo, type AssignmentRoot, type Deleg
 import { errorResult } from '../tools/define'
 import { MAX_RESULT_CHARS, truncateText } from '../tools/registry'
 import { nativeActionId } from '../tools/action-executor'
-import { CollabError, CollabRefusal, findBot, type CollabRuntime } from './collab-tools'
+import { CollabError, CollabRefusal, collabTools, findBot, type CollabRuntime } from './collab-tools'
 import { attachmentContext, projectSelections, safeModelId, saveTurnContext } from '../store/turn-context'
 import { startOfLocalDay } from '../store/turns'
 import { comparableAssignments, comparableRoute, type JobComparison } from '../store/comparable-assignments'
@@ -96,6 +96,8 @@ interface TurnRequest {
   interactive?: boolean
   /** What started the turn: the turn log and the daily limit use it. */
   trigger: TurnTrigger
+  /** Identifies the automation that actually ran, even with other turns queued in this chat. */
+  triggerEntryId?: Id
   mustAnswer: boolean
   isWindingDown?: boolean
   inGroup: boolean
@@ -183,6 +185,14 @@ export function normalizeGroupSettings(settings: Partial<GroupSettings> | undefi
     allowBotToBot: typeof s.allowBotToBot === 'boolean' ? s.allowBotToBot : DEFAULT_GROUP_SETTINGS.allowBotToBot,
     parallel: typeof s.parallel === 'boolean' ? s.parallel : DEFAULT_GROUP_SETTINGS.parallel
   }
+}
+
+/** Share runtime wiring with callers that supply every engine without loading the default engines. */
+export function createRuntimeWithEngines(deps: RuntimeDeps, options: RuntimeOptions): Orchestrator {
+  const { store, skills, tools, bus } = deps
+  const runtime = new Orchestrator(deps, options)
+  for (const tool of collabTools({ store, skills, tools, bus, runtime })) tools.register(tool)
+  return runtime
 }
 
 export class Orchestrator implements Runtime, CollabRuntime {
@@ -392,6 +402,7 @@ export class Orchestrator implements Runtime, CollabRuntime {
 
     const outcome = await this.scheduleTurn(conversation.id, input.botId, {
       trigger: 'routine',
+      triggerEntryId: entry.id,
       mustAnswer: true,
       inGroup: false,
       chain: [],
@@ -1077,8 +1088,10 @@ export class Orchestrator implements Runtime, CollabRuntime {
       endedAt: Date.now(),
       ...(error && { error })
     })
-    const lastPost = posts.at(-1)
-    if (outcome.status === 'sent' && lastPost) bus.emit('turn:replied', { botId, conversationId, entryId: lastPost.id })
+    const lastPost = recorder.finalReply
+    if (outcome.status === 'sent' && lastPost) bus.emit('turn:replied', {
+      botId, conversationId, entryId: lastPost.id, ...(req.triggerEntryId && { triggerEntryId: req.triggerEntryId })
+    })
     return { ...outcome, turnId, ...(lateBuffer && { lateReply: secrets.redact(lateBuffer).slice(0, 4000) }) }
   }
 

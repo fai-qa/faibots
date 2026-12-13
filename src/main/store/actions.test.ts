@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { openStore } from './index'
-import { migrate, schemaVersion } from './db'
+import { migrate, schemaVersion, transaction } from './db'
 import { MIGRATIONS } from './schema'
 import { workBriefs } from './work-briefs'
 
@@ -40,10 +40,11 @@ describe('action persistence compatibility', () => {
   it('migrating from the previous version keeps a bot_context row and its session id', () => {
     const dir = mkdtempSync(join(tmpdir(), 'faibots-migration-')); directories.push(dir)
     const path = join(dir, 'test.db'); const old = new DatabaseSync(path)
-    migrate(old, MIGRATIONS.slice(0, -1))
-    old.exec('pragma foreign_keys = off')
-    old.prepare("insert into bot_context(conversation_id,bot_id,last_seen_seq,summary,summarized_up_to_seq,engine_session_id) values ('c','b',7,'sum',3,'sess-old')").run()
-    old.close()
+    try {
+      transaction(old, () => migrate(old, MIGRATIONS.slice(0, -1)))
+      old.exec('pragma foreign_keys = off')
+      old.prepare("insert into bot_context(conversation_id,bot_id,last_seen_seq,summary,summarized_up_to_seq,engine_session_id) values ('c','b',7,'sum',3,'sess-old')").run()
+    } finally { old.close() }
     const store = openStore(path, { homeDir: dir })
     try {
       expect(schemaVersion(store.db)).toBe(MIGRATIONS.length)

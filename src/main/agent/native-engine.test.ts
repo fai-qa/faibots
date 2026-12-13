@@ -1,6 +1,6 @@
 import { simulateReadableStream } from 'ai'
 import { MockLanguageModelV4 } from 'ai/test'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Entry } from '@shared/domain'
 import type { ListedModel } from '../providers/models'
 import { ProviderError } from '../providers/types'
@@ -98,6 +98,24 @@ describe('native engine', () => {
     expect(spec.system.stable).toMatch(/You are Scout \(@scout\)/)
     // Usage is summed onto the last message.
     expect(entries[3]!.meta).toMatchObject({ inputTokens: 20, outputTokens: 10 })
+    expect(h.services.bus.of('turn:replied')).toMatchObject([{ entryId: entries[3]!.id }])
+  })
+
+  it('keeps progress in the chat without announcing a reply after a dismissed question and empty final step', async () => {
+    setup()
+    const dm = h.runtime.openDm(h.bot('Scout').id)
+    const progress = 'Let me check the report period.'
+    adapter.push(callTools([{ id: 'q1', name: 'ask_user', input: { question: 'Which period?' } }], progress), say(''))
+    const run = h.send(dm.id, 'Prepare a report')
+    const question = await vi.waitFor(() => {
+      const pending = entriesOf(dm.id).find(entry => entry.meta?.userQuestion?.status === 'pending')
+      expect(pending).toBeDefined()
+      return pending!.meta!.userQuestion!
+    })
+    h.services.questions.respond({ questionId: question.id, action: 'dismiss' })
+    await run
+    expect(entriesOf(dm.id).some(entry => entry.text === progress)).toBe(true)
+    expect(h.services.bus.of('turn:replied')).toEqual([])
   })
 
   it('posts an event when the model declines or runs out of output', async () => {
@@ -331,8 +349,15 @@ describe('native engine end to end (AI SDK adapter, mock model, no network)', ()
         return { stream: simulateReadableStream({ chunks: streams.shift()! }) } as never
       }
     })
+    const catalogRequests: string[] = []
     const h = createHarness({
-      providers: { languageModel: () => () => model },
+      providers: {
+        languageModel: () => () => model,
+        fetch: async (url) => {
+          catalogRequests.push(String(url))
+          return Response.json({ data: [{ id: 'test-model' }] })
+        }
+      },
       engines: (services, providers) => ({ native: createNativeEngine({ store: services.store, providers, attachments: services.attachments }) })
     })
     try {
@@ -340,6 +365,7 @@ describe('native engine end to end (AI SDK adapter, mock model, no network)', ()
       h.bot('Helper', { description: 'Helps' })
       const dm = h.runtime.openDm(bot.id)
       await h.send(dm.id, 'who can help?')
+      expect(catalogRequests).toEqual(['http://localhost:11434/v1/models'])
       const entries = h.services.store.entries.page(dm.id, { limit: 20 }).entries
       expect(entries.map((e) => [e.kind, e.text])).toEqual([
         ['message', 'who can help?'],

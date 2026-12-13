@@ -1,8 +1,8 @@
 // Build first, then run with an existing Electron runtime via FAIBOTS_SMOKE_ELECTRON.
 // Real renderer and settings IPC; synthetic messages, no model or personal profile.
 const assert = require('node:assert/strict')
-const { spawn } = require('node:child_process')
-const { existsSync, mkdtempSync, readFileSync, writeFileSync } = require('node:fs')
+const { useProfile, finishSmoke, runElectron } = require('./fixtures/windows-electron.cjs')
+const { mkdtempSync, readFileSync, writeFileSync } = require('node:fs')
 const { tmpdir } = require('node:os')
 const { join, resolve } = require('node:path')
 const { setTimeout: delay } = require('node:timers/promises')
@@ -61,7 +61,7 @@ function runDesktop() {
   const profile = process.argv.at(-1)
   assert(profile.startsWith(join(tmpdir(), 'faibots-theme-')))
   assert(process.argv.includes(`--user-data-dir=${profile}`))
-  app.setPath('userData', profile)
+  useProfile(app, profile)
   app.setAsDefaultProtocolClient = () => { throw new Error('Theme fixture must not register protocols') }
   shell.openExternal = async () => { throw new Error('Theme fixture must not open external links') }
   delete process.env.ELECTRON_RENDERER_URL
@@ -118,7 +118,7 @@ function runDesktop() {
         writeFileSync(join(profile, 'theme-proof.json'), JSON.stringify(receipt, null, 2))
         assert.deepEqual(failures, [], 'Every sampled chat/control text must meet 4.5:1 contrast')
         view.debugger.detach()
-        app.quit()
+        finishSmoke(app)
       } catch (error) {
         writeFileSync(join(profile, 'theme-failure.json'), JSON.stringify({ error: String(error), receipt }, null, 2))
         console.error(error)
@@ -131,16 +131,9 @@ function runDesktop() {
 
 async function runSmoke() {
   assert.equal(process.platform, 'win32')
-  const electron = process.env.FAIBOTS_SMOKE_ELECTRON || join(root, 'node_modules/electron/dist/electron.exe')
-  assert(existsSync(electron), 'Set FAIBOTS_SMOKE_ELECTRON to an existing Electron runtime')
   const profile = mkdtempSync(join(tmpdir(), 'faibots-theme-'))
   console.log('Theme test profile: ' + profile)
-  const code = await new Promise((done, fail) => {
-    const child = spawn(electron, [__filename, `--user-data-dir=${profile}`, profile], { stdio: 'inherit', timeout: 90_000, windowsHide: true })
-    child.once('error', fail)
-    child.once('close', done)
-  })
-  assert.equal(code, 0, 'Native theme check failed; inspect the profile evidence above')
+  await runElectron(__filename, profile, [profile], { timeout: 90_000 })
   const proof = JSON.parse(readFileSync(join(profile, 'theme-proof.json'), 'utf8'))
   console.log(JSON.stringify({ status: 'passed', profile, cases: proof.cases.map(row => ({ theme: row.theme, system: row.system, minimumContrast: Math.min(...Object.values(row.colors).map(color => color.contrast)) })) }))
 }

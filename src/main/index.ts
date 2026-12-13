@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import type { AppSettings } from '@shared/domain'
 import type { EventBus, Services } from './contracts'
 import { buildHandlers, registerHandlers } from './ipc/handlers'
-import { createSafeStorageCipher, encryptionAvailable, notify } from './platform/electron'
+import { createSafeStorageCipher, encryptionAvailable, isChatWindowFocused, notify } from './platform/electron'
 import { createNotifier } from './platform/notifier'
 import { createActivityCompanion } from './companion/window'
 import { companionChat } from './companion/chat'
@@ -213,27 +213,21 @@ function startServices(): Services {
 
   const notifier = createNotifier({
     store: all.store,
-    isWindowFocused: () => !!mainWindow && !mainWindow.isDestroyed() && mainWindow.isFocused(),
+    redact: text => all.secrets.redact(text),
+    isWindowFocused: () => isChatWindowFocused(mainWindow),
     show: ({ title, body, urgent, conversationId }) =>
       notify({
         title,
         body,
         urgent,
+        sound: all.store.settings.get().notifications.sound,
         onClick: () => focusWindow().webContents.send('nav:focus-conversation', { conversationId })
       })
   })
   if (process.platform === 'win32') companion = createActivityCompanion({
     chat: companionChat(all),
     main: () => mainWindow, live: () => all.runtime.liveStates(), name: id => all.store.bots.get(id)?.name,
-    reply: ({ botId, conversationId, entryId }) => {
-      const chat = all.store.conversations.get(conversationId), settings = all.store.settings.get()
-      if (!chat || chat.kind === 'exchange' || !settings.notifications.enabled || !all.store.bots.get(botId)?.notify) return
-      const entry = all.store.entries.get(entryId)
-      if (!entry || entry.conversationId !== conversationId || entry.kind !== 'message' || entry.author.kind !== 'bot' ||
-          entry.author.botId !== botId || entry.isStreaming || !entry.text.trim() || entry.meta?.projectScoped ||
-          entry.meta?.selectedResultEntryId) return
-      return { unread: chat.unreadCount, text: settings.background.activityPreviews === false ? undefined : all.secrets.redact(entry.text) }
-    },
+    reply: notifier.reply,
     devUrl: app.isPackaged ? undefined : process.env['ELECTRON_RENDERER_URL'],
     open: id => {
       if (id && !all.store.conversations.get(id)) return

@@ -23,8 +23,8 @@ import { createApprovalService, createToolRegistry } from '../../tools'
 import { createUserQuestions } from '../../tools/user-questions'
 import type { EngineKind } from '../../providers/catalog'
 import type { EngineTurn, TurnEngine } from '../engine'
-import { createRuntime, type CreateRuntimeOptions } from '../index'
-import type { Orchestrator } from '../orchestrator'
+import type { CreateRuntimeOptions } from '../index'
+import { createRuntimeWithEngines, type Orchestrator } from '../orchestrator'
 
 const unused = (name: string) => () => {
   throw new Error(`${name} is not used in runtime tests`)
@@ -293,7 +293,7 @@ export function createHarness(
     enabled: true
   })
   const engine = new FakeEngine(() => services.store)
-  const runtime = createRuntime(
+  const runtime = createRuntimeWithEngines(
     { ...services, providers },
     {
       ...opts.runtime,

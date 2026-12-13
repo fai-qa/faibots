@@ -1,12 +1,13 @@
 // Rehearses database upgrades, a failure mid-migration and a restore, on disposable temp databases
-// with synthetic data only (docs/fai-qa/DATABASE.md). No real profile is ever touched.
+// with synthetic data only. No real profile is ever touched.
 import { createHash } from 'node:crypto'
-import { copyFileSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
+import { appendFileSync, copyFileSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { migrate, openDatabase, schemaVersion, transaction } from '../src/main/store/db'
+import { createVerifiedBackup, restoreVerifiedBackup } from '../src/main/store/backup'
 import { MIGRATIONS } from '../src/main/store/schema'
 
 import { PROJECT_CONTENT_SCHEMA } from '../src/main/store/project-content-schema'
@@ -47,6 +48,9 @@ const ESCALATION_VERSION = MIGRATIONS.indexOf(ESCALATION_SCHEMA) + 1
 const WORK_PAGE_VERSION = 22
 const RESULT_REQUEST_VERSION = 19
 const LATEST = MIGRATIONS.length
+// A real upgrade may flush up to LATEST WAL commits on a shared Windows disk.
+// Keep the longer budget local to these file-backed integration tests.
+const DISK_TIMEOUT = 20_000
 
 // Every user-data table, the version that introduced it, and the columns we seed and hash
 // (new columns are included only when comparing a version that already contains them).
@@ -315,11 +319,15 @@ function build(path: string, version: number): DatabaseSync {
   try {
     db.exec('pragma journal_mode = wal')
     db.exec('pragma foreign_keys = on')
-    for (let v = 1; v <= version; v++) {
-      migrate(db, MIGRATIONS.slice(0, v))
-      transaction(db, () => seed(db, v))
-    }
-    return db
+    // Build each disposable starting point with one durable commit. migrate uses
+    // nested savepoints. The upgrade or rollback being tested runs after commit.
+    transaction(db, () => {
+      for (let v = 1; v <= version; v++) {
+        migrate(db, MIGRATIONS.slice(0, v))
+        seed(db, v)
+      }
+    })
+    return track(db)
   } catch (error) {
     db.close()
     throw error
@@ -335,9 +343,11 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
 })
 
-describe('migration rehearsal (disposable data)', () => {
+describe('migration rehearsal (disposable data)', { timeout: DISK_TIMEOUT }, () => {
   it('upgrades a chain of populated versions to latest without losing or altering rows', () => {
-    const db = track(build(join(dir, 'chain.db'), LATEST - 1))
+    const db = build(join(dir, 'chain.db'), LATEST - 1)
+    expect(db.isTransaction).toBe(false)
+    expect(db.prepare('pragma synchronous').get()).toEqual({ synchronous: 2 })
     expect(schemaVersion(db)).toBe(LATEST - 1)
     const before = snapshot(db, LATEST - 1)
     for (const t of TABLES.filter((x) => x.since <= LATEST - 1)) expect(before.counts[t.name]).toBeGreaterThan(0)
@@ -357,12 +367,13 @@ describe('migration rehearsal (disposable data)', () => {
   })
 
   it('reopens the fully populated current schema without altering any user table', () => {
-    const path = join(dir, 'current.db'), db = track(build(path, LATEST))
+    const path = join(dir, 'current.db'), db = build(path, LATEST)
     const before = snapshot(db, LATEST)
     for (const table of TABLES) expect(before.counts[table.name]).toBeGreaterThan(0)
     assertClean(db)
     db.close()
     const reopened = track(openDatabase(path))
+    expect(reopened.prepare('pragma synchronous').get()).toEqual({ synchronous: 2 })
     expect(schemaVersion(reopened)).toBe(LATEST)
     expect(snapshot(reopened, LATEST)).toEqual(before)
     const fixture = `v${LATEST}`
@@ -378,7 +389,7 @@ describe('migration rehearsal (disposable data)', () => {
   })
 
   it.each(Array.from({ length: LATEST }, (_, v) => v))('upgrades from version %i to latest cleanly', (from) => {
-    const db = track(build(join(dir, `from-${from}.db`), from))
+    const db = build(join(dir, `from-${from}.db`), from)
     expect(schemaVersion(db)).toBe(from)
     const before = snapshot(db, from)
     migrate(db)
@@ -388,10 +399,11 @@ describe('migration rehearsal (disposable data)', () => {
   })
 
   it('rolls back a failing last migration, keeps data, then succeeds with the correct list', () => {
-    const db = track(build(join(dir, 'fail.db'), LATEST - 1))
+    const db = build(join(dir, 'fail.db'), LATEST - 1)
     const before = snapshot(db, LATEST - 1)
     const broken = [...MIGRATIONS.slice(0, LATEST - 1), 'create table partial_change (a integer); insert into no_such_table values (1);']
-    expect(() => migrate(db, broken)).toThrow()
+    expect(() => migrate(db, broken)).toThrow(/no such table: no_such_table/)
+    expect(db.isTransaction).toBe(false)
     expect(schemaVersion(db)).toBe(LATEST - 1)
     expect(db.prepare(`select name from sqlite_master where name = 'partial_change'`).all()).toEqual([])
     expect(snapshot(db, LATEST - 1)).toEqual(before)
@@ -482,6 +494,82 @@ describe('migration rehearsal (disposable data)', () => {
     assertClean(restored)
   })
 
+  it('refuses to back up a stale main file while a reader pins the WAL', () => {
+    const path = join(dir, 'busy.db')
+    const writer = build(path, 1)
+    writer.exec('pragma busy_timeout = 0')
+    const reader = track(new DatabaseSync(path))
+    reader.exec('begin')
+    expect(reader.prepare('select count(*) as n from bots').get()).toEqual({ n: 1 })
+    writer.exec("update bots set name = 'New committed name'")
+    expect(() => createVerifiedBackup(writer, path)).toThrow(/checkpoint/i)
+    expect(readdirSync(dir).some(f => f.includes('.backup-'))).toBe(false)
+
+    reader.exec('commit')
+    const backup = createVerifiedBackup(writer, path)
+    const copy = track(new DatabaseSync(backup.files.find(f => f.live === path)!.backup, { readOnly: true }))
+    expect(copy.prepare('select name from bots').get()).toEqual({ name: 'New committed name' })
+    assertClean(copy)
+  })
+
+  it('removes only new copies when a later sidecar backup already exists', () => {
+    const path = join(dir, 'collision.db')
+    const db = build(path, 1)
+    const existing = 'collision.db-shm.backup-repeat'
+    appendFileSync(join(dir, existing), 'preserve this file')
+    expect(() => createVerifiedBackup(db, path, { stamp: 'repeat' })).toThrow(/EEXIST/)
+    expect(readdirSync(dir).filter(name => name.includes('.backup-'))).toEqual([existing])
+    expect(readFileSync(join(dir, existing), 'utf8')).toBe('preserve this file')
+    expect(db.prepare('select count(*) as n from bots').get()).toEqual({ n: 1 })
+    assertClean(db)
+  })
+
+  it('preserves an entire prior backup when a stamp is reused', () => {
+    const path = join(dir, 'same-stamp.db')
+    const db = build(path, 1)
+    const original = createVerifiedBackup(db, path, { stamp: 'same' })
+    db.exec("update bots set name = 'Later change'")
+    expect(() => createVerifiedBackup(db, path, { stamp: 'same' })).toThrow(/EEXIST/)
+    for (const file of original.files) expect(fileHash(file.backup)).toBe(file.hash)
+    expect(db.prepare('select name from bots').get()).toEqual({ name: 'Later change' })
+  })
+
+  it.each(['', '-wal', '-shm'])('refuses a damaged db%s backup before replacing any live file', (suffix) => {
+    const path = join(dir, 'damaged.db')
+    const db = build(path, 1)
+    const backup = createVerifiedBackup(db, path)
+    db.exec("update bots set name = 'Keep the newer value'")
+    db.close()
+    const liveHash = fileHash(path)
+    expect(liveHash).not.toBe(backup.hash)
+    const damaged = backup.files.find(f => f.live === path + suffix)!
+    appendFileSync(damaged.backup, 'corruption')
+
+    expect(() => restoreVerifiedBackup(backup)).toThrow(/backup.*changed/i)
+    expect(fileHash(path)).toBe(liveHash)
+    const check = track(new DatabaseSync(path, { readOnly: true }))
+    expect(check.prepare('select name from bots').get()).toEqual({ name: 'Keep the newer value' })
+    assertClean(check)
+  })
+
+  it('stops before restore if the migration connection fails to close', () => {
+    const path = join(dir, 'still-open.db')
+    build(path, 1).close()
+    const close = vi.spyOn(DatabaseSync.prototype, 'close').mockImplementationOnce(() => {
+      throw new Error('Simulated close failure')
+    })
+    try {
+      expect(() => openDatabase(path, [...MIGRATIONS.slice(0, 2), 'select * from no_such_table'])).toThrow('Simulated close failure')
+    } finally {
+      close.mockRestore()
+    }
+    // The first upgrade committed. Replacing it with the version 1 backup
+    // while SQLite still owned the files would be unsafe.
+    const check = track(new DatabaseSync(path, { readOnly: true }))
+    expect(schemaVersion(check)).toBe(2)
+    assertClean(check)
+  })
+
   it('restores the verified backup when a migration fails, leaving the database byte-for-byte untouched', () => {
     const path = join(dir, 'failing.db')
     const db = build(path, LATEST - 1)
@@ -490,8 +578,10 @@ describe('migration rehearsal (disposable data)', () => {
     db.close()
     const preHash = fileHash(path)
 
-    const broken = [...MIGRATIONS.slice(0, LATEST - 1), 'create table partial_change (a integer); insert into no_such_table values (1);']
-    expect(() => openDatabase(path, broken)).toThrow()
+    // Commit one real migration first. Rolling back only the failing savepoint
+    // cannot restore the old version or the original bytes.
+    const broken = [...MIGRATIONS, 'create table partial_change (a integer); insert into no_such_table values (1);']
+    expect(() => openDatabase(path, broken)).toThrow(/no such table: no_such_table/)
 
     // The failed migration left nothing behind: the live file is the verified pre-upgrade copy.
     expect(fileHash(path)).toBe(preHash)

@@ -1,11 +1,10 @@
 // Exercise real IPC with synthetic data. FAIBOTS_SMOKE_ASAR selects an installer payload.
 const assert = require('node:assert/strict')
-const { spawn } = require('node:child_process')
+const { useProfile, finishSmoke, runElectron } = require('./fixtures/windows-electron.cjs')
 const { createHash } = require('node:crypto')
-const { createReadStream, existsSync, mkdirSync, mkdtempSync, statSync, writeFileSync } = require('node:fs')
+const { createReadStream, mkdtempSync, statSync, writeFileSync } = require('node:fs')
 const { tmpdir } = require('node:os')
 const { dirname, join, resolve } = require('node:path')
-const { setTimeout: delay } = require('node:timers/promises')
 const { fileURLToPath, pathToFileURL } = require('node:url')
 const { startFixture } = require('./fixtures/desktop-metrics-model.cjs')
 const { dashboardTurn, verifyDashboardAgent } = require('./fixtures/dashboard-agent.cjs')
@@ -13,7 +12,7 @@ const { checkWorkflowStudio } = require('./fixtures/workflow-studio.cjs')
 const { calendarReply, verifyCalendar } = require('./fixtures/calendar-once.cjs')
 const { questionTurn, verifyQuestions } = require('./fixtures/user-question.cjs')
 
-const { renderer, until } = require('./fixtures/windows-renderer.cjs')
+const { renderer, until, captureRendered } = require('./fixtures/windows-renderer.cjs')
 
 const root = resolve(__dirname, '..')
 const packagedAsar = process.env.FAIBOTS_SMOKE_ASAR && resolve(process.env.FAIBOTS_SMOKE_ASAR)
@@ -29,12 +28,7 @@ async function exercise(view, profile, origin) {
   const { evaluate, invoke, click, fill, select, contains, route } = renderer(view)
   async function screenshot(name, readyText) {
     await contains(readyText)
-    await Promise.race([evaluate('document.fonts.ready.then(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))'), delay(1200)])
-    // Electron's compositor can still hold the prior page after React commits the new view.
-    await delay(550)
-    await view.capturePage()
-    await delay(180)
-    writeFileSync(join(profile, name + '.png'), (await view.capturePage()).toPNG())
+    writeFileSync(join(profile, name + '.png'), await captureRendered(view, name))
   }
   const reload = async () => {
     const loaded = new Promise(done => view.once('did-finish-load', done))
@@ -129,6 +123,8 @@ async function exercise(view, profile, origin) {
   await select('Thread view', 'unread')
   await select('Thread view', 'activity')
   await route('Schedule')
+  // Today has no selectable time left at 23:59. Use a future day for the editor.
+  await click('Next week')
   await click('New routine')
   await fill('Name', routineTitle)
   await fill('Task', 'Review the fictional pickup details.')
@@ -137,6 +133,7 @@ async function exercise(view, profile, origin) {
   await contains(routineTitle)
   const savedRoutine = (await invoke('routines:list', { botId: bot.id })).find(r => r.name === routineTitle)
   assert.equal(savedRoutine?.schedule.kind, 'manual')
+  await click('Today')
   await verifyCalendar({...renderer(view),bot,screenshot,until})
   await route('Marketplace')
   await fill('Search bots', 'Inbox Signal')
@@ -168,7 +165,7 @@ function desktop() {
   assert.equal(dirname(resolve(profile)), resolve(tmpdir()))
   assert(profile.startsWith(join(tmpdir(), 'faibots-workspace-smoke-')) && process.argv.includes('--user-data-dir=' + profile))
   assert.equal(new URL(origin).hostname, '127.0.0.1')
-  app.setPath('userData', profile)
+  useProfile(app, profile)
   app.setAsDefaultProtocolClient = () => { throw Error('Unexpected protocol registration') }
   shell.openExternal = async () => { throw Error('Unexpected external account or link') }
   delete process.env.ELECTRON_RENDERER_URL
@@ -182,7 +179,7 @@ function desktop() {
         assert.equal(fileURLToPath(view.getURL()).toLowerCase(), join(appSource, 'out/renderer/index.html').toLowerCase(), 'Renderer loads from the selected build')
         const receipt = await exercise(view, profile, origin)
         console.log(JSON.stringify({ status: 'passed', profile, appSource, ...receipt }))
-        app.exit(0)
+        finishSmoke(app, true)
       } catch (error) {
         console.error(error)
         const snapshot = await view.executeJavaScript('document.body.innerText').catch(() => '')
@@ -197,12 +194,7 @@ function desktop() {
 async function smoke() {
   assert.equal(process.platform, 'win32')
   if (packagedAsar) assert(packagedAsar.toLowerCase().endsWith('.asar') && statSync(packagedAsar).isFile(), 'FAIBOTS_SMOKE_ASAR must point to the packaged ASAR file')
-  const electron = process.env.FAIBOTS_SMOKE_ELECTRON || join(root, 'node_modules/electron/dist/electron.exe')
-  assert(existsSync(electron), 'Use an existing Electron runtime via FAIBOTS_SMOKE_ELECTRON')
   const profile = mkdtempSync(join(tmpdir(), 'faibots-workspace-smoke-'))
-  const codexProfile = join(profile, 'disposable-codex')
-  mkdirSync(codexProfile)
-  writeFileSync(join(codexProfile, 'config.toml'), 'cli_auth_credentials_store = "ephemeral"\ncheck_for_update_on_startup = false\n')
   let requests = 0
   const fixture = await startFixture(messages => {
     requests++
@@ -216,15 +208,8 @@ async function smoke() {
     return output
   })
   try {
-    const code = await new Promise((done, fail) => {
-      const flags = workflowsOnly ? ['--workflows-only'] : []
-      const child = spawn(electron, [__filename, ...flags, '--user-data-dir=' + profile, profile, fixture.url], {
-        stdio: 'inherit', windowsHide: true, timeout: 160_000, env: { ...process.env, FAIBOTS_SMOKE_ELECTRON: electron, CODEX_HOME: codexProfile }
-      })
-      child.once('error', fail)
-      child.once('close', done)
-    })
-    assert.equal(code, 0, 'Native workspace smoke failed. Evidence in ' + profile)
+    const flags = workflowsOnly ? ['--workflows-only'] : []
+    await runElectron(__filename, profile, [...flags, profile, fixture.url], { timeout: 160_000 })
     assert.equal(requests, workflowsOnly ? 2 : 10, 'Exactly one full workflow model call and one isolated step call, plus eight exchanges for the full workspace suite')
     if (packagedAsar) {
       const hash = createHash('sha256')

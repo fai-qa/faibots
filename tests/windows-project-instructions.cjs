@@ -1,6 +1,6 @@
 // Review, trial, activate and roll back a project correction through the production Windows UI.
 const assert = require('node:assert/strict')
-const { spawn } = require('node:child_process')
+const { useProfile, finishSmoke, runElectron } = require('./fixtures/windows-electron.cjs')
 const { createServer } = require('node:http')
 const { mkdtempSync, mkdirSync, readFileSync, writeFileSync } = require('node:fs')
 const { tmpdir } = require('node:os')
@@ -67,7 +67,7 @@ function serverForApp() {
 
 async function stage(mode, profile, baseUrl) {
   const { app } = require('electron')
-  app.setPath('userData',profile)
+  useProfile(app, profile)
   delete process.env.ELECTRON_RENDERER_URL
   app.once('browser-window-created', (_event, window) => window.webContents.once('did-finish-load', async () => {
     const js = (source) => window.webContents.executeJavaScript(source)
@@ -129,7 +129,7 @@ async function stage(mode, profile, baseUrl) {
         assert.deepEqual((await read()).history.map((event)=>event.action),['rollback','publish'])
       }
       console.log('Project instructions UI: ' + mode + ' passed')
-      app.quit()
+      finishSmoke(app)
     } catch (err) {
       console.error(err)
       console.error(await js('document.body.innerText.slice(0,1600)'))
@@ -148,9 +148,7 @@ async function smoke() {
   try {
     const url = `http://127.0.0.1:${server.address().port}/v1`
     for (const mode of ['create','reopen']) {
-      const child = spawn(process.env.FAIBOTS_SMOKE_ELECTRON || require('electron'),[__filename,mode,profile,url],{stdio:'inherit',timeout:100_000})
-      const code = await new Promise((resolve,reject)=>{child.once('error',reject);child.once('close',resolve)})
-      assert.equal(code,0,mode)
+      await runElectron(__filename, profile, [mode, profile, url], { stage: mode, timeout: 100_000 })
     }
   } finally { server.closeAllConnections(); server.close() }
 }

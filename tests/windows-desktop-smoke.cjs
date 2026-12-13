@@ -1,6 +1,6 @@
 // Exercise the production Electron window and IPC with a deterministic loopback provider.
 const assert = require('node:assert/strict')
-const { spawn } = require('node:child_process')
+const { useProfile, finishSmoke, runElectron } = require('./fixtures/windows-electron.cjs')
 const { createHash } = require('node:crypto')
 const { mkdirSync, mkdtempSync, readFileSync, writeFileSync } = require('node:fs')
 const { createServer } = require('node:http')
@@ -277,7 +277,7 @@ async function checkSourceComparison(invoke, window, profile) {
 function runDesktop() {
   const { app } = require('electron')
   const [mode, profile, baseUrl] = process.argv.slice(-3)
-  app.setPath('userData', profile)
+  useProfile(app, profile)
   delete process.env.ELECTRON_RENDERER_URL
   app.once('browser-window-created', (_event, window) => {
     window.webContents.once('did-finish-load', async () => {
@@ -297,7 +297,7 @@ function runDesktop() {
               .then((rows) => {
                 assert.deepEqual(rows, [])
                 console.log('Final renderer read completed during Windows shutdown.')
-                app.quit()
+                finishSmoke(app)
               })
               .catch((error) => { console.error(error); app.exit(1) })
           })
@@ -306,12 +306,12 @@ function runDesktop() {
         }
         if (mode.startsWith('brief')) {
           await checkWorkBrief(invoke,window,mode,profile,baseUrl)
-          app.quit()
+          finishSmoke(app)
           return
         }
         if (mode === 'chat' || mode === 'chat-reopen') {
           await checkDirectChat(invoke, window, mode, profile, baseUrl)
-          app.quit()
+          finishSmoke(app)
           return
         }
         const proofPath = join(profile, 'smoke-proof.json')
@@ -347,7 +347,7 @@ function runDesktop() {
         if (mode === 'draft') writeFileSync(proofPath, JSON.stringify(proof))
         else assert.deepEqual(proof, JSON.parse(readFileSync(proofPath, 'utf8')))
         console.log(`Windows ${release()}, Electron ${process.versions.electron}: ${mode} passed, revision ${proof.sha256}`)
-        app.quit()
+        finishSmoke(app)
       } catch (error) {
         console.error(error)
         app.exit(1)
@@ -362,19 +362,13 @@ function runDesktop() {
 
 async function runSmoke() {
   assert.equal(process.platform, 'win32')
-  const electron = process.env.FAIBOTS_SMOKE_ELECTRON || require('electron')
   const { server, baseUrl } = await startFixture()
   try {
     for (const stages of [['chat', 'chat-reopen'], ['draft', 'reopen'], ['brief','brief-answer','brief-reopen'], ['source-comparison']]) {
       const profile = mkdtempSync(join(tmpdir(), 'faibots-desktop-'))
       mkdirSync(join(profile, 'workspaces'))
       for (const mode of stages) {
-        const exitCode = await new Promise((done, fail) => {
-          const child = spawn(electron, [__filename, mode, profile, baseUrl], { stdio: 'inherit', timeout: 65_000 })
-          child.once('error', fail)
-          child.once('close', done)
-        })
-        assert.equal(exitCode, 0, `Electron did not complete the ${mode} check`)
+        await runElectron(__filename, profile, [mode, profile, baseUrl], { stage: mode, timeout: 65_000 })
       }
     }
   } finally {

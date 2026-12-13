@@ -1,13 +1,14 @@
 // Real Windows companion, production main/preloads/renderer and loopback model in a disposable profile.
 const assert = require('node:assert/strict')
-const { spawnSync } = require('node:child_process')
-const { mkdirSync, mkdtempSync, readFileSync, writeFileSync } = require('node:fs')
+const { useProfile, finishSmoke, runElectron } = require('./fixtures/windows-electron.cjs')
+const { mkdtempSync, readFileSync, writeFileSync } = require('node:fs')
 const { tmpdir } = require('node:os')
 const { dirname, join, resolve } = require('node:path')
 const { setTimeout: delay } = require('node:timers/promises')
 const { pathToFileURL } = require('node:url')
 const { startFixture } = require('./fixtures/desktop-metrics-model.cjs')
 const { moveCompanion } = require('./fixtures/companion-dock.cjs')
+const { captureRendered } = require('./fixtures/windows-renderer.cjs')
 const root = resolve(__dirname, '..')
 const result = 'Done. The weekly delivery summary is ready for your team.'
 const quitWorkflow = 'Queued workflow at quit'
@@ -25,14 +26,21 @@ async function until(check, label) {
 }
 
 async function desktop() {
-  const { app, BrowserWindow, nativeTheme, screen, shell } = require('electron')
+  const { app, BrowserWindow, nativeTheme, Notification, screen, shell } = require('electron')
   const profile = process.argv.at(-1)
   const restore = process.argv.includes('--verify-dock')
   assert.equal(dirname(resolve(profile)), resolve(tmpdir()))
   assert(profile.startsWith(join(tmpdir(), 'faibots-companion-smoke-')) && process.argv.includes('--user-data-dir=' + profile))
-  app.setPath('userData', profile)
+  useProfile(app, profile)
   app.setAsDefaultProtocolClient = () => { throw Error('Unexpected protocol registration') }
   shell.openExternal = async () => { throw Error('Unexpected external action') }
+  // Exercise the dispatch path even on runners with toasts disabled. Inspect
+  // the Electron object without writing test messages to notification history.
+  const notifications = []
+  Notification.isSupported = () => true
+  Notification.prototype.show = function () {
+    notifications.push({ title: this.title, body: this.body, silent: this.silent })
+  }
   delete process.env.ELECTRON_RENDERER_URL
   const first = release(), second = release()
   let count = 0
@@ -56,6 +64,7 @@ async function desktop() {
     view.once('did-finish-load', async () => {
       try {
         await until(() => run('Boolean(document.querySelector(\'textarea[aria-label="Message fai"]\'))'), 'initial chat')
+        await invoke('settings:update', { notifications: { enabled: true, sound: false } })
         const provider = await invoke('providers:save', {kind:'openai-compatible',label:'Local demo',baseUrl:url,defaultModelId:'local-measure',enabled:true})
         if (restore) {
           const settings=await invoke('settings:get')
@@ -74,11 +83,16 @@ async function desktop() {
         const prefs = overlay.webContents.getLastWebPreferences()
         assert(prefs.contextIsolation && prefs.sandbox && !prefs.nodeIntegration)
         assert(overlay.isAlwaysOnTop())
+        // showInactive can finish before the renderer receives its initial state.
+        await until(() => panel(restore
+          ? 'document.querySelector("main")?.dataset.edge === "left"'
+          : 'Boolean(document.querySelector(\'.pill\') && document.querySelector(\'[aria-label^="Open Dispatch"]\'))'
+        ), 'companion contents after show')
         const area = screen.getDisplayMatching(main.getBounds()).workArea, bounds = overlay.getBounds()
         if (restore) {
           assert.deepEqual(bounds,JSON.parse(readFileSync(join(profile,'dock-smoke.json'),'utf8')),'dock restored after full process relaunch')
           assert.equal(await panel('document.querySelector("main").dataset.edge'),'left')
-          first.done();server.close();app.quit();return
+          first.done();server.close();finishSmoke(app);return
         }
         assert.equal(bounds.x + bounds.width, area.x + area.width)
         assert(await panel('Math.abs(document.querySelector(".pill").getBoundingClientRect().right-innerWidth)<1'),'visible capsule is flush right')
@@ -90,10 +104,7 @@ async function desktop() {
         assert(await panel('window.faiCompanion.open("unknown").then(()=>false,()=>true)'))
         await panel('window.eventsSeen=[];window.faiCompanion.subscribe(s=>window.eventsSeen.push(s));true')
         const capture = async name => {
-          await delay(350)
-          await overlay.webContents.capturePage()
-          await delay(150)
-          writeFileSync(join(profile,name+'.png'), (await overlay.webContents.capturePage()).toPNG())
+          writeFileSync(join(profile,name+'.png'), await captureRendered(overlay.webContents, name))
         }
         const theme = async (setting,dark,checkMainChat=false) => {
           if (setting) await invoke('settings:update',{theme:setting})
@@ -155,6 +166,9 @@ async function desktop() {
         key('Enter')
         await until(()=>panel('!!document.querySelector(".review-link")'),'full-app permission review')
         assert(!main.isVisible())
+        assert.equal(notifications.length, 1)
+        assert.equal(notifications[0].title, 'Dispatch needs your OK')
+        assert.equal(notifications[0].silent, true, 'Muted approvals must stay silent')
         await panel('document.querySelector(".full-chat").click()')
         await until(() => run('!!document.querySelector(\'textarea[aria-label="Message Dispatch"]\')'), 'explicit full-chat routing')
         assert(main.isVisible())
@@ -164,6 +178,7 @@ async function desktop() {
         main.hide()
         await invoke('approval:resolve',{approvalId:pending.approval.approvalId,decision:'allow_once'})
         await until(() => panel('document.querySelector(".excerpt")?.textContent === ' + JSON.stringify(result)), 'actual completed reply')
+        assert.deepEqual(notifications.slice(1), [{ title: 'Dispatch replied', body: result, silent: true }])
         assert(await panel('window.eventsSeen.some(s=>s.items.some(i=>i.detail==="Saving a dashboard card"))'))
         assert(!(await panel('JSON.stringify(window.eventsSeen.filter(s=>!s.chat))')).includes(secretQuestion))
         assert(!main.isVisible(), 'Background completion does not raise the chat')
@@ -204,6 +219,7 @@ async function desktop() {
         second.done()
         await until(() => panel('document.querySelector(".excerpt")?.textContent === "Reply ready"'), 'completion with previews disabled')
         assert(!(await panel('document.body.textContent')).includes('Confidential'))
+        assert.deepEqual(notifications.slice(2), [{ title: 'Dispatch replied', body: 'Open faibots to read the reply.', silent: true }])
         await invoke('bots:update',{id:specialist.id,patch:{notify:false}})
         await until(()=>!popup(),'muted bot disappears from desktop')
         await invoke('bots:update',{id:specialist.id,patch:{notify:true}})
@@ -240,7 +256,7 @@ async function desktop() {
         await until(async()=> (await invoke('conv:entries',{conversationId:chat.id})).entries.some(e=>e.trigger?.runId===queued.id),'workflow queued behind held ordinary turn')
         assert.equal(count,9,'The queued workflow must not reach the model')
         server.close()
-        app.quit()
+        finishSmoke(app)
       } catch (error) {
         console.error(error)
         const w = popup()
@@ -253,17 +269,10 @@ async function desktop() {
   await import(pathToFileURL(join(root,'out/main/index.js')).href)
 }
 
-if (process.versions.electron) desktop().catch(error => { console.error(error); require('electron').app.exit(1) })
-else {
-  const electron = process.env.FAIBOTS_SMOKE_ELECTRON || join(root,'node_modules/electron/dist/electron.exe')
+async function smoke() {
   const profile = mkdtempSync(join(tmpdir(),'faibots-companion-smoke-'))
-  const codexHome = join(profile,'disposable-codex')
-  mkdirSync(codexHome)
-  writeFileSync(join(codexHome,'config.toml'),'cli_auth_credentials_store = "ephemeral"\ncheck_for_update_on_startup = false\n')
-  for (const flags of [[],['--verify-dock']]) {
-    const child=spawnSync(electron,[__filename,'--user-data-dir='+profile,...flags,profile],{stdio:'inherit',windowsHide:true,timeout:95_000,env:{...process.env,FAIBOTS_SMOKE_ELECTRON:electron,CODEX_HOME:codexHome}})
-    if (child.error) throw child.error
-    assert.equal(child.status,0,'Native companion evidence in '+profile)
+  for (const flags of [[], ['--verify-dock']]) {
+    await runElectron(__filename, profile, [...flags, profile], { stage: flags.length ? 'restore' : 'initial', timeout: 95_000 })
   }
   const { DatabaseSync } = require('node:sqlite')
   const db = new DatabaseSync(join(profile,'faibots.db'),{readOnly:true})
@@ -273,3 +282,6 @@ else {
   } finally { db.close() }
   console.log(JSON.stringify({status:'passed',profile,window:'fai compact chat',checks:['no passive focus theft','private preload','hidden main window','compact chat history, keyboard and questions','full-chat permission review','recent launcher and individual group dismissal','mute, preview and reset privacy','light, dark and system match the main chat','queued workflow and pending question settled on quit']}))
 }
+
+if (process.versions.electron) desktop().catch(error => { console.error(error); require('electron').app.exit(1) })
+else smoke().catch(error => { console.error(error); process.exitCode = 1 })

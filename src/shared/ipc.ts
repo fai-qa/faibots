@@ -278,7 +278,7 @@ export interface EventMap {
   'conv:deleted': { conversationId: Id }
   'bot:state': { state: BotLiveState }
   /** Successful assistant post at the end of its turn. IDs only. */
-  'turn:replied': { botId: Id; conversationId: Id; entryId: Id }
+  'turn:replied': { botId: Id; conversationId: Id; entryId: Id; triggerEntryId?: Id }
   'bots:changed': { bots: Bot[] }
   'skills:changed': { at: number }
   /** A bot's memory changed (the bot used update_memory, or the user edited it). */

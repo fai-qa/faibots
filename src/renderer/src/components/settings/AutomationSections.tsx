@@ -31,7 +31,7 @@ export function BackgroundSection() {
           <Toggle label="Desktop activity companion" checked={bg.activityCompanion !== false}
             onChange={activityCompanion => void saveSettings({ background: { ...bg, activityCompanion } })} />
         </SettingRow>}
-        {windows && bg.activityCompanion !== false && <SettingRow title="Reply previews on the desktop" description="Briefly show the opening words of a completed reply beside fai. Private project replies stay in the app.">
+        {windows && <SettingRow title="Reply previews on the desktop" description="Show the opening words of a completed reply in notifications and beside fai. Private project replies stay in the app.">
           <Toggle label="Reply previews on the desktop" checked={bg.activityPreviews !== false}
             onChange={activityPreviews => void saveSettings({ background: { ...bg, activityPreviews } })} />
         </SettingRow>}
