@@ -7,4 +7,6 @@
 - **Tool Call Card (Clean)** by affectUI is integrated into chat tool calls under the [included MIT license](affectui-MIT.txt).
 - **unpdf** reads PDF text on the device. Its package includes its MIT license and the licenses for its bundled PDF.js and image decoders in `dist/licenses/`. The Windows distribution includes those files under `resources/app.asar.unpacked/node_modules/unpdf/`.
 
+- **docx** and **PptxGenJS** create Word and PowerPoint files locally. Windows distributions include their MIT notices and notices for dependencies including **fflate**, **JSZip** (used under MIT) and **pako**.
+
 Packages in `package-lock.json` retain their own licenses. See the packages' notices when preparing a binary distribution.

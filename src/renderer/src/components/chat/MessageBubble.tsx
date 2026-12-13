@@ -2,7 +2,7 @@ import clsx from 'clsx'
 import { bubbleStyle } from './bubble-style'
 import { useEffect, useState } from 'react'
 import { invoke, on } from '../../lib/bridge'
-import { CircleAlert, Copy, CornerUpLeft, FileText, Image as ImageIcon, RotateCcw } from 'lucide-react'
+import { CircleAlert, Copy, CornerUpLeft, Download, FileText, Image as ImageIcon, RotateCcw } from 'lucide-react'
 import type { Conversation, Entry } from '@shared/domain'
 import { lastActivityLabel, liveKey, useData } from '../../store/data'
 import { activityLabel } from '../../lib/activity'
@@ -10,6 +10,10 @@ import { setDraft, useUi } from '../../store/ui'
 import { resend } from '../../store/actions'
 import { formatBytes, formatFull, plainPreview } from '../../lib/format'
 import { Markdown } from './Markdown'
+import { maskShareCredentials } from './chat-share'
+import { Dialog } from '../ui/Dialog'
+import { ExportButtons } from '../ui/ExportButtons'
+import { Field, TextArea } from '../ui/Field'
 
 export function AttachmentChips({ entry, onInk }: { entry: Entry; onInk?: boolean }) {
   if (!entry.attachments.length) return null
@@ -101,6 +105,7 @@ export function MessageBubble({
   const pending = entry.id.startsWith('local-') && !failed
   const empty = entry.isStreaming && !entry.text
   const readOnly = conv.kind === 'exchange'
+  const [review, setReview] = useState<string>()
 
   const reply = () => {
     const key = conv.id
@@ -139,16 +144,31 @@ export function MessageBubble({
       {!empty && !pending && (
         <div
           className={clsx(
-            'absolute -top-3 z-10 hidden items-center gap-0.5 rounded-lg border border-line bg-elevated p-0.5 shadow-pop group-hover/msg:flex',
+            'pointer-events-none absolute -top-3 z-10 flex items-center gap-0.5 rounded-lg border border-line bg-elevated p-0.5 opacity-0 shadow-pop group-hover/msg:pointer-events-auto group-hover/msg:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100',
             isUser ? 'right-2' : 'left-2'
           )}
           role="toolbar"
           aria-label="Message actions"
         >
           <ActionButton label="Copy" icon={Copy} onClick={() => void navigator.clipboard?.writeText(entry.text)} />
+          {entry.kind === 'message' && entry.author.kind === 'bot' && !entry.isStreaming && entry.text.trim() &&
+            <ActionButton label="Export reply" icon={Download} onClick={() => setReview(maskShareCredentials(entry.text))} />}
           {!readOnly && <ActionButton label="Reply" icon={CornerUpLeft} onClick={reply} />}
         </div>
       )}
+      {review !== undefined && <Dialog title="Export reply" width={670} onClose={() => setReview(undefined)}
+        description="Only this text goes into the file. Masking can miss credentials. Check for keys, passwords and private details before saving offline.">
+        <div className="space-y-4">
+          <Field label="Review and edit">
+            <TextArea aria-label="Reply to export" rows={11} value={review} onChange={event => setReview(event.target.value)} />
+          </Field>
+          <ExportButtons disabled={!review.trim()} source={() => {
+            const text = maskShareCredentials(review)
+            setReview(text)
+            return text
+          }} />
+        </div>
+      </Dialog>}
     </div>
   )
 }
