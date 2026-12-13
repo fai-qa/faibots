@@ -1,7 +1,9 @@
 import { VOICE_RATE, VOICE_SECONDS } from '@shared/voice'
 
+const SHORT_RECORDING = 'Hold a little longer and speak after Listening appears.'
+
 export function toPcm(samples: Float32Array): ArrayBuffer {
-  if (samples.length < VOICE_RATE / 3) throw new Error('Hold a little longer and speak after Listening appears.')
+  if (samples.length < VOICE_RATE / 3) throw new Error(SHORT_RECORDING)
   if (samples.length > VOICE_SECONDS * VOICE_RATE) throw new Error('Try a shorter message.')
   const pcm = new Int16Array(samples.length)
   let audible = 0
@@ -53,8 +55,11 @@ export async function openMicrophone(signal: AbortSignal, interrupted: () => voi
         release()
         await stopped
         signal.throwIfAborted()
+        if (!chunks.length) throw new Error(SHORT_RECORDING)
         const bytes = await new Blob(chunks).arrayBuffer()
-        const audio = await new OfflineAudioContext(1, 1, VOICE_RATE).decodeAudioData(bytes)
+        // A quick tap can yield only a WebM header and no decodable audio frames.
+        const context = new OfflineAudioContext(1, 1, VOICE_RATE)
+        const audio = await context.decodeAudioData(bytes).catch(() => { throw new Error(SHORT_RECORDING) })
         signal.throwIfAborted()
         return toPcm(audio.getChannelData(0))
       }

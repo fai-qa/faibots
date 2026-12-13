@@ -39,6 +39,27 @@ it('stops hardware before awaiting the final webm chunk, then cancels pending de
   expect(stop).toHaveBeenCalledOnce()
 })
 
+it.each([0, 1])('gives retry instructions for a %i-byte recording', async size => {
+  const stop = vi.fn()
+  const decodeAudioData = vi.fn(async () => { throw new Error('Unable to decode audio data') })
+  vi.stubGlobal('navigator', { mediaDevices: { getUserMedia: async () => ({ getTracks: () => [{ stop }] }) } })
+  vi.stubGlobal('MediaRecorder', class {
+    state = 'recording'
+    ondataavailable = (_event: { data: Blob }) => {}
+    onstop = () => {}
+    start() {}
+    stop() {
+      this.ondataavailable({ data: new Blob([new ArrayBuffer(size)]) })
+      this.onstop()
+    }
+  })
+  vi.stubGlobal('OfflineAudioContext', class { decodeAudioData = decodeAudioData })
+  const capture = await openMicrophone(new AbortController().signal, vi.fn())
+  await expect(capture.finish()).rejects.toThrow(/Hold a little longer/)
+  expect(stop).toHaveBeenCalledOnce()
+  expect(decodeAudioData).toHaveBeenCalledTimes(size)
+})
+
 it('clamps signal to signed mono samples and rejects silence', () => {
   const samples = new Float32Array(16_000)
   expect(() => toPcm(samples)).toThrow(/hear/)

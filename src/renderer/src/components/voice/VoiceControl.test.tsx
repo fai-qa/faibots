@@ -37,6 +37,7 @@ async function enable(autoSend = false) {
 beforeEach(async () => {
   vi.resetAllMocks()
   const doc = installTestDom()
+  Object.defineProperty(doc, 'oninput', { value: null, configurable: true })
   const create = doc.createElement.bind(doc)
   vi.spyOn(doc, 'createElement').mockImplementation(tag => {
     const node = create(tag)
@@ -95,6 +96,21 @@ it('starts off, ignores repeated presses and waits for review before sending a s
   await click('Turn off voice')
   await press('keydown')
   expect(openMicrophone).toHaveBeenCalledOnce()
+})
+
+it('keeps an erased review open on Enter without sending blank text', async () => {
+  await enable()
+  await press('keydown')
+  await press('keyup')
+  const input = host.querySelector('textarea')!
+  await act(async () => {
+    input.value = '  '
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  expect(button('Send to fai').hasAttribute('disabled')).toBe(true)
+  await act(async () => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })) })
+  expect(host.textContent).toContain('Review your message')
+  expect(api.send).not.toHaveBeenCalled()
 })
 
 it('only auto-sends confident speech with explicit opt-in, and can interrupt the answer', async () => {
@@ -195,4 +211,22 @@ it('never starts capture or enables the shortcut without a desktop recognizer', 
   expect(button('Enable voice').hasAttribute('disabled')).toBe(true)
   expect(document.body.textContent).toContain('No desktop speech')
   expect(openMicrophone).not.toHaveBeenCalled()
+})
+
+it('requires an explicit replacement when Windows no longer has the saved speech language', async () => {
+  await enable()
+  api.languages.mockResolvedValueOnce([{ locale: 'fr-FR', label: 'French', canSpeak: false }])
+  await click('Voice settings')
+  expect(button('Save').hasAttribute('disabled')).toBe(true)
+  expect(document.body.textContent).toContain('no longer available')
+  const select = document.body.querySelector('select')!
+  await act(async () => {
+    select.value = 'fr-FR'
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+  expect(button('Save').hasAttribute('disabled')).toBe(false)
+  await click('Save')
+  await press('keydown')
+  await press('keyup')
+  expect(api.transcribe).toHaveBeenCalledExactlyOnceWith(expect.any(ArrayBuffer), 'fr-FR')
 })

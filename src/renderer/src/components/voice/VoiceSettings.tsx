@@ -35,14 +35,14 @@ export function VoiceSettings({ api, current, close, apply }: {
   const [readAloud, setReadAloud] = useState(current?.readAloud ?? true)
   const [autoSend, setAutoSend] = useState(current?.autoSend ?? false)
   const [failed, setFailed] = useState(false)
-  const selected = languages?.find(item => item.locale === locale) ?? languages?.[0]
+  const selected = languages?.find(item => item.locale === locale)
 
   useEffect(() => {
     let closed = false
     void api.languages().then(items => {
       if (closed) return
       setLanguages(items)
-      if (!current) setLocale(items.find(item => item.locale === navigator.language)?.locale)
+      if (!current) setLocale(items.find(item => item.locale === navigator.language)?.locale ?? items[0]?.locale)
     }, () => { if (!closed) setFailed(true) })
     return () => { closed = true; void api.cancel().catch(() => {}) }
   }, [api, current])
@@ -69,9 +69,11 @@ export function VoiceSettings({ api, current, close, apply }: {
       <Segmented label="Voice shortcut" value={shortcut} onChange={setShortcut}
         options={[{ value: 'Ctrl+Space', label: 'Ctrl+Space' }, { value: 'F8', label: 'F8' }]} />
     </SettingRow>
-    {selected ? <Field label="Windows speech language">
-      <Select value={selected.locale} onChange={event => setLocale(event.target.value)}>
-        {languages?.map(item => <option key={item.locale} value={item.locale}>{item.label}</option>)}
+    {languages?.length ? <Field label="Windows speech language"
+      hint={!selected ? 'Your saved speech language is no longer available. Choose another language to continue.' : undefined}>
+      <Select value={selected?.locale ?? ''} onChange={event => setLocale(event.target.value)}>
+        {!selected && <option value="" disabled>Choose a speech language</option>}
+        {languages.map(item => <option key={item.locale} value={item.locale}>{item.label}</option>)}
       </Select>
     </Field> : <p role="status" className="my-2 text-ui text-fg-2">
       {failed ? 'Windows speech could not start. Check that Windows PowerShell and desktop speech are available.'

@@ -13,7 +13,7 @@ The arrow beside the microphone opens **Voice settings**. **Turn off voice** rem
 
 **Send on release** is off by default. Turn it on to send a confident transcription immediately. If Windows is less certain, fai still asks you to review the text. Recognition can get names, numbers or instructions wrong even with high confidence. Leave review on for important requests.
 
-**Read replies aloud** is on by default when a matching local voice is available. People nearby can hear the reply. Turn this off for private conversations. Long answers start with a short excerpt. Code, project-specific content and some possible credentials stay on screen. These checks cannot identify every sensitive detail.
+**Read replies aloud** is on by default when a matching local voice is available. People nearby can hear the reply. Turn this off for private conversations. Long answers start with a short excerpt. Code, project-specific content and some possible credentials stay on screen. Replies with five or more digits in a row, even across spaces or punctuation, also stay on screen. This can include dates. These checks cannot identify every sensitive detail.
 
 ## What stays on your device
 

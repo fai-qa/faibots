@@ -78,6 +78,12 @@ describe('voice through the normal chat runtime', () => {
     expect(synthesize).not.toHaveBeenCalled()
   })
 
+  it('keeps a formatted identifier out of speech synthesis even after a complete reply', async () => {
+    h.engine.otherwise(api => api.say('Your number is **123**-45-6789.'))
+    expect((await voice.send(message)).kind).toBe('private')
+    expect(synthesize).not.toHaveBeenCalled()
+  })
+
   it('keeps failed turns silent even if text has already streamed', async () => {
     h.engine.otherwise(api => { api.say('A partial reply'); throw new Error('test failure') })
     expect((await voice.send(message)).kind).toBe('sent')
@@ -123,4 +129,20 @@ it('avoids reading code, links, personal identifiers and long content', () => {
     expect(spokenText(value)).toBe('')
   }
   expect(spokenText('A short sentence. '.repeat(100)).length).toBeLessThanOrEqual(650)
+})
+
+it('treats grouped decimal digits as a number without combining numbers separated by words', () => {
+  for (const number of ['123-45-6789', '1234 5678 9012 3456', '1234‑5678‑9012‑3456', '١٢٣–٤٥–٦٧٨٩',
+    '١٢٣٤\u202f٥٦٧٨\u202f٩٠١٢\u202f٣٤٥٦', '١٢٣٬٤٥٦', '(012) 345.6789', '1 ٢ 3 ४ 5', '12**3**45']) {
+    expect(spokenText(number)).toBe('')
+  }
+  expect(spokenText('There were 12 orders in 2025.')).toBe('There were 12 orders in 2025.')
+})
+
+it('keeps a complete final character at the boundary of text without spaces', () => {
+  for (const length of [563, 564]) {
+    const lead = '界'.repeat(length)
+    const excerpt = spokenText(lead + '🌳' + '界'.repeat(100))
+    expect(excerpt).toBe(lead + (length === 563 ? '🌳' : '') + '… Read the rest in chat.')
+  }
 })

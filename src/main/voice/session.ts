@@ -8,14 +8,18 @@ import { windowsSpeech } from './windows-speech'
 
 // Conservative, bounded readout. Formatted code, addresses and possible secrets stay on screen.
 export function spokenText(value: string): string {
-  if (value.length > 16_000 || /[`<>@]|https?:|www\.|\b[A-Z]:\\|\p{Nd}{5}|[a-z\p{Nd}_-]{28}/iu.test(value) ||
+  if (value.length > 16_000 || /[`<>@]|https?:|www\.|\b[A-Z]:\\|[a-z\p{Nd}_-]{28}/iu.test(value) ||
       /\b(?:sk-|gh[pousr]_|github_pat_|xox[baprs]-)|\b(?:bearer|password|passcode|pin|otp|credentials?|confidential)\b/i.test(value) ||
       /\b(?:(?:client|access|refresh)?[_ -]?(?:secret|token)s?|verification code|api[_ -]?key|private key|recovery phrase)\b/i.test(value)) return ''
   const plain = value.replace(/[*_#~|]/g, '').replace(/\s+/g, ' ').trim()
+  // Count five decimal digits even across grouping punctuation, spaces and direction marks.
+  if (/\p{Nd}(?:[\s\p{P}\p{Cf}−]*\p{Nd}){4}/u.test(plain)) return ''
   if (plain.length <= 600) return plain
-  const start = plain.slice(0, 565)
+  const start = plain.slice(0, 565).replace(/[\uD800-\uDBFF]$/, '')
   const cut = Math.max(start.lastIndexOf('. '), start.lastIndexOf('! '), start.lastIndexOf('? '))
-  return (cut > 100 ? start.slice(0, cut + 1) : start.slice(0, start.lastIndexOf(' ')) + '…') + ' Read the rest in chat.'
+  const space = start.lastIndexOf(' ')
+  const excerpt = cut > 100 ? start.slice(0, cut + 1) : (space < 0 ? start : start.slice(0, space)) + '…'
+  return excerpt + ' Read the rest in chat.'
 }
 
 type VoiceServices = Pick<Services, 'store' | 'secrets' | 'runtime'>
