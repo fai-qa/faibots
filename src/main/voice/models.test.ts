@@ -1,5 +1,5 @@
 import { writeFileSync } from 'node:fs'
-import { mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, readFile, readdir, rename, rm, symlink, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -8,13 +8,14 @@ import { VoiceModels } from './models'
 // Tiny fixtures exercise real hashing, streaming, staging and publication without
 // network access or injecting a model name, URL or checksum through the product API.
 vi.mock('@shared/voice', () => ({ MODEL_BYTES: { fast: 5, accurate: 8 } }))
+const hashed = vi.hoisted(() => vi.fn())
 vi.mock('node:crypto', async original => {
   const { createHash } = await original<typeof import('node:crypto')>()
   const fixture = createHash('sha256').update('model').digest('hex')
   return { createHash(algorithm: string) {
     const hash = createHash(algorithm)
     return {
-      update: (chunk: Buffer) => hash.update(chunk),
+      update: (chunk: Buffer) => { hashed(chunk.length); return hash.update(chunk) },
       digest: () => {
         const hex = hash.digest('hex')
         return hex === fixture ? '60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe' : hex
@@ -39,6 +40,7 @@ describe('local speech model storage', () => {
     dir = join(root, 'voice-models')
     path = join(dir, 'ggml-base.bin')
     models = new VoiceModels(root)
+    hashed.mockReset()
     free.bytes = 1024 * 1024 * 1024
     vi.stubGlobal('fetch', fetchModel.mockReset())
     progress.mockReset()
@@ -47,6 +49,80 @@ describe('local speech model storage', () => {
     vi.useRealTimers()
     vi.unstubAllGlobals()
     await rm(root, { recursive: true, force: true })
+  })
+
+  it('hashes the download once, reuses it for setup and speech, then checks again in a fresh session', async () => {
+    fetchModel.mockResolvedValueOnce(new Response('model'))
+    await models.download('fast', signal, progress)
+    expect(await models.installed('fast', signal)).toBe(true)
+    expect(await models.readyPath('fast', signal)).toBe(path)
+    await models.download('fast', signal, progress)
+    expect(hashed.mock.calls).toEqual([[5]])
+    const next = new VoiceModels(root)
+    await Promise.all([next.installed('fast', signal), next.readyPath('fast', signal)])
+    expect(hashed.mock.calls).toEqual([[5], [5]])
+    expect(fetchModel).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(['in place', 'replacement'])('detects a same-size edit %s even with a restored modification time', async edit => {
+    await mkdir(dir)
+    const fixed = new Date('2021-01-01T00:00:00Z')
+    await writeFile(path, 'model')
+    await utimes(path, fixed, fixed)
+    await models.readyPath('fast', signal)
+    expect(await models.installed('fast', signal)).toBe(true)
+    expect(hashed).toHaveBeenCalledOnce()
+    if (edit === 'replacement') await rename(path, path + '.old')
+    await writeFile(path, 'alter')
+    await utimes(path, fixed, fixed)
+    await expect(models.readyPath('fast', signal)).rejects.toMatchObject({ code: 'integrity' })
+    expect(hashed).toHaveBeenCalledTimes(2)
+    await writeFile(path, 'model')
+    expect(await models.installed('fast', signal)).toBe(true)
+    expect(await models.readyPath('fast', signal)).toBe(path)
+    expect(hashed).toHaveBeenCalledTimes(3)
+    expect(fetchModel).not.toHaveBeenCalled()
+  })
+
+  it('does not cache a file changed during hashing, an interrupted check or an invalid size', async () => {
+    await mkdir(dir)
+    await writeFile(path, 'model')
+    hashed.mockImplementationOnce(() => writeFileSync(path, 'other'))
+    await expect(models.readyPath('fast', signal)).rejects.toMatchObject({ code: 'integrity' })
+    const controller = new AbortController()
+    await writeFile(path, 'model')
+    hashed.mockImplementationOnce(() => controller.abort())
+    await expect(models.readyPath('fast', controller.signal)).rejects.toMatchObject({ code: 'cancelled' })
+    expect(await models.readyPath('fast', signal)).toBe(path)
+    expect(hashed).toHaveBeenCalledTimes(3)
+    await writeFile(path, 'bad')
+    expect(await models.installed('fast', signal)).toBe(false)
+    await rm(path)
+    await expect(models.readyPath('fast', signal)).rejects.toMatchObject({ code: 'missing' })
+  })
+
+  it('keeps concurrent checks independent when the first reader is cancelled', async () => {
+    await mkdir(dir)
+    await writeFile(path, 'model')
+    const first = new AbortController()
+    hashed.mockImplementationOnce(() => first.abort())
+    await Promise.all([
+      expect(models.readyPath('fast', first.signal)).rejects.toMatchObject({ code: 'cancelled' }),
+      expect(models.readyPath('fast', signal)).resolves.toBe(path),
+      expect(models.readyPath('fast', signal)).resolves.toBe(path)
+    ])
+    expect(hashed).toHaveBeenCalledTimes(2)
+  })
+
+  it('rejects a directory replaced by a junction even if it points to the verified file', async () => {
+    await mkdir(dir)
+    await writeFile(path, 'model')
+    expect(await models.readyPath('fast', signal)).toBe(path)
+    const other = join(root, 'renamed')
+    await rename(dir, other)
+    await symlink(other, dir, 'junction')
+    await expect(models.readyPath('fast', signal)).rejects.toMatchObject({ code: 'disk' })
+    expect(hashed).toHaveBeenCalledOnce()
   })
 
   it('fetches a fixed revision anonymously, replaces a stale partial, then works offline across restarts', async () => {
