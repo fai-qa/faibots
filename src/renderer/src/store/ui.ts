@@ -49,6 +49,8 @@ export interface UiState {
   sidebarOverlayOpen: boolean
   avatarEditorBotId: Id | null
   drafts: Record<string, Draft>
+  /** A chat being opened owns the submitted draft until the send is accepted. */
+  openingDraft?: Draft
   toasts: Toast[]
   confirm: ConfirmRequest | null
   /** Bumped to ask a component to take focus. */
@@ -103,8 +105,8 @@ function flushDraftsAndLayout() {
   if (saveTimer === undefined) return
   clearTimeout(saveTimer)
   saveTimer = undefined
-  const { lastSettingsSection, drafts, compactSidebar, detailsOpen } = useUi.getState()
-  const data: Persisted = { lastSettingsSection, drafts, compactSidebar, detailsOpen }
+  const { lastSettingsSection, drafts, compactSidebar, detailsOpen, openingDraft } = useUi.getState()
+  const data: Persisted = { lastSettingsSection, drafts: openingDraft ? { 'new-chat': openingDraft, ...drafts } : drafts, compactSidebar, detailsOpen }
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(data))
   } catch {
@@ -112,7 +114,7 @@ function flushDraftsAndLayout() {
   }
 }
 useUi.subscribe((s, previous) => {
-  if (s.drafts === previous.drafts && s.lastSettingsSection === previous.lastSettingsSection &&
+  if (s.drafts === previous.drafts && s.openingDraft === previous.openingDraft && s.lastSettingsSection === previous.lastSettingsSection &&
       s.compactSidebar === previous.compactSidebar && s.detailsOpen === previous.detailsOpen) return
   clearTimeout(saveTimer)
   saveTimer = setTimeout(flushDraftsAndLayout, 300)

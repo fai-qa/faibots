@@ -24,7 +24,9 @@ export function NewChatView() {
   const [query, setQuery] = useState('')
   const [highlight, setHighlight] = useState<number | null>(null)
   const [groupName, setGroupName] = useState('')
-  const [creating, setCreating] = useState(false)
+  const [starting, setCreating] = useState(false)
+  const openingDraft = useUi(s => s.openingDraft)
+  const creating = starting || !!openingDraft
   const inputRef = useRef<HTMLInputElement>(null)
 
   const pickedBots = picked.map((id) => botMap.get(id)).filter((b): b is Bot => !!b)
@@ -66,16 +68,18 @@ export function NewChatView() {
 
   const start = async (draft?: Draft, team?: import('@shared/team').TeamRequest) => {
     const unavailable = () => picked.some(id => availabilityIssue(useData.getState().botMap.get(id)))
-    if (creating || !pickedBots.length || tooMany || unavailable()) {
-      if (draft) setDraft('new-chat', draft)
-      return false
-    }
+    if (creating || !pickedBots.length || tooMany || unavailable()) return false
     setCreating(true)
+    let accepted = false
+    if (draft) useUi.setState(s => {
+      const drafts = { ...s.drafts }
+      delete drafts['new-chat']
+      return { drafts, openingDraft: draft }
+    })
     try {
       const conv = pickedBots.length === 1 ? await openDmWith(pickedBots[0]!) : await createGroup(picked, groupName.trim() || undefined)
       if (!conv || unavailable()) {
         // A selected recipient may have been paused or removed while opening the chat.
-        if (draft) setDraft('new-chat', draft)
         return false
       }
       navigate({ kind: 'conversation', id: conv.id })
@@ -83,8 +87,13 @@ export function NewChatView() {
         if (useUi.getState().drafts[conv.id]) return false
         setDraft(conv.id, draft)
       }
+      accepted = true
       return true
     } finally {
+      if (draft) useUi.setState(s => ({
+        openingDraft: undefined,
+        drafts: accepted ? s.drafts : { 'new-chat': draft, ...s.drafts }
+      }))
       setCreating(false)
     }
   }
