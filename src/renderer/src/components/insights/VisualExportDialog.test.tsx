@@ -1,0 +1,55 @@
+import { act } from 'react'
+import { expect, it, vi } from 'vitest'
+import { installTestDom } from '../chat/test-dom'
+import { comparisonExample } from './chart-editor'
+import { VisualExportDialog } from './VisualExportDialog'
+
+const download = vi.hoisted(() => vi.fn())
+vi.mock('./visual-download', async importOriginal => ({
+  ...await importOriginal<typeof import('./visual-download')>(), downloadVisual: download
+}))
+
+it('previews a copy, blocks incomplete edits, preserves drafts across layouts and retries failed exports', async () => {
+  installTestDom()
+  const { createRoot } = await import('react-dom/client')
+  const root = createRoot(document.createElement('div'))
+  const source = { title: 'Dispatch Q2', chart: structuredClone(comparisonExample) }
+  const find = (name: string) => [...document.body.querySelectorAll('button')].find(button =>
+    button.textContent === name || button.getAttribute('aria-label') === name)!
+  const click = async (name: string) => {
+    const button = find(name)
+    expect(button, name).toBeDefined()
+    await act(async () => { button.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
+  }
+  try {
+    await act(async () => root.render(<VisualExportDialog source={source} onClose={() => {}} />))
+    expect(download).not.toHaveBeenCalled()
+    await click('Composition')
+    expect(document.body.textContent).toContain('one complete series')
+    expect(find('Export PNG').hasAttribute('disabled')).toBe(true)
+    await click('Remove series 2')
+    expect(find('Export PNG').hasAttribute('disabled')).toBe(false)
+    await click('Process')
+    await click('Add step')
+    expect(document.body.textContent).toContain('Name every step')
+    expect(find('Export PowerPoint').hasAttribute('disabled')).toBe(true)
+    await click('Remove step 4')
+    await click('Timeline')
+    await click('Enlarge')
+    await click('Back to editor')
+    await click('Chart')
+    expect(find('Composition').getAttribute('aria-pressed')).toBe('true')
+    await click('Paste table')
+    expect(find('Export Word').hasAttribute('disabled')).toBe(true)
+    await click('Cancel paste')
+    download.mockRejectedValueOnce(new Error('Encoding failed')).mockResolvedValueOnce('Dispatch Q2.svg')
+    await click('Export PNG')
+    expect(document.body.textContent).toContain('Encoding failed')
+    await click('Export SVG')
+    expect(document.body.textContent).toContain('Download requested for Dispatch Q2.svg')
+    expect(download).toHaveBeenCalledTimes(2)
+    expect(download.mock.calls[1]![0].description).toContain('Planned 60')
+    expect(download.mock.calls[1]![0].description).not.toContain('Delivered')
+    expect(source.chart).toEqual(comparisonExample)
+  } finally { await act(async () => root.unmount()) }
+})

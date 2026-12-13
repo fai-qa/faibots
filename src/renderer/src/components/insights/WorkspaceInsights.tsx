@@ -1,4 +1,4 @@
-import { FileOutput, FileSpreadsheet, ListFilter, ArrowRight, CalendarClock, ChartColumn, Columns2, Maximize2, MessageSquare, PanelsTopLeft, Pencil, Plus, Trash2 } from 'lucide-react'
+import { FileOutput, FileSpreadsheet, ListFilter, ArrowRight, CalendarClock, ChartColumn, Columns2, Download, Maximize2, MessageSquare, PanelsTopLeft, Pencil, Plus, Trash2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { DashboardCard, DashboardContent, DashboardWorkflowReview, LayoutAction } from '@shared/dashboard'
 import type { ActivityRecord } from '@shared/activity'
@@ -23,6 +23,7 @@ import { displayNumber } from './chart-model'
 import { DashboardEditor } from './DashboardEditor'
 import { DashboardCardGrid } from './DashboardCardGrid'
 import { DashboardTaskBoard } from './DashboardTaskBoard'
+import { VisualExportDialog, type ChartSource } from './VisualExportDialog'
 import { analyzeUsage, chartBuckets } from './insight-model'
 import { DailyPlot, InsightPage, linkClass, panel, QueryResult, useInsightRefresh } from './insight-ui'
 export { AnalyticsPage } from './AnalyticsPage'
@@ -228,6 +229,7 @@ export function DashboardPage() {
   const [category, setCategory] = useState<DashboardContent['kind'] | 'all'>('all')
   const [query, setQuery] = useState('')
   const [importing, setImporting] = useState(false)
+  const [visual, setVisual] = useState<ChartSource | 'new'>()
   const [reportCards, setReportCards] = useState<DashboardCard[]>()
   const [reportId, setReportId] = useState('')
   const [edit, setEdit] = useState(false)
@@ -256,9 +258,12 @@ export function DashboardPage() {
     finally { setChanging(false) }
   }
   function cardBody(card: DashboardCard) {
-    if (card.content.kind !== 'live') return <><SavedContent content={card.content} title={card.title} />
+    const content = card.content
+    if (content.kind !== 'live') return <><SavedContent content={content} title={card.title} />
+      {content.kind === 'chart' && <Button size="sm" icon={Download} aria-label={'Export chart ' + card.title}
+        onClick={() => setVisual({ title: card.title, chart: content })}>Export chart</Button>}
       <CardSource card={card} importCsv={() => setImporting(true)} retry={() => void refresh(true, card.id)} checking={refreshing} /></>
-    switch (card.content.feed) {
+    switch (content.feed) {
       case 'tasks': return <QueryResult keepLast query={tasks}>{briefs => <DashboardTaskBoard cardId={card.id}
         primaryId={primaryId} briefs={briefs.filter(brief => brief.conversationId === primaryChat)} />}</QueryResult>
       case 'attention': return <><QueryResult keepLast query={attention}>{({ records, reviews }) => <div className="space-y-2">
@@ -293,6 +298,7 @@ export function DashboardPage() {
     <div className="flex flex-wrap items-center gap-2">
       {board.data && !board.error && !loadTasks && <Button size="sm" icon={PanelsTopLeft} disabled={changing} onClick={() => void addTaskBoard()}>Add task board</Button>}
       <Button size="sm" icon={FileSpreadsheet} onClick={() => setImporting(true)}>Import CSV</Button>
+      <Button size="sm" icon={ChartColumn} onClick={() => setVisual('new')}>Charts &amp; diagrams</Button>
       <Button size="sm" icon={FileOutput} disabled={refreshing || !board.data?.some(card => card.content.kind !== 'live' && matches(card)) || !!board.error}
         onClick={() => setReportCards(board.data?.filter(card => card.content.kind !== 'live' && matches(card)) ?? [])}
         >Publish report</Button>
@@ -315,6 +321,7 @@ export function DashboardPage() {
     {(adding || editingCard || starter) && <DashboardEditor card={editingCard} template={starter ? starterFields(starter) : undefined} onClose={() => { setAdding(false); setEditingCard(undefined); setStarter(undefined) }}
       onSaved={() => { setAdding(false); setEditingCard(undefined); setStarter(undefined); board.reload() }} />}
     {importing && <DashboardImport onClose={() => setImporting(false)} onPublished={() => { setImporting(false); setCategory('all'); setQuery(''); board.reload() }} />}
+    {visual && <VisualExportDialog source={visual === 'new' ? undefined : visual} onClose={() => setVisual(undefined)} />}
     {reportCards && <PublishReportDialog cards={reportCards} onClose={() => setReportCards(undefined)} onPublished={id => {setReportCards(undefined); setReportId(id)}} />}
     {reportId && <PublishedReportDialog id={reportId} onClose={() => setReportId('')} />}
     {asking && <AskForCard onClose={() => setAsking(false)} />}
