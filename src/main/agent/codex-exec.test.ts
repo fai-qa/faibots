@@ -1,5 +1,6 @@
 import { createServer } from 'node:http'
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { it, expect } from 'vitest'
@@ -91,6 +92,8 @@ it('contacts the faibots bridge and skips MCP transports from account and worksp
   } finally {
     http.closeAllConnections()
     await new Promise<void>(resolve => http.close(() => resolve()))
-    rmSync(root, { recursive: true, force: true, maxRetries: 3 })
+    // Windows can briefly keep the copied CLI locked after the process closes.
+    // Retry only filesystem cleanup. A persistent lock must still fail the test.
+    await rm(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 100 })
   }
 }, 30_000)
