@@ -10,6 +10,7 @@ import { setDraft, useUi } from '../../store/ui'
 import { resend } from '../../store/actions'
 import { formatBytes, formatFull, plainPreview } from '../../lib/format'
 import { Markdown } from './Markdown'
+import { TeamReceipt } from './TeamReceipt'
 import { maskShareCredentials } from './chat-share'
 import { Dialog } from '../ui/Dialog'
 import { ExportButtons } from '../ui/ExportButtons'
@@ -102,7 +103,9 @@ export function MessageBubble({
 }) {
   const failed = useData((s) => (entry.clientNonce ? s.failed[entry.clientNonce] : undefined))
   const isUser = entry.author.kind === 'user'
-  const pending = entry.id.startsWith('local-') && !failed
+  const team = isUser && entry.kind === 'message' && entry.meta?.team
+  const local = entry.id.startsWith('local-')
+  const pending = local && !failed
   const empty = entry.isStreaming && !entry.text
   const readOnly = conv.kind === 'exchange'
   const [review, setReview] = useState<string>()
@@ -115,7 +118,7 @@ export function MessageBubble({
   }
 
   return (
-    <div id={`entry-${entry.id}`} className={clsx('group/msg relative flex flex-col', isUser ? 'items-end' : 'items-start')}>
+    <div id={`entry-${entry.id}`} className={clsx('group/msg relative flex flex-col', team && 'min-w-0 max-w-full', isUser ? 'items-end' : 'items-start')}>
       <ReplyQuote entry={entry} />
       <div
         title={formatFull(entry.createdAt)}
@@ -130,15 +133,20 @@ export function MessageBubble({
         {isUser && entry.clientNonce?.startsWith('project-result-') && <ProjectInstruction entry={entry} />}
         <AttachmentChips entry={entry} onInk={isUser} />
       </div>
+      {team && !local && <TeamReceipt entry={entry} team={team} />}
       {pending && <span className="mt-1 text-2xs text-fg-4">Sending…</span>}
-      {failed && (
+      {failed && (!team || local) && (
         <span className="mt-1 flex items-center gap-1.5 text-[12px] text-danger-fg" title={failed}>
           <CircleAlert size={13} />
-          Failed to send
-          <button type="button" onClick={() => resend(entry)} className="flex items-center gap-1 font-medium underline-offset-2 hover:underline">
-            <RotateCcw size={12} />
-            Resend
-          </button>
+          {team ? 'Send unconfirmed. Check this chat before making another request with @.' : (
+            <>
+              Failed to send
+              <button type="button" onClick={() => resend(entry)} className="flex items-center gap-1 font-medium underline-offset-2 hover:underline">
+                <RotateCcw size={12} />
+                Resend
+              </button>
+            </>
+          )}
         </span>
       )}
       {!empty && !pending && (

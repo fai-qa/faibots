@@ -5,6 +5,9 @@ import type { Bot, Conversation, Entry, GroupSettings, Id, Project, ProjectSourc
 import type { InvokeChannel, InvokeMap } from '@shared/ipc'
 import { errorMessage, initBridge, invoke, on } from '../lib/bridge'
 import { findDm, resolveMentions } from '../lib/bots'
+import { addressing, appendLiteral } from '../lib/composer-draft'
+import { AT_SIGN } from '@shared/mentions'
+import type { TeamRequest } from '@shared/team'
 import { basename, nonce } from '../lib/format'
 import {
   appendDelta,
@@ -184,7 +187,7 @@ export async function openBot(botId: Id, initialDraft?: string): Promise<void> {
   if (!conv) return
   if (!existing) upsertConversation(conv)
   if (initialDraft && !useUi.getState().drafts[conv.id]) {
-    setDraft(conv.id, { text: initialDraft, attachmentPaths: [] })
+    setDraft(conv.id, appendLiteral(undefined, initialDraft))
   }
   navigate({ kind: 'conversation', id: conv.id })
 }
@@ -270,10 +273,20 @@ export async function stopConversation(id: Id): Promise<void> {
 // Sending
 // ---------------------------------------------------------------------------
 
-export async function sendMessage(conv: Conversation, draft: Draft, members: Bot[]): Promise<void> {
-  const text = draft.text.trim()
-  if (!text && draft.attachmentPaths.length === 0) return
+export async function sendMessage(conv: Conversation, draft: Draft, members: Bot[], team?: TeamRequest): Promise<boolean> {
+  const text = draft.text
+  if (!text.trim() && draft.attachmentPaths.length === 0) return false
   const clientNonce = nonce()
+  // Reviewed and literal references are inseparable from their addressing. Never
+  // create a plain-text resend button that can lose this scope or replay a task.
+  if (team || AT_SIGN.test(text) || draft.choices?.length || draft.literals?.length) {
+    const entry = await attempt('conv:send', { conversationId: conv.id, clientNonce, text,
+      attachmentPaths: draft.attachmentPaths, replyToId: draft.replyToId, mentions: [],
+      mentionsEveryone: false, addressing: addressing(draft), team }, 'Message kept in drafts.')
+    if (!entry) return false
+    upsertEntry(entry)
+    return true
+  }
   const { ids, everyone } = resolveMentions(text, members)
   const list = useData.getState().entries[conv.id] ?? []
   const at = Date.now()
@@ -295,6 +308,7 @@ export async function sendMessage(conv: Conversation, draft: Draft, members: Bot
   }
   upsertEntry(optimistic)
   await deliver(optimistic, draft.attachmentPaths)
+  return true
 }
 
 async function deliver(entry: Entry, attachmentPaths: string[]): Promise<void> {

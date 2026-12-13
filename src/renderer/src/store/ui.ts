@@ -14,11 +14,8 @@ export type DetailsTab = 'review' | 'activity' | 'meetings' | 'profile' | 'memor
 const settingsSections = ['plugins', 'general', 'providers', 'connectors', 'permissions', 'background', 'usage', 'appearance', 'workspace', 'about'] as const
 export type SettingsSection = typeof settingsSections[number]
 
-export interface Draft {
-  text: string
-  attachmentPaths: string[]
-  replyToId?: Id
-}
+export type { ChatDraft as Draft } from '../lib/composer-draft'
+import type { ChatDraft as Draft } from '../lib/composer-draft'
 
 export interface Toast {
   id: number

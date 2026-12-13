@@ -6,6 +6,7 @@ import { conversationTitle, membersOf } from '../../lib/bots'
 import { nonce } from '../../lib/format'
 import { liveFor, upsertEntry, useData } from '../../store/data'
 import { openDetails, setDraft, useUi } from '../../store/ui'
+import { appendLiteral } from '../../lib/composer-draft'
 import { Button } from '../ui/Button'
 import { Dialog } from '../ui/Dialog'
 import { ExportButtons } from '../ui/ExportButtons'
@@ -65,7 +66,7 @@ export function ShareConversation({ conv, onClose }: { conv: Conversation; onClo
   const prepareSummary = () => {
     const existing = useUi.getState().drafts[conv.id]
     const prompt = summaryPrompt(chosen)
-    setDraft(conv.id, { ...existing, text: existing?.text.trim() ? `${existing.text}\n\n${prompt}` : prompt, attachmentPaths: existing?.attachmentPaths ?? [] })
+    setDraft(conv.id, appendLiteral(existing, prompt))
     useUi.setState((state) => ({ focusComposer: state.focusComposer + 1 }))
     onClose()
   }

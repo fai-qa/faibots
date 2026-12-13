@@ -5,6 +5,7 @@ import { errorMessage, invoke, on } from '../../lib/bridge'
 import { useAsync, type AsyncState } from '../../lib/hooks'
 import { useData } from '../../store/data'
 import { navigate, setDraft, useUi } from '../../store/ui'
+import { appendLiteral } from '../../lib/composer-draft'
 import { Dialog } from '../ui/Dialog'
 import { Button } from '../ui/Button'
 import { TextInput } from '../ui/Field'
@@ -159,7 +160,7 @@ export function ContentLibrary() {
   }
   const draft = (text: string) => {
     const old = useUi.getState().drafts['new-chat'] ?? { text: '', attachmentPaths: [] }
-    setDraft('new-chat', { ...old, text: old.text.trim() ? old.text + '\n\n' + text : text })
+    setDraft('new-chat', appendLiteral(old, text))
     navigate({ kind: 'new-chat' })
   }
   return <WorkspacePageFrame title="Library"><div className="flex flex-wrap items-end justify-between gap-3">

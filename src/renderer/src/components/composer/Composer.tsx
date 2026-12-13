@@ -8,7 +8,9 @@ import { ArrowUp, AtSign, CornerUpLeft, FileText, Paperclip, Scan, Square, X } f
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Bot, Id } from '@shared/domain'
 import { availabilityIssue } from '@shared/bot-availability'
-import { resolveMentions } from '../../lib/bots'
+import { resolveAddressing } from '@shared/mentions'
+import type { TeamRequest } from '@shared/team'
+import { addressing } from '../../lib/composer-draft'
 import { invoke } from '../../lib/bridge'
 import { basename, plainPreview } from '../../lib/format'
 import { useData } from '../../store/data'
@@ -16,7 +18,8 @@ import { reportError } from '../../store/actions'
 import { setDraft, toast, useUi, type Draft } from '../../store/ui'
 import { modelSetupIssue } from '../../lib/providers'
 import { ModelSetupPrompt } from '../details/ModelPicker'
-import { MentionMenu, mentionOptions, type MentionOption } from './MentionMenu'
+import { TeamReview } from './TeamReview'
+import { useComposerMenu } from './useComposerMenu'
 
 const MAX_ATTACHMENTS = 6
 const EMPTY: Draft = { text: '', attachmentPaths: [] }
@@ -28,7 +31,7 @@ interface ComposerProps {
   allowEveryone: boolean
   /** A bot is working: show Stop next to Send. */
   busy?: boolean
-  onSend: (draft: Draft) => void | Promise<void>
+  onSend: (draft: Draft, team?: TeamRequest) => boolean | void | Promise<boolean | void>
   onStop?: () => void
   /** For the reply chip. */
   conversationId?: Id
@@ -43,13 +46,14 @@ export function Composer({ draftKey, placeholder, members, allowEveryone, busy, 
   const setup = directBot && modelSetupIssue(directBot.model, providers)
   const focusTick = useUi((s) => s.focusComposer)
   const ref = useRef<HTMLTextAreaElement>(null)
-  const [mention, setMention] = useState<{ query: string; start: number } | null>(null)
-  const [active, setActive] = useState(0)
+  const picker = useComposerMenu({ ref, draftKey, draft, conversationId, members, group: allowEveryone })
+  const [reviewing, setReviewing] = useState(false)
+  const sendingNow = useRef(false)
+  const [sending, setSending] = useState(false)
   const [capturing, setCapturing] = useState(false)
   const [voiceHost, setVoiceHost] = useState<HTMLDivElement | null>(null)
   const voice = conversationId && directBot?.isPrimary && directBot.name === 'fai' && typeof window !== 'undefined'
     ? window.faiVoice : undefined
-  const options = mention ? mentionOptions(mention.query, members, allowEveryone) : []
 
   const replyTarget = useData((s) => (draft.replyToId && conversationId ? s.entries[conversationId]?.find((e) => e.id === draft.replyToId) : undefined))
   const replyAuthor = useData((s) => (replyTarget?.author.kind === 'bot' ? s.botMap.get(replyTarget.author.botId)?.name : undefined))
@@ -58,7 +62,7 @@ export function Composer({ draftKey, placeholder, members, allowEveryone, busy, 
 
   useEffect(() => {
     if (autoFocus) ref.current?.focus()
-    setMention(null)
+    setReviewing(false)
   }, [draftKey, autoFocus])
 
   useEffect(() => {
@@ -72,40 +76,33 @@ export function Composer({ draftKey, placeholder, members, allowEveryone, busy, 
     el.style.height = `${Math.min(el.scrollHeight, Math.round(window.innerHeight * 0.4))}px`
   }, [draft.text])
 
-  const detectMention = (value: string, caret: number) => {
-    const before = value.slice(0, caret)
-    const m = /(?:^|\s)@([\w-]*)$/.exec(before)
-    if (m && members.length) {
-      setMention({ query: m[1] ?? '', start: caret - (m[1]?.length ?? 0) - 1 })
-      setActive(0)
-    } else setMention(null)
-  }
-
-  const pick = (o: MentionOption) => {
-    const el = ref.current
-    if (!el || !mention) return
-    const token = o.kind === 'everyone' ? '@everyone ' : `@${o.bot.handle} `
-    const caret = el.selectionStart
-    const text = draft.text.slice(0, mention.start) + token + draft.text.slice(caret)
-    update({ text })
-    setMention(null)
-    const pos = mention.start + token.length
-    requestAnimationFrame(() => {
-      el.focus()
-      el.setSelectionRange(pos, pos)
-    })
-  }
-
-  const send = () => {
-    if (disabled || setup) return
+  const send = async (team?: TeamRequest) => {
+    if (disabled || setup || sendingNow.current) return
     if (!draft.text.trim() && draft.attachmentPaths.length === 0) return
-    const { ids } = resolveMentions(draft.text, members)
-    const issue = members.filter(bot => bot === directBot || ids.includes(bot.id)).map(availabilityIssue).find(Boolean)
-    if (issue) return toast(issue, 'error')
-    const toSend = draft
-    setDraft(draftKey, EMPTY)
-    setMention(null)
-    void onSend(toSend)
+    picker.reset()
+    if (!team && picker.selection.length) {
+      setReviewing(true)
+      return
+    }
+    sendingNow.current = true
+    setSending(true)
+    try {
+      const ids = team ? [] : resolveAddressing(draft.text, members, addressing(draft)).ids
+      const issue = members.filter(bot => bot === directBot || ids.includes(bot.id)).map(availabilityIssue).find(Boolean)
+      if (issue) return toast(issue, 'error')
+      if (await onSend(draft, team) === false) {
+        picker.directory.retry()
+        return
+      }
+      if (useUi.getState().drafts[draftKey] === draft) setDraft(draftKey, EMPTY)
+      setReviewing(false)
+      ref.current?.focus()
+    } catch (error) {
+      reportError(error, 'Message kept in drafts.')
+    } finally {
+      sendingNow.current = false
+      setSending(false)
+    }
   }
 
   const attach = async () => {
@@ -121,23 +118,7 @@ export function Composer({ draftKey, placeholder, members, allowEveryone, busy, 
     }
   }
 
-  const insertAt = () => {
-    const el = ref.current
-    if (!el) return
-    const caret = el.selectionStart
-    const needsSpace = caret > 0 && !/\s/.test(draft.text[caret - 1] ?? '')
-    const insert = `${needsSpace ? ' ' : ''}@`
-    const text = draft.text.slice(0, caret) + insert + draft.text.slice(caret)
-    update({ text })
-    const pos = caret + insert.length
-    requestAnimationFrame(() => {
-      el.focus()
-      el.setSelectionRange(pos, pos)
-      detectMention(text, pos)
-    })
-  }
-
-  const canSend = !disabled && !setup && (draft.text.trim().length > 0 || draft.attachmentPaths.length > 0)
+  const canSend = !sending && !disabled && !setup && (draft.text.trim().length > 0 || draft.attachmentPaths.length > 0)
 
   return (
     <div className="mx-auto w-full max-w-[820px] px-5 pb-4">
@@ -154,7 +135,26 @@ export function Composer({ draftKey, placeholder, members, allowEveryone, busy, 
           disabled && 'opacity-60'
         )}
       >
-        {mention && <MentionMenu options={options} active={active} onPick={pick} onHover={setActive} />}
+        {picker.popup}
+        {picker.directory.error && (picker.popup || picker.selection.length > 0) && (
+          <button className="mx-3 my-1 text-[12px] text-danger-fg" onClick={picker.directory.retry}>Bot setup unavailable. Retry</button>
+        )}
+        {reviewing && picker.lead && picker.selection.length > 0 && (
+          <TeamReview draft={draft} group={allowEveryone ? members : undefined} lead={picker.lead} people={picker.people} items={picker.directory.items}
+            update={update} onSend={team => void send(team)} onClose={() => setReviewing(false)} sending={sending}/>
+        )}
+        {!!draft.choices?.length && (
+          <div className="scroll-y flex max-h-[90px] flex-wrap gap-1.5 px-3 pt-2">
+            {draft.choices.map(pick => {
+              const bot = picker.people.get(pick.botId)
+              const label = ({ ask: 'Ask', assign: 'Assign', reference: 'Reference', mention: 'Address' })[pick.role]
+              return <button key={pick.start} className="inline-flex min-h-7 max-w-full items-center gap-1.5 rounded-pill border border-line-strong bg-sunken px-2.5 text-[12px] hover:bg-hover"
+                type="button" aria-label={`Remove ${label} ${pick.token}`} title="Remove selection" onClick={() => picker.remove(pick)}>
+                <span className="truncate">{label} {bot ? '@' + bot.handle : pick.token + ' · unavailable'}</span><X size={12} />
+              </button>
+            })}
+          </div>
+        )}
 
         {draft.replyToId && (
           <div className="flex items-center gap-2 border-b border-line-soft px-3.5 py-2 text-[12.5px] text-fg-3">
@@ -178,7 +178,10 @@ export function Composer({ draftKey, placeholder, members, allowEveryone, busy, 
                 <button
                   type="button"
                   aria-label={`Remove ${basename(p)}`}
-                  onClick={() => update({ attachmentPaths: draft.attachmentPaths.filter((x) => x !== p) })}
+                  onClick={() => update({
+                    attachmentPaths: draft.attachmentPaths.filter(x => x !== p),
+                    choices: draft.choices?.map(pick => ({ ...pick, shared: pick.shared?.filter(item => item !== p) }))
+                  })}
                   className="flex size-5 items-center justify-center rounded-inner text-fg-3 transition-colors duration-150 hover:bg-hover hover:text-fg"
                 >
                   <X size={12} />
@@ -195,37 +198,11 @@ export function Composer({ draftKey, placeholder, members, allowEveryone, busy, 
           disabled={disabled}
           placeholder={draft.attachmentPaths.length ? 'Add a message, or hit send' : placeholder}
           aria-label={placeholder}
-          onChange={(e) => {
-            update({ text: e.target.value })
-            detectMention(e.target.value, e.target.selectionStart)
-          }}
-          onClick={(e) => detectMention(e.currentTarget.value, e.currentTarget.selectionStart)}
-          onBlur={() => setTimeout(() => setMention(null), 120)}
+          {...picker.inputProps}
           onKeyDown={(e) => {
-            if (e.nativeEvent.isComposing) return
-            if (mention && options.length) {
-              if (e.key === 'ArrowDown') {
-                e.preventDefault()
-                setActive((i) => (i + 1) % options.length)
-                return
-              }
-              if (e.key === 'ArrowUp') {
-                e.preventDefault()
-                setActive((i) => (i - 1 + options.length) % options.length)
-                return
-              }
-              if (e.key === 'Enter' || e.key === 'Tab') {
-                e.preventDefault()
-                const o = options[active]
-                if (o) pick(o)
-                return
-              }
-            }
+            if (picker.handleKey(e)) return
             if (e.key === 'Escape') {
-              if (mention) {
-                e.preventDefault()
-                setMention(null)
-              } else if (draft.replyToId) {
+              if (draft.replyToId) {
                 e.preventDefault()
                 update({ replyToId: undefined })
               }
@@ -249,7 +226,7 @@ export function Composer({ draftKey, placeholder, members, allowEveryone, busy, 
             <Paperclip size={16} />
           </ToolbarButton>
           {members.length > 0 && (
-            <ToolbarButton label="Mention a bot" onClick={insertAt} disabled={disabled}>
+            <ToolbarButton label="Mention a bot" onClick={picker.insertAt} disabled={disabled}>
               <AtSign size={16} />
             </ToolbarButton>
           )}
@@ -260,7 +237,7 @@ export function Composer({ draftKey, placeholder, members, allowEveryone, busy, 
                 canSend || draft.replyToId ? 'Send or clear your draft before using voice.' : ''} />
           )}
           <span className="flex-1" />
-          {!setup && <span className="mr-2 hidden text-2xs text-fg-4 lg:inline">Enter to send, Shift+Enter for a new line</span>}
+          {!setup && <span className="mr-2 hidden text-2xs text-fg-4 lg:inline">{picker.selection.length ? 'Enter to review requests' : 'Enter to send, Shift+Enter for a new line'}</span>}
           {busy && onStop && (
             <button
               type="button"
@@ -275,10 +252,10 @@ export function Composer({ draftKey, placeholder, members, allowEveryone, busy, 
           )}
           <button
             type="button"
-            onClick={send}
+            onClick={() => void send()}
             disabled={!canSend}
-            aria-label="Send message"
-            title="Send message"
+            aria-label={picker.selection.length ? 'Review requests' : 'Send message'}
+            title={picker.selection.length ? 'Review requests' : 'Send message'}
             className="flex size-11 items-center justify-center rounded-pill bg-ink text-on-ink transition-[opacity,translate] duration-150 hover:-translate-y-px hover:opacity-90 active:translate-y-0 disabled:pointer-events-none disabled:opacity-25"
           >
             <ArrowUp size={17} strokeWidth={2.2} />

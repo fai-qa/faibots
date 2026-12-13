@@ -64,11 +64,11 @@ export function NewChatView() {
     return conv
   }
 
-  const start = async (draft?: Draft) => {
+  const start = async (draft?: Draft, team?: import('@shared/team').TeamRequest) => {
     const unavailable = () => picked.some(id => availabilityIssue(useData.getState().botMap.get(id)))
     if (creating || !pickedBots.length || tooMany || unavailable()) {
       if (draft) setDraft('new-chat', draft)
-      return
+      return false
     }
     setCreating(true)
     try {
@@ -76,10 +76,14 @@ export function NewChatView() {
       if (!conv || unavailable()) {
         // A selected recipient may have been paused or removed while opening the chat.
         if (draft) setDraft('new-chat', draft)
-        return
+        return false
       }
       navigate({ kind: 'conversation', id: conv.id })
-      if (draft) await sendMessage(conv, draft, pickedBots)
+      if (draft && !await sendMessage(conv, draft, pickedBots, team)) {
+        if (useUi.getState().drafts[conv.id]) return false
+        setDraft(conv.id, draft)
+      }
+      return true
     } finally {
       setCreating(false)
     }
@@ -230,7 +234,7 @@ export function NewChatView() {
         allowEveryone={pickedBots.length > 1}
         disabled={!pickedBots.length || creating || tooMany || !!recipientIssue}
         autoFocus={false}
-        onSend={(draft) => start(draft)}
+        onSend={start}
       />
     </section>
   )

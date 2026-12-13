@@ -122,7 +122,7 @@ export function ChatView({ conv }: { conv: Conversation }) {
           allowEveryone={conv.kind === 'group'}
           busy={busy}
           onStop={() => void stopConversation(conv.id)}
-          onSend={(draft) => sendMessage(conv, draft, members)}
+          onSend={(draft, team) => sendMessage(conv, draft, members, team)}
         />
       )}
     </section>

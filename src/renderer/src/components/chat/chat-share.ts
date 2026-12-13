@@ -187,7 +187,8 @@ export function summarySendRequest(conv: Conversation, responder: Bot, messages:
   if (!conv.botIds.includes(responder.id)) throw new Error('Choose a bot in this chat.')
   if (!responder.model.providerId) throw new Error(`Choose a model in ${responder.name}'s Profile before asking for a summary.`)
   if (!messages.length) throw new Error('Choose at least one message to summarize.')
-  return { conversationId: conv.id, text: summaryPrompt(messages), mentions: [responder.id], mentionsEveryone: false, attachmentPaths: [], clientNonce }
+  return { conversationId: conv.id, text: summaryPrompt(messages), mentions: [responder.id], mentionsEveryone: false,
+    addressing: { responderId: responder.id, literal: [], recipients: [] }, attachmentPaths: [], clientNonce }
 }
 
 export function shareFileName(title: string): string {

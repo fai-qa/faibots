@@ -1037,6 +1037,7 @@ export function createMockBridge(): FaiBotsBridge {
       const start = Math.max(0, end - size)
       return { messages: messages.slice(start, end), ...(start > 0 && { before: messages[start]!.id }) }
     },
+    'team:directory': () => [],
     'conv:send': (req) => {
       const c = mustConv(req.conversationId)
       if (c.kind === 'exchange') throw new Error('This chat is view-only')
