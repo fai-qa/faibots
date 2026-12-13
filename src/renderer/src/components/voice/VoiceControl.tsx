@@ -26,7 +26,10 @@ export function VoiceControl({ api, conversationId, blocked, host }: VoiceProps)
     const ctrl = options.shortcut === 'Ctrl+Space'
     const key = ctrl ? 'Space' : 'F8'
     const cancel = () => talk.stop()
-    const onModal = () => { if (document.querySelector('[aria-modal="true"]')) cancel() }
+    // The status host is a direct child of the composer. Allow unclaimed page focus too
+    // (e.g. after the settings button is replaced), but never another pane or editor.
+    const inComposer = (target: EventTarget | null) =>
+      target === document.body || (target instanceof Element && host?.parentNode?.contains(target))
     let held = false
     const down = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && talk.active) {
@@ -35,7 +38,7 @@ export function VoiceControl({ api, conversationId, blocked, host }: VoiceProps)
         cancel()
         return
       }
-      if (!event.isTrusted || event.isComposing || event.code !== key || event.altKey || event.shiftKey ||
+      if (!event.isTrusted || !inComposer(event.target) || event.isComposing || event.code !== key || event.altKey || event.shiftKey ||
           event.metaKey || event.ctrlKey !== ctrl || document.querySelector('[aria-modal="true"]')) return
       event.preventDefault()
       if (event.repeat || held) return
@@ -48,22 +51,25 @@ export function VoiceControl({ api, conversationId, blocked, host }: VoiceProps)
       void talk.release('shortcut')
     }
     const leave = () => { held = false; cancel() }
+    const onFocus = (event: FocusEvent) => {
+      if (!inComposer(event.target) || document.querySelector('[aria-modal="true"]')) leave()
+    }
     window.addEventListener('keydown', down, true)
     window.addEventListener('keyup', up, true)
     window.addEventListener('blur', leave)
     window.addEventListener('pagehide', leave)
     document.addEventListener('visibilitychange', leave)
-    document.addEventListener('focusin', onModal)
+    document.addEventListener('focusin', onFocus)
     return () => {
       window.removeEventListener('keydown', down, true)
       window.removeEventListener('keyup', up, true)
       window.removeEventListener('blur', leave)
       window.removeEventListener('pagehide', leave)
       document.removeEventListener('visibilitychange', leave)
-      document.removeEventListener('focusin', onModal)
+      document.removeEventListener('focusin', onFocus)
       cancel()
     }
-  }, [talk, options, settings])
+  }, [talk, options, settings, host])
 
   const listening = status?.phase === 'listening'
   const release = options?.autoSend ? 'Release to send' : 'Release to review'

@@ -91,6 +91,15 @@ function desktop() {
             return dest.stream
           }
         })()`)
+        const search = 'document.querySelector(\'input[aria-label="Search bots"]\')'
+        const composer = 'document.querySelector(\'textarea[aria-label="Message fai"]\')'
+        await evaluate(search + '.focus()')
+        await evaluate("window.addEventListener('keyup', () => { window.searchKeyReleased = true }, {once:true})")
+        shortcut('keyDown')
+        shortcut('keyUp')
+        await until(() => evaluate('window.searchKeyReleased'), 'shortcut in sidebar')
+        assert.equal(await evaluate('window.captures'), 0)
+        await evaluate(composer + '.focus()')
         shortcut('keyDown')
         await contains('Release to review')
         await shot('voice-listening')
@@ -117,11 +126,17 @@ function desktop() {
         assert.equal(await evaluate('window.captures'), 1)
         shortcut('keyDown')
         await contains('Release to review')
+        await evaluate(search + '.focus()')
+        await until(() => evaluate("window.track.readyState === 'ended'"), 'cancel on focus change')
+        shortcut('keyUp')
+        await evaluate(composer + '.focus()')
+        shortcut('keyDown')
+        await contains('Release to review')
         win.hide()
         await until(() => evaluate("window.track.readyState === 'ended'"), 'cancel on hide')
-        assert.equal(await evaluate('window.captures'), 2)
+        assert.equal(await evaluate('window.captures'), 3)
         assert.equal((await history()).filter(post => post.author.kind === 'user').length, 1)
-        console.log('Passed speech recognition, release, review, chat, in-memory readout, Escape and cancel on hide.')
+        console.log('Passed recognition, release, review, chat, in-memory readout, Escape, sidebar shortcut isolation and cancel on focus loss or hide.')
         finishSmoke(app)
       } catch (error) {
         console.error(error)

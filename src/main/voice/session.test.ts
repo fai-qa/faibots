@@ -83,11 +83,43 @@ describe('voice through the normal chat runtime', () => {
     expect((await voice.send(message)).kind).toBe('sent')
     expect(synthesize).not.toHaveBeenCalled()
   })
+
+  it('ends the readout wait immediately when the ordinary chat Stop cancels the turn', async () => {
+    let release!: () => void
+    h.engine.otherwise(async api => {
+      api.say('An incomplete answer')
+      await new Promise<void>(done => { release = done })
+    })
+    const result = voice.send(message)
+    await vi.waitFor(() => expect(release).toBeDefined())
+    h.runtime.stop(message.conversationId)
+    try {
+      const done = vi.fn()
+      void result.then(done)
+      await vi.waitFor(() => expect(done).toHaveBeenCalledWith({ kind: 'cancelled' }))
+      expect(synthesize).not.toHaveBeenCalled()
+    } finally { release() }
+  })
+
+  it('ignores unrelated chat notices while waiting for the matching completed reply', async () => {
+    h.engine.otherwise(api => {
+      const entry = h.services.store.entries.append({
+        conversationId: message.conversationId, author: { kind: 'system' }, kind: 'event',
+        text: 'Another task has finished.', mentions: [], mentionsEveryone: false, attachments: [], isStreaming: false
+      })
+      h.services.bus.emit('conv:entry', { entry })
+      api.turn.recorder.event('Consulting another specialist.')
+      api.say('The requested answer')
+    })
+    expect((await voice.send(message)).kind).toBe('audio')
+    expect(synthesize).toHaveBeenCalledExactlyOnceWith('The requested answer', 'en-US', expect.any(AbortSignal))
+  })
 })
 
 it('avoids reading code, links, personal identifiers and long content', () => {
   for (const value of ['```js\nalert(1)\n```', 'https://private.example', 'a@example.org', 'Your PIN is 1357', 'Q4 code: 123456',
-    'api_key=private', 'Bearer hidden', 'accessToken=hidden', 'sk-abcdefghijklmnop']) {
+    'api_key=private', 'Bearer hidden', 'accessToken=hidden', 'sk-abcdefghijklmnop',
+    'رمز التحقق ١٢٣٤٥٦', 'Mixed 1٢٣4५6', '全角１２３４５６']) {
     expect(spokenText(value)).toBe('')
   }
   expect(spokenText('A short sentence. '.repeat(100)).length).toBeLessThanOrEqual(650)

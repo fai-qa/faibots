@@ -18,7 +18,7 @@ function render(blocked = '') {
 }
 function press(name: string, extra = {}) {
   return act(async () => listeners.get(name)?.({
-    code: 'Space', ctrlKey: true, isTrusted: true, preventDefault() {}, stopPropagation() {}, ...extra
+    code: 'Space', ctrlKey: true, target: document.body, isTrusted: true, preventDefault() {}, stopPropagation() {}, ...extra
   }))
 }
 function button(label: string) {
@@ -57,7 +57,7 @@ beforeEach(async () => {
   vi.mocked(openMicrophone).mockResolvedValue({ finish })
   finish.mockResolvedValue(new ArrayBuffer(20000))
   host = document.createElement('div')
-  document.body.appendChild(host)
+  document.body.appendChild(document.createElement('div')).appendChild(host)
   const { createRoot } = await import('react-dom/client')
   root = createRoot(host)
   await render()
@@ -65,7 +65,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await act(async () => root.unmount())
-  host.parentNode?.removeChild(host)
+  document.body.removeChild(host.parentNode!)
   listeners.clear()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
@@ -145,6 +145,33 @@ it('cancels the microphone on blur, Escape and timeout without sending', async (
   await press('keyup')
   expect(api.transcribe).not.toHaveBeenCalled()
   expect(api.send).not.toHaveBeenCalled()
+})
+
+it.each(['Ctrl+Space', 'F8'])('leaves %s to other editors and cancels capture when focus leaves the composer', async shortcut => {
+  await click('Talk to fai')
+  await click(shortcut)
+  await click('Enable voice')
+  const keys = shortcut === 'F8' ? { code: 'F8', ctrlKey: false } : {}
+  const other = document.body.appendChild(document.createElement('aside'))
+  try {
+    for (const label of ['Find in chat', 'Search bots', 'Details']) {
+      const target = other.appendChild(document.createElement(label === 'Details' ? 'textarea' : 'input'))
+      target.setAttribute('aria-label', label)
+      const preventDefault = vi.fn()
+      await press('keydown', { ...keys, target, preventDefault })
+      await press('keyup', { ...keys, target })
+      expect(preventDefault).not.toHaveBeenCalled()
+    }
+    expect(openMicrophone).not.toHaveBeenCalled()
+    const target = host.parentNode!.appendChild(document.createElement('textarea'))
+    await press('keydown', { ...keys, target })
+    expect(openMicrophone).toHaveBeenCalledOnce()
+    await act(async () => { other.firstChild!.dispatchEvent(new Event('focusin', { bubbles: true })) })
+    expect(vi.mocked(openMicrophone).mock.calls[0]![0].aborted).toBe(true)
+    await press('keyup', keys)
+    expect(api.transcribe).not.toHaveBeenCalled()
+    expect(api.send).not.toHaveBeenCalled()
+  } finally { document.body.removeChild(other) }
 })
 
 it('drops a late transcript after navigation and a denied microphone offers help', async () => {

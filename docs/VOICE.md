@@ -18,7 +18,7 @@ The arrow beside the microphone opens **Voice settings**. **Turn off voice** rem
 ## What stays on your device
 
 - The microphone opens only during a hold in the active direct chat. There is no wake word or system-wide shortcut. Group chats, other bots and the desktop companion do not listen.
-- Switching windows, leaving this chat or pressing **Esc** cancels a recording or pending readout. Each recording is limited to 30 seconds. At the limit it is discarded. Once a message has gone to the model, stopping speech leaves the chat task running. Use the ordinary **Stop** control to interrupt the task.
+- Use the shortcut in the message box. Moving focus to search, Find, Details or another window cancels recording or readout, as does pressing **Esc**. Recordings are discarded at 30 seconds. After sending, **Stop readout** leaves the chat task running. Use the ordinary **Stop** control to interrupt the task and cancel its readout.
 - Windows desktop speech processes the audio locally. faibots keeps recordings and unsent voice previews in memory. It remembers your voice preferences on this device. Voice requires no separate account or speech service.
 - **Sending** adds the text to your chat and sends it to your selected model with the usual context and permissions. The microphone recording is excluded. Existing typed drafts, attachments and reply selections stay separate. [How connections handle data](CONNECTIONS.md#your-credentials-and-data)
 

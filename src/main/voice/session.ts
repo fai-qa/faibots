@@ -8,7 +8,7 @@ import { windowsSpeech } from './windows-speech'
 
 // Conservative, bounded readout. Formatted code, addresses and possible secrets stay on screen.
 export function spokenText(value: string): string {
-  if (value.length > 16_000 || /[`<>@]|https?:|www\.|\b[A-Z]:\\|\d{5}|[a-z\d_-]{28}/i.test(value) ||
+  if (value.length > 16_000 || /[`<>@]|https?:|www\.|\b[A-Z]:\\|\p{Nd}{5}|[a-z\p{Nd}_-]{28}/iu.test(value) ||
       /\b(?:sk-|gh[pousr]_|github_pat_|xox[baprs]-)|\b(?:bearer|password|passcode|pin|otp|credentials?|confidential)\b/i.test(value) ||
       /\b(?:(?:client|access|refresh)?[_ -]?(?:secret|token)s?|verification code|api[_ -]?key|private key|recovery phrase)\b/i.test(value)) return ''
   const plain = value.replace(/[*_#~|]/g, '').replace(/\s+/g, ' ').trim()
@@ -53,6 +53,7 @@ export function createVoiceSession(
     const clientNonce = randomUUID()
     const request = { conversationId, text: text.trim(), clientNonce, mentions: [], mentionsEveryone: false, attachmentPaths: [] }
     // Register before dispatch so even a very fast local turn cannot outrun the listener.
+    let onDirectTurnEnd: ((cancelled: boolean) => void) | undefined
     const reply = new Promise<VoiceReply>(resolve => {
       if (!readAloud) return resolve({ kind: 'sent' })
       let speaking = false
@@ -65,13 +66,17 @@ export function createVoiceSession(
         resolve(result)
       }
       signal.addEventListener('abort', abort, { once: true })
+      onDirectTurnEnd = cancelled => {
+        if (active?.signal !== signal) return
+        if (cancelled) cancel()
+        else if (!speaking) finish({ kind: 'sent' })
+      }
       listen = (channel, payload) => {
         if (channel === 'conv:entry') {
           const { entry } = payload as EventMap['conv:entry']
           if (entry.conversationId !== conversationId) return
-          // Newer user input supersedes this response. A failed turn has no final reply event.
+          // A newer user message supersedes this response. Notices may belong to unrelated work.
           if (entry.author.kind === 'user' && entry.clientNonce !== clientNonce) cancel()
-          if (entry.kind === 'event' && !speaking) finish({ kind: 'sent' })
         }
         if (channel !== 'turn:replied' || speaking) return
         const event = payload as EventMap['turn:replied']
@@ -94,7 +99,7 @@ export function createVoiceSession(
       }
     })
     try {
-      await runtime.send(request)
+      await runtime.send(request, onDirectTurnEnd)
       return await reply
     } catch {
       if (active?.signal === signal) cancel()

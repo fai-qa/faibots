@@ -248,7 +248,7 @@ export class Orchestrator implements Runtime, CollabRuntime {
   // Runtime contract
   // -------------------------------------------------------------------------------------------
 
-  async send(req: SendMessageRequest): Promise<Entry> {
+  async send(req: SendMessageRequest, onDirectTurnEnd?: (cancelled: boolean) => void): Promise<Entry> {
     if (this.closed) throw new Error('faibots is shutting down.')
     const { store } = this.deps
     const conversation = store.conversations.get(req.conversationId)
@@ -298,8 +298,18 @@ export class Orchestrator implements Runtime, CollabRuntime {
       if (botId) {
         const recipient = store.bots.get(botId)
         const personalWork = recipient?.isPrimary && recipient.name === MAIN_BOT_NAME
-        this.track(this.scheduleTurn(conversation.id, botId, { trigger: 'user', mustAnswer: true, inGroup: false,
-          chain: [], ...(personalWork && { userRequest: { id: entry.id, seq: entry.seq } }) }))
+        const turn = this.scheduleTurn(conversation.id, botId, { trigger: 'user', mustAnswer: true, inGroup: false,
+          chain: [], ...(personalWork && { userRequest: { id: entry.id, seq: entry.seq } }) })
+        if (onDirectTurnEnd) {
+          // Stop applies even to queued turns and providers still draining a cancelled request.
+          const stop = this.runFor(conversation.id).stop.signal
+          const cancelled = () => onDirectTurnEnd(true)
+          stop.addEventListener('abort', cancelled, { once: true })
+          this.track(turn.finally(() => {
+            stop.removeEventListener('abort', cancelled)
+            if (!stop.aborted) onDirectTurnEnd(false)
+          }))
+        } else this.track(turn)
       }
     } else {
       this.track(this.runCascade(conversation.id, entry))
