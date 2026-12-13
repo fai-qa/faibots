@@ -3,6 +3,7 @@ import type { BigIntStats } from 'node:fs'
 import { lstat, mkdir, open, rename, rm, statfs } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
+import { setTimeout as delay } from 'node:timers/promises'
 import { MODEL_BYTES, type WhisperModel } from '@shared/voice'
 
 // Multilingual models, pinned to the SHA-256 LFS pointers at this exact upstream revision.
@@ -43,6 +44,16 @@ function sameFile(a: BigIntStats, b: BigIntStats) {
 }
 function unchanged(a: BigIntStats, b: BigIntStats) {
   return sameFile(a, b) && a.ctimeNs === b.ctimeNs
+}
+
+// Windows can give consecutive writes the very same 100 ns timestamp within a
+// system clock tick. For a just-written file, let two 16 ms ticks pass before
+// reading the bytes. A later write can then invalidate this digest even when
+// the writer restores mtime. This is never on the unchanged-model path.
+async function settleChangeTime(info: BigIntStats, signal: AbortSignal) {
+  if (process.platform === 'win32' && Date.now() - Number(info.ctimeNs / 1_000_000n) < 32) {
+    await delay(32, undefined, { signal })
+  }
 }
 
 function check(model: WhisperModel, signal: AbortSignal) {
@@ -151,7 +162,7 @@ export class VoiceModels {
   private remember(model: WhisperModel, info: BigIntStats) {
     // Some filesystems expose no usable file identity or change time. Fail
     // closed there by hashing on every use. No trust record is written to disk.
-    if (info.dev && info.ino && info.mtimeNs && info.ctimeNs % 1_000_000_000n) this.verified.set(model, info)
+    if (info.dev && info.ino && info.mtimeNs && info.ctimeNs % 1_000_000_000n !== 0n) this.verified.set(model, info)
     else this.verified.delete(model)
   }
 
@@ -184,6 +195,7 @@ export class VoiceModels {
 
   /** Bind the hash to the open file and reject a replacement during the read. */
   private async verifyFile(path: string, model: WhisperModel, info: BigIntStats, signal: AbortSignal) {
+    await settleChangeTime(info, signal)
     const file = await open(path, 'r')
     try {
       if (!unchanged(info, await file.stat({ bigint: true }))) throw new VoiceModelError('integrity')
@@ -221,8 +233,13 @@ export class VoiceModels {
           // Rename can change ctime. Carry trust across only this publication
           // and only for the very same verified file, then pin its new ctime.
           const published = await this.inspect(target, model)
-          if (sameFile(staged, published)) this.remember(model, published)
-          else await this.readyPath(model, signal)
+          if (sameFile(staged, published)) {
+            if (published.ctimeNs !== staged.ctimeNs) {
+              await settleChangeTime(published, signal)
+              if (!unchanged(published, await this.inspect(target, model))) throw new VoiceModelError('integrity')
+            }
+            this.remember(model, published)
+          } else await this.readyPath(model, signal)
         } catch (error) {
           check(model, signal)
           if (error instanceof VoiceModelError) throw error
