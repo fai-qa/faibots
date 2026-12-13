@@ -60,12 +60,21 @@ it.each([0, 1])('gives retry instructions for a %i-byte recording', async size =
   expect(decodeAudioData).toHaveBeenCalledTimes(size)
 })
 
-it('clamps signal to signed mono samples and rejects silence', () => {
+it('distinguishes short clips and silence without changing the audible threshold', () => {
+  expect(() => toPcm(new Float32Array(5000))).toThrow(/Hold a little longer/)
   const samples = new Float32Array(16_000)
-  expect(() => toPcm(samples)).toThrow(/hear/)
+  expect(toPcm(samples)).toBeNull()
+  samples.fill(-0.02, 0, 159)
+  expect(toPcm(samples)).toBeNull()
+  samples[159] = 0.02
+  expect(toPcm(samples)?.byteLength).toBe(32000)
+})
+
+it('clamps signal to signed mono samples', () => {
+  const samples = new Float32Array(16_000)
   samples.fill(0.25)
   samples.set([-2, 0, 2])
-  expect([...new Int16Array(toPcm(samples)).slice(0, 3)]).toEqual([-32768, 0, 32767])
+  expect([...new Int16Array(toPcm(samples)!).slice(0, 3)]).toEqual([-32768, 0, 32767])
 })
 
 it('barge-in stops playback immediately and releases the audio context', async () => {

@@ -9,6 +9,7 @@ export function installVoice(win: BrowserWindow, services: Services) {
   const voice = createVoiceSession(services, focused)
   const handlers: VoiceBridge = {
     languages: () => windowsSpeech.languages(voice.start()),
+    microphoneMuted: () => windowsSpeech.microphoneMuted(voice.start()),
     transcribe: (samples, locale) => windowsSpeech.transcribe(samples, locale, voice.start()),
     send: voice.send,
     cancel: async () => voice.cancel()
@@ -24,6 +25,7 @@ export function installVoice(win: BrowserWindow, services: Services) {
     })
   }
   register('languages')
+  register('microphoneMuted')
   register('transcribe')
   register('send')
   register('cancel')

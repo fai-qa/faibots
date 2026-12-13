@@ -82,7 +82,8 @@ function desktop() {
             const context = new Native({ sinkId: { type: 'none' } })
             const dest = context.createMediaStreamDestination()
             const source = context.createBufferSource()
-            source.buffer = await context.decodeAudioData(Uint8Array.from(atob(${JSON.stringify(input)}), c => c.charCodeAt(0)).buffer)
+            source.buffer = window.silentInput ? context.createBuffer(1, context.sampleRate, context.sampleRate)
+              : await context.decodeAudioData(Uint8Array.from(atob(${JSON.stringify(input)}), c => c.charCodeAt(0)).buffer)
             source.connect(dest)
             window.track = dest.stream.getAudioTracks()[0]
             source.onended = () => { window.inputDone = true }
@@ -124,6 +125,22 @@ function desktop() {
         view.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' })
         await until(() => evaluate("window.stopped && !document.body.innerText.includes('fai is speaking')"), 'stopped readout')
         assert.equal(await evaluate('window.captures'), 1)
+        // Keep the real user's Windows input out of this simulated mute and retry.
+        view.ipc.removeHandler('voice:microphoneMuted')
+        let muteChecks = 0
+        view.ipc.handle('voice:microphoneMuted', () => ++muteChecks === 1)
+        for (const message of ['Your default microphone is muted', 'I couldn’t hear you']) {
+          await evaluate('window.silentInput = true; window.inputDone = false')
+          await evaluate(composer + '.focus()')
+          shortcut('keyDown')
+          await contains('Release to review')
+          await until(() => evaluate('window.inputDone'), 'end of silent clip')
+          shortcut('keyUp')
+          await contains(message)
+          assert(await evaluate("window.track.readyState === 'ended'"))
+          if (muteChecks === 1) await shot('voice-muted')
+        }
+        assert.equal(muteChecks, 2)
         shortcut('keyDown')
         await contains('Release to review')
         await evaluate(search + '.focus()')
@@ -134,9 +151,9 @@ function desktop() {
         await contains('Release to review')
         win.hide()
         await until(() => evaluate("window.track.readyState === 'ended'"), 'cancel on hide')
-        assert.equal(await evaluate('window.captures'), 3)
+        assert.equal(await evaluate('window.captures'), 5)
         assert.equal((await history()).filter(post => post.author.kind === 'user').length, 1)
-        console.log('Passed recognition, release, review, chat, in-memory readout, Escape, sidebar shortcut isolation and cancel on focus loss or hide.')
+        console.log('Passed recognition, release, review, chat, readout, mute and quiet input, Escape, shortcut isolation and cancel on focus loss or hide.')
         finishSmoke(app)
       } catch (error) {
         console.error(error)

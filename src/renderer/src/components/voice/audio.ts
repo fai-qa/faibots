@@ -2,7 +2,8 @@ import { VOICE_RATE, VOICE_SECONDS } from '@shared/voice'
 
 const SHORT_RECORDING = 'Hold a little longer and speak after Listening appears.'
 
-export function toPcm(samples: Float32Array): ArrayBuffer {
+// Null means a valid clip below the audible threshold. Only Windows can confirm mute.
+export function toPcm(samples: Float32Array): ArrayBuffer | null {
   if (samples.length < VOICE_RATE / 3) throw new Error(SHORT_RECORDING)
   if (samples.length > VOICE_SECONDS * VOICE_RATE) throw new Error('Try a shorter message.')
   const pcm = new Int16Array(samples.length)
@@ -12,8 +13,7 @@ export function toPcm(samples: Float32Array): ArrayBuffer {
     if (Math.abs(sample) > 0.01) audible++
     pcm[i] = Math.round(Math.min(32767, Math.max(-32768, sample * 32768)))
   }
-  if (audible < 160) throw new Error('I couldn’t hear you. Check your microphone and try again.')
-  return pcm.buffer
+  return audible < 160 ? null : pcm.buffer
 }
 
 export async function openMicrophone(signal: AbortSignal, interrupted: () => void) {

@@ -102,6 +102,7 @@ export function VoiceControl({ api, conversationId, blocked, host }: VoiceProps)
           <div role="status" className="min-w-0 flex-1 text-[12.5px] text-fg-2">
             {status.phase === 'note' ? status.message : status.phase === 'starting' ? 'Opening microphone…' :
               status.phase === 'listening' ? <><strong className="text-danger-fg">Listening</strong> · {release} · <Timer /></> :
+              status.phase === 'checking' ? 'Checking microphone…' :
               status.phase === 'transcribing' ? 'Turning speech into text…' :
               status.phase === 'speaking' ? 'fai is speaking' : 'Waiting for fai…'}
           </div>

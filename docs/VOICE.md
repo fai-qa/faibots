@@ -30,13 +30,17 @@ The arrow beside the microphone opens **Voice settings**. **Turn off voice** rem
 | Voice is unavailable in this chat | Connect a model, finish the current turn and send or clear any typed draft or attachment. |
 | No desktop speech language | Check **Windows Settings → Time & language → Speech**. Only installed languages available to Windows desktop dictation appear. Language availability varies by PC. |
 | Microphone access denied | Check **Settings → Privacy & security → Microphone** and desktop app access. Check **System → Sound → Input** for the active microphone. |
+| Your default microphone is muted | Unmute the input with your microphone key or under **Windows Settings → System → Sound → Input**. Hold to talk again. faibots never changes your mute setting. |
+| I couldn’t hear you | Check your headset’s mute switch, the selected input and its level. Try **Start test** in the microphone’s Windows sound settings. |
 | No words or wrong words | Wait for **Listening**, select the correct language and try a short sentence in a quiet room. |
 | I can speak but hear no reply | Check **Read replies aloud**, the selected language's desktop voice and Windows sound output. Readout stops after a two-minute wait or when the chat loses focus. The written reply remains available. |
 | Windows speech could not start | The app uses Windows PowerShell and System.Speech. If your organization blocks them, use typed chat or ask your administrator. |
 
 ## Developer checks
 
-The Windows-only preload exposes four functions to the main frame. The main process runs fixed PowerShell source embedded in `out/main/index.js` without a shell wrapper or profile. Request data travels over standard input. Each helper has a 15-second timeout and a bounded response. Both the installer and the portable build use the existing `out/**` packaging rule. No loose speech scripts or external speech downloads are needed.
+The Windows-only preload exposes five functions to the main frame. The main process runs fixed PowerShell source embedded in `out/main/index.js` without a shell wrapper or profile. Speech requests use standard input, a 15-second timeout and a bounded response. Both the installer and the portable build use the existing `out/**` packaging rule. No loose speech scripts or external speech downloads are needed.
+
+Only after releasing a quiet recording does faibots check the current default input through Windows Core Audio. This read-only check takes no audio, stops after three seconds and reports a mute only if Windows confirms it. A hardware switch may be invisible to Windows. An unavailable check, including a blocked PowerShell compiler, leaves the usual quiet-input guidance in place. Set `FAIBOTS_TEST_MIC_STATE=1` to exercise the native query on a PC with a default input.
 
 Run the focused suite with `npm test -- src/main/voice src/renderer/src/components/voice`. To exercise native recognition and synthesis on a PC with an English (United States) desktop recognizer and voice, use the existing [Windows test runtime](PACKAGING.md#check-the-production-build) after building.
 

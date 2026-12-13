@@ -7,7 +7,9 @@ import { VoiceControl } from './VoiceControl'
 import { openMicrophone, playReply } from './audio'
 
 vi.mock('./audio', () => ({ openMicrophone: vi.fn(), playReply: vi.fn() }))
-const api = { languages: vi.fn(), transcribe: vi.fn(), send: vi.fn(), cancel: vi.fn() } satisfies VoiceBridge
+const api = {
+  languages: vi.fn(), microphoneMuted: vi.fn(), transcribe: vi.fn(), send: vi.fn(), cancel: vi.fn()
+} satisfies VoiceBridge
 const finish = vi.fn()
 let host: HTMLElement, root: Root
 let focused: boolean
@@ -85,6 +87,7 @@ it('starts off, ignores repeated presses and waits for review before sending a s
   await press('keyup', { code: 'ControlLeft', key: 'Control' })
   await press('keyup')
   expect(finish).toHaveBeenCalledOnce()
+  expect(api.microphoneMuted).not.toHaveBeenCalled()
   expect(api.send).not.toHaveBeenCalled()
   expect(host.textContent).toContain('Review your message')
   await click('Send to fai')
@@ -96,6 +99,77 @@ it('starts off, ignores repeated presses and waits for review before sending a s
   await click('Turn off voice')
   await press('keydown')
   expect(openMicrophone).toHaveBeenCalledOnce()
+})
+
+it('explains a confirmed mute, never auto-sends silence and accepts speech on retry', async () => {
+  await enable(true)
+  finish.mockResolvedValueOnce(null)
+  api.microphoneMuted.mockResolvedValueOnce(true)
+  await press('keydown')
+  expect(api.microphoneMuted).not.toHaveBeenCalled()
+  await press('keyup')
+  expect(api.microphoneMuted).toHaveBeenCalledExactlyOnceWith()
+  expect(host.textContent).toContain('default microphone is muted')
+  expect(host.textContent).toContain('Settings → System → Sound → Input')
+  expect(api.transcribe).not.toHaveBeenCalled()
+  expect(api.send).not.toHaveBeenCalled()
+  await press('keydown')
+  await press('keyup')
+  expect(api.microphoneMuted).toHaveBeenCalledOnce()
+  expect(api.send).toHaveBeenCalledOnce()
+})
+
+it.each(['quiet', 'unavailable', 'timeout'])('keeps general guidance for %s input checks', async reason => {
+  await enable(true)
+  vi.useFakeTimers()
+  finish.mockResolvedValueOnce(null)
+  if (reason === 'quiet') api.microphoneMuted.mockResolvedValueOnce(false)
+  else if (reason === 'timeout') api.microphoneMuted.mockReturnValueOnce(new Promise(() => {}))
+  else api.microphoneMuted.mockRejectedValueOnce(new Error('Helper unavailable'))
+  await press('keydown')
+  await press('keyup')
+  await act(async () => { vi.advanceTimersByTime(4_000) })
+  expect(host.textContent).toContain('I couldn’t hear you')
+  expect(host.textContent).not.toContain('is muted')
+  expect(api.transcribe).not.toHaveBeenCalled()
+  expect(api.send).not.toHaveBeenCalled()
+})
+
+it.each(['retry', 'Escape', 'blur'])('ignores a late mute result after %s', async action => {
+  await enable()
+  finish.mockResolvedValueOnce(null)
+  let complete!: (muted: boolean) => void
+  api.microphoneMuted.mockReturnValueOnce(new Promise(resolve => { complete = resolve }))
+  await press('keydown')
+  await press('keyup')
+  expect(host.textContent).toContain('Checking microphone')
+  if (action === 'retry') await press('keydown')
+  else if (action === 'Escape') await press('keydown', { key: 'Escape', code: 'Escape' })
+  else await press('blur')
+  await act(async () => { complete(true) })
+  expect(host.textContent).not.toContain('muted')
+  if (action === 'retry') {
+    expect(host.textContent).toContain('Listening')
+    await press('keyup')
+    expect(host.textContent).toContain('Review your message')
+  }
+  expect(api.send).not.toHaveBeenCalled()
+})
+
+it('skips mute checks on short clips and late silence from an abandoned hold', async () => {
+  await enable()
+  finish.mockRejectedValueOnce(new Error('Hold a little longer'))
+  await press('keydown')
+  await press('keyup')
+  expect(host.textContent).toContain('Hold a little longer')
+  let complete!: (value: null) => void
+  finish.mockReturnValueOnce(new Promise(resolve => { complete = resolve }))
+  await press('keydown')
+  await press('keyup')
+  await press('keydown')
+  await act(async () => { complete(null) })
+  expect(api.microphoneMuted).not.toHaveBeenCalled()
+  expect(host.textContent).toContain('Listening')
 })
 
 it('keeps an erased review open on Enter without sending blank text', async () => {

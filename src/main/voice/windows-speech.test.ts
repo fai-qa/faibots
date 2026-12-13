@@ -10,6 +10,12 @@ describe('local Windows speech transport', () => {
     await expect(windowsSpeech.transcribe(new ArrayBuffer(32000), 'en-US; exit', signal)).rejects.toThrow()
     await expect(windowsSpeech.synthesize('x'.repeat(1000), 'en-US', signal)).rejects.toThrow()
     await expect(windowsSpeech.languages(AbortSignal.abort())).rejects.toThrow()
+    await expect(windowsSpeech.microphoneMuted(AbortSignal.abort())).rejects.toThrow()
+  })
+
+  // Optional device check. Read the default input's mute flag without opening an audio stream.
+  it.runIf(process.env.FAIBOTS_TEST_MIC_STATE === '1')('reads the Windows input mute flag', async () => {
+    expect(typeof await windowsSpeech.microphoneMuted(signal)).toBe('boolean')
   })
 
   // Opt in on a Windows machine with desktop English dictation and a matching local voice.

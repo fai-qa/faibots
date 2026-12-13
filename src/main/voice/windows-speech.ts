@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process'
 import { join } from 'node:path'
 import { z } from 'zod'
 import { VOICE_RATE, VOICE_SECONDS, VOICE_TEXT_LIMIT } from '@shared/voice'
+import { MICROPHONE_MUTE_QUERY } from './windows-mute'
 
 const localeName = z.string().regex(/^[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8}){1,2}$/)
 const languages = z.array(z.object({ locale: localeName, label: z.string().max(150), canSpeak: z.boolean() }))
@@ -69,24 +70,31 @@ if ($request.action -eq 'transcribe') {
 [Console]::Out.Write((ConvertTo-Json -InputObject $response -Compress))
 `
 
-function run(request: object, signal: AbortSignal): Promise<unknown> {
+function run(request: object | 'microphoneMuted', signal: AbortSignal): Promise<unknown> {
   return new Promise((resolve, reject) => {
     signal.throwIfAborted()
     if (process.platform !== 'win32' || !process.env.SystemRoot) throw new Error('Windows speech is unavailable.')
     const executable = join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
     const fail = () => reject(new Error('Windows speech is unavailable.'))
-    const child = execFile(executable, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', PROGRAM], {
-      windowsHide: true, signal, timeout: 15_000, maxBuffer: 4 * 1024 * 1024, encoding: 'utf8'
+    const muteCheck = request === 'microphoneMuted'
+    const program = muteCheck ? MICROPHONE_MUTE_QUERY : PROGRAM
+    const child = execFile(executable, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', program], {
+      windowsHide: true, signal, timeout: muteCheck ? 3_000 : 15_000,
+      maxBuffer: muteCheck ? 4096 : 4 * 1024 * 1024, encoding: 'utf8'
     }, (error, output) => {
       if (error || signal.aborted) return fail()
       try { resolve(JSON.parse(output)) } catch { fail() }
     })
     child.stdin?.on('error', fail)
-    child.stdin?.end(JSON.stringify(request), 'utf8')
+    child.stdin?.end(muteCheck ? '' : JSON.stringify(request), 'utf8')
   })
 }
 
 export const windowsSpeech = {
+  async microphoneMuted(signal: AbortSignal) {
+    return z.boolean().parse(await run('microphoneMuted', signal))
+  },
+
   async languages(signal: AbortSignal) {
     return languages.parse(await run({ action: 'languages' }, signal))
   },

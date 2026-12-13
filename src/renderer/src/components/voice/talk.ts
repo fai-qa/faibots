@@ -5,7 +5,7 @@ import type { VoiceOptions } from './VoiceSettings'
 type Hold = 'shortcut' | number
 type Capture = Awaited<ReturnType<typeof openMicrophone>>
 export type VoiceStatus =
-  | { phase: 'starting' | 'listening' | 'transcribing' | 'waiting' | 'speaking' }
+  | { phase: 'starting' | 'listening' | 'checking' | 'transcribing' | 'waiting' | 'speaking' }
   | { phase: 'review'; text: string; uncertain: boolean }
   | { phase: 'note'; message: string }
 
@@ -75,7 +75,7 @@ export function createTalk(api: VoiceBridge, conversationId: string, options: Vo
     if (!session.capture) return stop('Hold until Listening appears, then speak.')
     update({ phase: 'transcribing' })
     session.timer = setTimeout(() => stop('Speech took too long. Hold to try again.'), 20_000)
-    let samples: ArrayBuffer
+    let samples: ArrayBuffer | null
     try {
       samples = await session.capture.finish()
       session.capture = undefined
@@ -85,6 +85,17 @@ export function createTalk(api: VoiceBridge, conversationId: string, options: Vo
       return
     }
     if (!current(session)) return
+    if (samples === null) {
+      const quiet = 'I couldn’t hear you. Check your microphone and try again.'
+      clearTimeout(session.timer)
+      session.timer = setTimeout(() => stop(quiet), 4_000)
+      update({ phase: 'checking' })
+      const muted = await api.microphoneMuted().catch(() => false)
+      if (current(session)) stop(muted === true
+        ? 'Your default microphone is muted. Unmute it with the microphone key or in Windows Settings → System → Sound → Input, then try again.'
+        : quiet)
+      return
+    }
     try {
       const result = await api.transcribe(samples, options.locale)
       if (!current(session)) return

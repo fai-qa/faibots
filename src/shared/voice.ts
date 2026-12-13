@@ -27,6 +27,7 @@ export type VoiceReply =
 
 export interface VoiceBridge {
   languages(): Promise<VoiceLanguage[]>
+  microphoneMuted(): Promise<boolean>
   transcribe(samples: ArrayBuffer, locale: string): Promise<Transcript>
   send(message: VoiceMessage): Promise<VoiceReply>
   cancel(): Promise<void>

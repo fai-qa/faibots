@@ -30,6 +30,7 @@ if (process.isMainFrame) contextBridge.exposeInMainWorld('faibots', bridge)
 if (process.isMainFrame && process.platform==='win32') {
   const voice: VoiceBridge = {
     languages: () => ipcRenderer.invoke('voice:languages'),
+    microphoneMuted: () => ipcRenderer.invoke('voice:microphoneMuted'),
     transcribe: (samples, locale) => ipcRenderer.invoke('voice:transcribe', samples, locale),
     send: message => ipcRenderer.invoke('voice:send', message),
     cancel: () => ipcRenderer.invoke('voice:cancel')
