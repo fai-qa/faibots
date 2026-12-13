@@ -4,6 +4,7 @@
 import { userInfo } from 'node:os'
 import { join } from 'node:path'
 import { createAttachmentStore } from './attachments/attachments'
+import { createUserQuestions } from './tools/user-questions'
 import type { Cipher, EventBus, Services } from './contracts'
 import { createToolBridge } from './mcp/bridge'
 import { createMcpHost } from './mcp/host'
@@ -42,6 +43,8 @@ export function createPlatformServices(deps: {
   const approvals = createApprovalService({ store, bus })
   const mcp = createMcpHost({ db: store.db, bus, homeDir, store, secrets, openExternal: deps.openExternal })
   const tools = createToolRegistry({ store, approvals, secrets, mcp, bus })
+  const questions = createUserQuestions(store, bus, text => secrets.redact(text))
+  tools.register(questions.tool)
   registerPlatformTools(tools, { homeDir, secrets, memory, skills })
   const bridge = createToolBridge({ registry: tools })
   const recipes = createRecipeService({ store, memory, skills, mcp })
@@ -58,5 +61,5 @@ export function createPlatformServices(deps: {
     }
   })
 
-  return { store, secrets, memory, skills, tools, approvals, mcp, bridge, recipes, attachments }
+  return { store, secrets, memory, skills, tools, approvals, questions, mcp, bridge, recipes, attachments }
 }

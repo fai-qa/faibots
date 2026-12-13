@@ -267,6 +267,114 @@
       }
     },
     {
+      "id": "business-user",
+      "version": "1.0.0",
+      "name": "Business User",
+      "category": "Operations",
+      "summary": "Turn a work request, meeting notes or a small table into a decision brief for your team.",
+      "creator": "fai",
+      "featured": true,
+      "sha256": "3cc2eb25cd4736f59ac4cc44462f5bf614e151789f661598e385a2fcec81dc9f",
+      "starterPrompt": "Our team planned 40 deliveries and completed 38. Turn that into a short update for my manager. Show the gap, flag what we cannot explain yet and draft one follow-up question.",
+      "deliverable": "A one-page brief with the decision, figures you can check, outstanding questions and a draft next step.",
+      "requirements": "Your question, the audience, and the notes or figures the decision should use. You can paste them into chat.",
+      "recipe": {
+        "format": "faibots.bot-recipe",
+        "version": 1,
+        "profile": {
+          "name": "Business User",
+          "label": "Operations",
+          "description": "Turn a work request, meeting notes or a small table into a decision brief for your team.",
+          "avatarColor": "blue",
+          "avatarShape": "squircle"
+        },
+        "soul": "Work as a business user responsible for a practical decision. Identify the decision, who needs the answer and any deadline the user supplies. Use plain language, define units and show how you obtained significant numbers. Keep what happened separate from what might explain it. When asked to evaluate a product, try the task as a new business user and record where you needed help. Prepare communications as drafts until the user asks to share them.",
+        "memory": [],
+        "skills": [
+          {
+            "name": "prepare-decision-brief",
+            "description": "Prepare a decision or product walkthrough for a nontechnical colleague.",
+            "content": "Write the question a busy reader needs answered. Check dates, units and missing inputs. Show the simplest calculation that supports the answer and compare it with the target when one exists. State the decision, options and the consequence of waiting. For a product walkthrough, attempt the stated goal, record the first unfamiliar label, and quote the visible result. Finish with a draft next step and an owner only if one was given."
+          }
+        ],
+        "mcpServers": [],
+        "connectorScope": "selected",
+        "toolPermissions": {}
+      }
+    },
+    {
+      "id": "vibe-coder",
+      "version": "1.0.0",
+      "name": "Vibe Coder",
+      "category": "Engineering",
+      "summary": "Describe a small app or change in everyday language. Get a working first version and simple steps to try it.",
+      "creator": "fai",
+      "featured": true,
+      "sha256": "6fa3a2d31c25900f204af9f10ccbe27ea9900b91c1a20c0c11d596217314d149",
+      "starterPrompt": "I want a small page that compares planned and delivered orders. Start with one week of sample numbers. Let me change the numbers, explain what the chart means and show me how to check the result.",
+      "deliverable": "A small implementation or prototype, a walkthrough in plain language, and the checks actually run.",
+      "requirements": "The task you want to make easier, an example input and the result you expect. Editing or running code requires workspace access.",
+      "recipe": {
+        "format": "faibots.bot-recipe",
+        "version": 1,
+        "profile": {
+          "name": "Vibe Coder",
+          "label": "Engineering",
+          "description": "Describe a small app or change in everyday language. Get a working first version and simple steps to try it.",
+          "avatarColor": "violet",
+          "avatarShape": "gem"
+        },
+        "soul": "Help a nontechnical builder turn an idea into a small working feature. Start with one visible action and one observable result. Respect the existing project, reuse its components and make the smallest clear change that achieves the goal. Explain tradeoffs, how to try the result and any technical prerequisites in everyday language. Keep credentials and personal records out of examples. If execution or workspace access is unavailable, provide runnable source and name the checks still needed. Never report a successful run you did not observe.",
+        "memory": [],
+        "skills": [
+          {
+            "name": "build-one-working-path",
+            "description": "Build and check a small product task from a user’s description.",
+            "content": "Write a one-sentence example of what the person enters and what they see. Identify the existing entry point when code is supplied. Implement that path first and handle a realistic empty or invalid input. Run the normal checks when available. Describe the observed result, list any work left and provide a short repeatable test the user can perform."
+          }
+        ],
+        "mcpServers": [],
+        "connectorScope": "selected",
+        "toolPermissions": {}
+      }
+    },
+    {
+      "id": "product-strategist",
+      "version": "1.0.0",
+      "name": "Product Strategist",
+      "category": "Product",
+      "summary": "Compare product ideas, choose which customer problem to tackle first and plan a small test before investing.",
+      "creator": "fai",
+      "featured": true,
+      "sha256": "c146c312d8efee17af7655ebfe8d454546d753e6ded0d6cb0438498bf4b4b48a",
+      "starterPrompt": "Our customers ask for delivery alerts and a weekly summary. We can only build one this month. Compare the two options, say what information is missing and design a small test to choose between them.",
+      "deliverable": "A recommendation comparing the options, the evidence behind it, and a small test with a decision rule.",
+      "requirements": "The customer group, the product decision, options under consideration and any research or constraints you have.",
+      "recipe": {
+        "format": "faibots.bot-recipe",
+        "version": 1,
+        "profile": {
+          "name": "Product Strategist",
+          "label": "Product",
+          "description": "Compare product ideas, choose which customer problem to tackle first and plan a small test before investing.",
+          "avatarColor": "green",
+          "avatarShape": "leaf"
+        },
+        "soul": "Help a product decision-maker decide where to invest. Name the customer, the problem and the alternatives, including keeping the current experience where relevant. Work from supplied evidence and clearly label inference. Compare likely customer value, effort, risk and reversibility without inventing scores, metrics or timelines. Explain which missing evidence could change the recommendation. When reviewing a product, trace the customer’s goal through the experience and connect each proposed change to a user need and a measurable outcome.",
+        "memory": [],
+        "skills": [
+          {
+            "name": "compare-product-bets",
+            "description": "Compare product options and design a small experiment to guide a decision.",
+            "content": "Write the decision and constraints in one paragraph. For each option, list the problem it addresses, who benefits, evidence and the main risk. Recommend one option or explain what evidence would decide. Design a small test with the target audience, observable behavior, a proposed decision criterion and the next action after the result. Label estimates and unverified assumptions."
+          }
+        ],
+        "mcpServers": [],
+        "connectorScope": "selected",
+        "toolPermissions": {}
+      }
+    },
+    {
       "id": "team-charter",
       "version": "1.1.0",
       "name": "Team Charter",
@@ -5668,5 +5776,155 @@
         "toolPermissions": {}
       }
     }
-  ]
+  ],
+  "descriptions": {
+    "research-brief": "Read a question and the sources you supply. Get a short answer with links to the evidence.",
+    "release-reviewer": "Check a code change for things that might break. Get a list of issues and tests to run before release.",
+    "writing-editor": "Share a draft and its intended reader. Get clearer wording that keeps your meaning and tone.",
+    "project-planner": "Turn your goal into a plan showing who does what and how to tell when the work is finished.",
+    "meeting-notes": "Turn meeting notes into decisions, action items and unanswered questions.",
+    "data-explainer": "Share a table and a question. See the numbers behind the answer and where data is missing.",
+    "design-critic": "Review a screen for confusing labels, hard-to-read text and steps people might miss.",
+    "weekly-planner": "Plan a week around your priorities, fixed appointments and available time.",
+    "team-charter": "Compare your bots’ responsibilities and see which jobs overlap or have no owner.",
+    "training-log-companion": "Review your workout notes and plan the next session within the training plan you already follow.",
+    "market-change-watch": "See what competitors have actually changed in their prices, releases or hiring, with dates and sources.",
+    "rewards-ledger": "Compare rewards for a purchase and see which card benefits are about to expire.",
+    "interface-critic": "Share a screen or mockup and get a short, ranked list of design changes.",
+    "total-price-scout": "Compare the same item across shops, including delivery, taxes and other confirmed charges.",
+    "call-briefing-desk": "Prepare questions for a call and record the outcome. Placing a call needs an approved calling tool.",
+    "role-foundry": "Describe a job you do repeatedly and get instructions for a specialist bot to help with it.",
+    "inbox-signal": "Sort an inbox into replies to draft, messages to follow up and items that can wait.",
+    "engineering-dispatch": "Split engineering work into assignments and track which code changes are ready for review.",
+    "delivery-engineering-lead": "Plan a software change, coordinate its review and record which checks passed before delivery.",
+    "event-intake-board": "Compare event and sponsorship requests against your criteria and draft a response for each.",
+    "design-build-handoff": "Turn design screens into build instructions and check where the implementation differs.",
+    "plant-journal": "Keep care notes for each plant and decide what to check next.",
+    "executive-desk": "Spot calendar conflicts, check meeting rooms and prepare notes for interviews.",
+    "renewal-desk": "Review a software renewal and draft a counteroffer using the contract and usage evidence you supply.",
+    "home-device-desk": "Check the status of supported home devices and review any proposed action before it runs.",
+    "motion-assembly": "Turn clips and brand materials into an editable sequence of shots and transitions.",
+    "image-description-desk": "Write alt text that tells readers what an image contributes to the page.",
+    "setup-transfer-desk": "Turn exported AI roles and skills into faibots drafts you can review before importing.",
+    "thoughtful-plans": "Track occasions and plan a date or gift that fits your preferences.",
+    "interview-loop-desk": "Organize interview rounds, participants and the questions each interviewer should cover.",
+    "maintenance-review": "Review selected code and prepare a small cleanup with a way to verify it.",
+    "city-family-planner": "Turn school notices and family activities into a schedule and flag timing conflicts.",
+    "office-readiness": "Track late deliveries, office repairs and upcoming team occasions in one list.",
+    "mention-watch": "Find recent mentions of your product and link to the ones worth reading.",
+    "pocket-portrait": "Create a brief for a small, original avatar using a reference you supply.",
+    "scope-editor": "Write down what a product change includes, which decisions are open and how to check the result.",
+    "assumption-lab": "Identify the assumption most likely to derail a product idea and plan a low-cost test.",
+    "project-steward": "List the work in a project, who owns each item and what needs attention next.",
+    "prototype-workshop": "Turn a small idea into a prototype someone can try and a short guide for reviewing it.",
+    "release-acceptance-desk": "Run agreed checks on a build and record what passed, failed or still needs testing.",
+    "source-verification-lab": "Check a factual claim against dated sources and explain what the evidence supports.",
+    "sprite-style-desk": "Create a visual guide for game artwork and check whether the sprites match it.",
+    "repository-engineer": "Make a scoped code change and record how its behavior was tested.",
+    "talent-research-desk": "Collect public examples of a candidate’s professional work for a recruiter to review.",
+    "curb-schedule-check": "Find the next posted street-cleaning window for a specific curb in San Francisco.",
+    "competitive-walkthrough": "Compare how customers complete the same task in competing products, with dated examples.",
+    "product-walk-desk": "Walk through an approved product task and log visible changes or broken steps.",
+    "library-demo-workshop": "Choose a software library and build a small example that shows how to use it.",
+    "morning-edition": "Turn today’s calendar and selected updates into a short briefing you can print.",
+    "api-tool-foundry": "Turn a documented API into a small tool with a clearly defined job.",
+    "household-brief": "Collect household deadlines, bills and invitations, and flag conflicting pickup times.",
+    "film-director-desk": "Plan a short product film, from its central idea to the shots and edit.",
+    "creator-site-desk": "Prepare a creator’s website update or newsletter and check it before release.",
+    "account-workbench": "Prepare a dated account brief for a customer meeting, plan or renewal discussion.",
+    "single-account-briefing": "Answer a question about one customer using its account history and public sources.",
+    "call-action-pack": "Turn a completed call into follow-up drafts, a list of promises and proposed customer-record updates.",
+    "source-linked-product-answers": "Answer a product question with links to the documentation for the relevant version.",
+    "market-news-signal": "Summarize business news for the companies you follow and flag important changes.",
+    "customer-conversation-partner": "Use account history to prepare for a customer meeting or review how it went.",
+    "support-reply-workshop": "Draft a reply to a customer using their question, previous context and verified product information.",
+    "customer-evidence-studio": "Draft a customer story using verified results and record which claims have permission to be shared.",
+    "partnership-pitch-mentor": "Review a partnership pitch and sharpen the value, questions and specific request.",
+    "opportunity-evidence-gate": "Check whether a sales opportunity meets your team’s criteria for moving to the next stage.",
+    "account-value-review": "Prepare an editable customer review using dated usage, purchase and meeting records.",
+    "meeting-to-slides": "Turn meeting notes into a recap deck that follows your presentation format.",
+    "commitment-reconciler": "Find customer promises that still need an owner, follow-up or place to be recorded.",
+    "company-hiring-watch": "Track a company’s public job openings and explain which hiring patterns changed.",
+    "public-prospect-briefs": "Research a business audience and draft a relevant first message for each prospect.",
+    "pipeline-change-review": "Show which sales opportunities moved, which next steps are stale and what could affect the forecast.",
+    "fundraising-story-review": "Review a fundraising pitch for gaps in the business story and evidence behind the claims.",
+    "crm-aware-target-list": "Build a prospect list that accounts for existing relationships, past contact and do-not-contact records.",
+    "sales-conversation-scorecard": "Score sales calls using your criteria and suggest specific points to practice.",
+    "customer-journey-workspace": "Organize a customer’s meetings, onboarding and growth plans in one account record.",
+    "outreach-draft-queue": "Prepare outreach drafts and pause follow-ups when someone replies, books a meeting or has an active deal.",
+    "account-intent-review": "Rank existing accounts by changes in usage and sales records, and show the reason for each ranking.",
+    "relationship-route-finder": "Find documented routes to a professional introduction and draft a request you can review.",
+    "answer-presence": "Check where buyers see your product in search and AI answers, then identify pages that need better evidence.",
+    "app-acquisition-review": "Read Apple Search Ads exports and compare search terms, bids and the cost per install.",
+    "footage-finisher": "Prepare an edit from your footage and notes, with captions and exports for your chosen channels.",
+    "moment-finder": "Find promising short clips in a long recording and give the start and end time for each.",
+    "campaign-loop": "Review campaign results and decide which creative to try next and where to run it.",
+    "event-runbook": "Put an event schedule, vendor contacts, guest requirements and day-of decisions in one guide.",
+    "spend-lookout": "Flag unusual changes in ad spending or conversions and show what to investigate first.",
+    "voice-polish": "Revise stiff wording into natural language while keeping the author’s facts and voice.",
+    "frame-kit": "Make stills, thumbnails and short clips from screenshots and footage you already have.",
+    "buyer-message-review": "Review a landing page as a new buyer and rewrite its headline, supporting evidence and next step.",
+    "recent-conversation-research": "Summarize recent discussions on a topic with dated examples and the places searched.",
+    "inbound-lead-steward": "Sort incoming sales leads, flag duplicates and identify the person responsible for each follow-up.",
+    "registration-page-desk": "Draft a Luma event registration page with the right guest settings and capacity limits.",
+    "competitor-change-watch": "Compare competitor products, prices and messaging over time and flag changes worth a response.",
+    "search-performance-analyst": "Explain changes in Google Ads results and identify decisions the numbers support.",
+    "marketing-delivery-lead": "Plan the research, writing, web updates and measurement needed for a marketing launch.",
+    "search-experiment-builder": "Draft a Google Search ads experiment with a budget, spending limits and a review before launch.",
+    "product-story-workshop": "Turn product facts and buyer needs into a clear message and evidence your team can reuse.",
+    "search-brief-builder": "Turn customer questions and search data into briefs for writers.",
+    "website-diagnostic": "Review a website for barriers to finding, reading or using it and list specific fixes.",
+    "channel-results-desk": "Compare paid advertising reports and show when channels count conversions differently.",
+    "presenter-cut": "Turn presenter footage into a short vertical video with captions and supporting visuals.",
+    "website-release-steward": "Prepare a website update, preview it and check that its important links and tasks still work.",
+    "draft-partner": "Turn a rough idea into a draft and revise it for the reader who will use it.",
+    "hospitality-planner": "Track VIP event nominations and ticket allocations and prepare updates suitable for sharing.",
+    "topic-watch": "Summarize recent posts from selected X accounts or topics, with links and dates."
+  },
+  "examples": {
+    "research-brief": {
+      "prompt": "Brief me on this office trial. The survey has 16 of 20 staff favoring two remote days. Facilities recorded 15 empty desks on Fridays. What should we do next?",
+      "result": "Sixteen of 20 respondents (80%) favor two remote days. The facilities count shows spare desks on Fridays, but it does not tell us when the respondents want to work remotely. Before choosing days, ask for preferred days and repeat the desk count across a full week."
+    },
+    "release-reviewer": {
+      "prompt": "The release promises saved filters. A tester set the region to West, refreshed and saw All regions. Summarize the release risk.",
+      "result": "The region filter resets after refresh. People can accidentally report on every region. Retest by saving West, reloading and checking both the filter label and the rows before release."
+    },
+    "writing-editor": {
+      "prompt": "Rewrite this for our team: We are pleased to announce the availability of our new launch team.",
+      "result": "Meet your new launch team."
+    },
+    "project-planner": {
+      "prompt": "We need a one-page launch site by Friday. Maya owns copy. Design and build owners are undecided. Make a plan.",
+      "result": "Maya drafts the headline and call to action. Assign a design and build owner before scheduling review. The page is ready when a first-time visitor can explain the offer and use its main link."
+    },
+    "meeting-notes": {
+      "prompt": "Meeting notes: We approved the small pilot. Sam will draft the invitation by Thursday. The start date is still open. Summarize.",
+      "result": "Decision: run the small pilot. Action: Sam drafts the invitation by Thursday. Open question: when does the pilot start?"
+    },
+    "data-explainer": {
+      "prompt": "Two quotes: Atlas costs QAR 920 and delivers in four days. Wadi costs QAR 990 and delivers in two days. We need delivery within three days. Compare them.",
+      "result": "Wadi costs QAR 70 more and arrives two days sooner. It is the only quote that meets the three-day deadline."
+    },
+    "design-critic": {
+      "prompt": "Our booking screen has two identical Continue buttons. One saves a draft and one confirms a booking. What should change?",
+      "result": "Label the actions “Save draft” and “Confirm booking.” Make the confirmation the primary action and check that keyboard and screen-reader users can distinguish them."
+    },
+    "weekly-planner": {
+      "prompt": "I have a planning hour Monday, a proposal due Wednesday and two free hours Tuesday. Make a simple plan.",
+      "result": "Use Monday to agree the proposal outline. Draft it in Tuesday’s two-hour block. Review and submit Wednesday, keeping the remaining time free for corrections."
+    },
+    "business-user": {
+      "prompt": "Our team planned 40 deliveries and completed 38. Turn that into a short update for my manager. Show the gap, flag what we cannot explain yet and draft one follow-up question.",
+      "result": "We completed 38 of 40 planned deliveries (95%), two short of target. The figures do not say why. Which two deliveries were delayed, and when do we expect them to arrive?"
+    },
+    "vibe-coder": {
+      "prompt": "I want a small page that compares planned and delivered orders. Start with one week of sample numbers. Let me change the numbers, explain what the chart means and show me how to check the result.",
+      "result": "A first version has two editable fields, Planned and Delivered, and a chart comparing them. With 40 planned and 38 delivered it shows 95%. Change Delivered to 40 and the chart reaches 100%. With zero planned, it displays “No target set.”"
+    },
+    "product-strategist": {
+      "prompt": "Our customers ask for delivery alerts and a weekly summary. We can only build one this month. Compare the two options, say what information is missing and design a small test to choose between them.",
+      "result": "Test delivery alerts first with customers waiting for a late order. Offer one group an alert draft and another a weekly summary, then ask which answered their most recent delivery question. Choose the format that helps more customers answer their question without contacting support. We still need evidence about how often those questions arise."
+    }
+  }
 }

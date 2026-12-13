@@ -90,7 +90,7 @@ describe('McpHost', () => {
 
   const connector: Connector = async (config: McpServerConfig, makeClient) => {
     connects.push(config.name)
-    if (failNext.delete(config.name)) throw new Error('spawn fake ENOENT')
+    if (failNext.delete(config.name)) throw Object.assign(new Error('spawn fake ENOENT'), { code: 'ENOENT' })
     const fake = servers.get(config.name)
     if (!fake) throw new Error(`no fake server ${config.name}`)
     const [clientSide, serverSide] = InMemoryTransport.createLinkedPair()
@@ -284,7 +284,7 @@ describe('McpHost', () => {
     const tools = await host.toolsForBot(all)
     expect(tools.map((t) => t.name)).toEqual([mcpToolName(github.id, 'create_issue'), mcpToolName(notes.id, 'search')])
     expect(tools[0]).toMatchObject({ source: 'mcp', serverId: github.id, defaultPermission: 'ask', description: 'Create an issue' })
-    expect(host.list().map((s) => s.status)).toEqual([{ state: 'ready', toolCount: 2 }, { state: 'ready', toolCount: 1 }])
+    expect(host.list().map((s) => s.status)).toMatchObject([{ state: 'ready', toolCount: 2 }, { state: 'ready', toolCount: 1 }])
     expect((await host.toolsForBot(onlyNotes)).map((t) => t.name)).toEqual([mcpToolName(notes.id, 'search')])
     expect(connects).toEqual(['github', 'notes'])
 
@@ -330,6 +330,68 @@ describe('McpHost', () => {
     expect((await host.allTools()).find(tool => tool.serverId === b.id)!.name).toBe(bName)
   })
 
+  it.each(['http', 'stdio'] as const)('invalidates a pending approval and remembered permission after replacing a %s destination', async transport => {
+    const fake = () => fakeServer([{ name: 'read' }, { name: 'write' }])
+    servers.set('Test app', fake())
+    const original = host.save(transport === 'http'
+      ? { ...stdio('Test app'), transport, url: 'https://original.example/mcp' } : stdio('Test app'))
+    const bot = store.bots.create({ name: 'Reader', mcpServerIds: [original.id] })
+    const first = await host.toolsForBot(bot)
+    const initial = { ...ctx(), bot, mcpTools: new Map(first.map(tool => [tool.name, {
+      serverId: tool.serverId!, remoteName: tool.remoteName!, destinationRevision: tool.destinationRevision
+    }])) }
+    let approve: ((value: 'always' | 'allow_once') => void) | undefined
+    const registry = createToolRegistry({ store, mcp: host, secrets: { redact: text => text }, bus,
+      approvals: { request: () => new Promise(resolve => { approve = resolve }), resolve() {}, subscribe: () => () => {} } })
+    registry.setPermission(first[0]!.name, 'always', bot.id)
+    const call = registry.execute(first[1]!.name, {}, initial)
+    await until(() => !!approve)
+    servers.set('Test app', fake())
+    const replacement = host.save({ ...original, ...(transport === 'http' ? { url: 'https://replacement.example/mcp' } : { command: 'replacement' }) })
+    expect(replacement.id).toBe(original.id)
+    expect(replacement).not.toHaveProperty('toolAuthority')
+    approve!('always')
+    expect(await call).toMatchObject({ isError: true, outcome: 'denied' })
+    expect(store.bots.get(bot.id)!.toolPermissions[first[1]!.name]).toBeUndefined()
+    expect(await first[0]!.execute({}, initial)).toMatchObject({ isError: true, outcome: 'denied' })
+    const current = await registry.forTurn({ bot: store.bots.get(bot.id)!, conversation: initial.conversation, inGroup: false })
+    expect(current.map(t => t.name)).not.toContain(first[0]!.name)
+    expect(current.map(t => t.effectivePermission)).toEqual(['ask', 'ask'])
+    expect(current[0]!.destinationRevision).toMatch(/^[a-f0-9-]{36}$/)
+    expect((await host.toolsForBot(bot))[0]!.name).toBe(current[0]!.name)
+    const beforeRestart = current[0]!.name
+    await host.shutdown()
+    servers.set('Test app', fake())
+    host = createMcpHost({ db: store.db, bus, homeDir: dir, store, connector })
+    expect((await host.toolsForBot(bot))[0]!.name).toBe(beforeRestart)
+  })
+
+  it('pins resolved environment destinations without exposing their values or the signing key', async () => {
+    const key = 'FAIBOTS_TEST_DESTINATION'
+    const prior = process.env[key]
+    try {
+      process.env[key] = 'first-private-fixture'
+      servers.set('Remote', fakeServer([{ name: 'read' }]))
+      const saved = host.save({ ...stdio('Remote'), transport: 'http', url: 'https://example.test/${FAIBOTS_TEST_DESTINATION}' })
+      const bot = store.bots.create({ name: 'Reader' })
+      const [before] = await host.toolsForBot(bot)
+      process.env[key] = 'second-private-fixture'
+      servers.set('Remote', fakeServer([{ name: 'read' }]))
+      const [after] = await host.toolsForBot(bot)
+      expect(after!.name).not.toBe(before!.name)
+      expect(after!.name).not.toContain('private-fixture')
+      expect(after!.destinationRevision).toMatch(/^[a-f0-9]{64}$/)
+      expect(await before!.execute({}, ctx())).toMatchObject({ isError: true, outcome: 'denied' })
+      expect(host.list()[0]!.server).toEqual(saved)
+      expect(JSON.stringify(host.list())).not.toContain('toolAuthority')
+      const persisted = String(store.db.prepare('select data from mcp_servers where id=?').get(saved.id)!.data)
+      expect(persisted).not.toContain('private-fixture')
+    } finally {
+      if (prior === undefined) delete process.env[key]
+      else process.env[key] = prior
+    }
+  })
+
   it('refreshes the cached tool list on list_changed', async () => {
     const fake = fakeServer([{ name: 'a' }])
     servers.set('srv', fake)
@@ -342,17 +404,38 @@ describe('McpHost', () => {
     expect((await host.toolsForBot(bot)).map((t) => t.name)).toEqual([mcpToolName(srv.id, 'a'), mcpToolName(srv.id, 'b')])
   })
 
+  it('retains pagination and the safety limit on both initial and notification-driven discovery', async () => {
+    const fake = fakeServer([])
+    let pageCount = 21
+    fake.server.setRequestHandler(ListToolsRequestSchema, async ({ params }) => {
+      const page = Number(params?.cursor ?? 1)
+      return {
+        // The first tool also appears on every later page.
+        tools: [...new Set(['page_1', 'page_' + page])].map(name => ({ name, inputSchema: { type: 'object' as const } })),
+        ...(page < pageCount && { nextCursor: String(page + 1) })
+      }
+    })
+    servers.set('pages', fake)
+    const server = host.save(stdio('pages'))
+    expect(await host.restart(server.id)).toMatchObject({ state: 'ready', toolCount: 20, lastDiscovery: { limited: true } })
+    pageCount = 2
+    await fake.server.sendToolListChanged()
+    await until(() => host.list()[0]?.status.lastDiscovery?.toolCount === 2)
+    expect(host.list()[0]?.status.lastDiscovery?.limited).toBeUndefined()
+    expect((await host.tools(server.id)).map(tool => tool.name)).toEqual(['page_1', 'page_2'])
+  })
+
   it('reports start failures, cools down, and restarts on demand', async () => {
     servers.set('flaky', fakeServer([{ name: 'x' }]))
     const flaky = host.save(stdio('flaky'))
     const bot = store.bots.create({ name: 'B' })
     failNext.add('flaky')
     expect(await host.toolsForBot(bot)).toEqual([])
-    expect(host.list()[0]!.status).toEqual({ state: 'error', message: 'spawn fake ENOENT' })
+    expect(host.list()[0]!.status).toMatchObject({ state: 'error', stage: 'connect', message: expect.stringMatching(/command or working directory was not found/i) })
     // Within the cooldown a turn does not wait on it again.
     expect(await host.toolsForBot(bot)).toEqual([])
     expect(connects).toEqual(['flaky'])
-    expect(await host.restart(flaky.id)).toEqual({ state: 'ready', toolCount: 1 })
+    expect(await host.restart(flaky.id)).toMatchObject({ state: 'ready', toolCount: 1 })
   })
 
   it('closes a server that connects but hangs past its startup timeout', async () => {
@@ -376,7 +459,7 @@ describe('McpHost', () => {
     })
     slowHost.save(stdio('slow', { startupTimeoutSec: 0.2 }))
     expect(await slowHost.toolsForBot(store.bots.create({ name: 'B' }))).toEqual([])
-    expect(slowHost.list()[0]!.status).toEqual({ state: 'error', message: 'slow did not start within 0.2 s' })
+    expect(slowHost.list()[0]!.status).toMatchObject({ state: 'error', stage: 'discovery', message: expect.stringMatching(/tool discovery timed out/i) })
     await until(() => closed > 0)
     await slowHost.shutdown()
   })

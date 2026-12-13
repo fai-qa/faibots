@@ -5,6 +5,9 @@ import { errorMessage, invoke } from '../../lib/bridge'
 import { Button } from '../ui/Button'
 import { Field, TextArea } from '../ui/Field'
 import { Badge } from '../ui/Badge'
+import { AppBrandIcon } from '../ui/AppBrandIcon'
+import { directAppFor } from '@shared/direct-apps'
+import { openSettings } from '../../store/ui'
 import { SkillDiff } from '../details/SkillDiff'
 
 const actionLabels = { install: 'Install bundle', update: 'Update bundle', remove: 'Remove bundle', activate: 'Activate connectors', deactivate: 'Deactivate connectors' }
@@ -65,7 +68,29 @@ export function PluginsTab() {
     {!!catalog.length && <section aria-label="Local bundle catalog" className="space-y-2">
       <h3 className="text-[13px] font-semibold">Included bundles</h3>
       <p className="text-[12px] text-fg-3">Ready-to-review bundles included with faibots. Choose one to see its skills, connections and permissions before installing.</p>
-      {catalog.map((entry) => <div key={entry.id} className="flex items-center gap-3 rounded-xl border border-line-soft p-3"><Package size={18} className="shrink-0 text-fg-3" /><div className="min-w-0 flex-1"><p className="text-ui font-medium">{entry.name}</p><p className="text-[12px] text-fg-3">{entry.description}</p></div><Button size="sm" disabled={busy} onClick={() => { const text = JSON.stringify(entry.manifest, null, 2); setManifest(text); void inspect(text) }}>Review bundle</Button></div>)}
+      {catalog.map(entry => {
+        const { connectors, skills } = entry.manifest
+        const brand = connectors[0] && directAppFor(connectors[0])
+        const current = installed.find(bundle => bundle.id === entry.id)
+        const installedVersion = current?.version === entry.manifest.version
+        return <article key={entry.id} className="flex flex-wrap items-start gap-3 rounded-xl border border-line-soft p-4" aria-label={entry.name}>
+          {brand ? <AppBrandIcon id={brand.id} size={24} /> : <Package size={21} aria-hidden="true" className="text-fg-3" />}
+          <div className="min-w-[180px] flex-1">
+            <h4 className="text-ui font-medium">{entry.name}</h4>
+            <p className="mt-1 text-[12.5px] text-fg-2">{entry.description}</p>
+            <ul className="mt-2 space-y-1 text-[12px] text-fg-3">
+              {skills.map(skill => <li key={skill.name}>Skill · {skill.name.replaceAll('-', ' ')}</li>)}
+              {connectors.map(connector => <li key={connector.name} className="break-all">Connection · {connector.url || connector.command}{connector.authMode === 'oauth' && ' · sign-in required'}</li>)}
+              {connectors.length ? <li>Activate the connection, then grant access to individual bots.</li> : <li>Works locally without an app account</li>}
+            </ul>
+          </div>
+          <Button size="sm" disabled={busy || installedVersion} onClick={() => {
+            const text = JSON.stringify(entry.manifest, null, 2)
+            setManifest(text)
+            void inspect(text)
+          }}>{installedVersion ? 'Installed' : current ? 'Review update' : 'Review bundle'}</Button>
+        </article>
+      })}
     </section>}
     <details className="rounded-xl border border-line-soft p-4"><summary className="cursor-pointer text-[13px] font-medium">Advanced: import a plugin bundle</summary><section className="mt-4 space-y-2" aria-label="Import plugin bundle">
       <Field label="Bundle manifest" hint="JSON only, up to 2 MB. Bundle resources stay in faibots; credentials are configured separately.">
@@ -90,6 +115,7 @@ export function PluginsTab() {
         <p className="text-[12px] text-fg-3">{bundle.description}</p>
         <ul className="space-y-1 text-[12px] text-fg-3">{bundle.resources.map((resource) => <li key={`${resource.kind}-${resource.name}`}>{resource.kind}: {resource.name}{resource.state !== 'unchanged' && <span className="text-danger-fg"> · {resource.state}; preserved on removal</span>}</li>)}</ul>
         <div className="flex flex-wrap gap-2">{bundle.resources.some((r) => r.kind === 'connector') && <Button size="sm" disabled={busy} onClick={() => void inspectAction(bundle.id, bundle.active ? 'deactivate' : 'activate')}>{bundle.active ? 'Review deactivation' : 'Review activation'}</Button>}<Button size="sm" variant="danger-ghost" disabled={busy} onClick={() => void inspectAction(bundle.id, 'remove')}>Review removal</Button></div>
+        {bundle.resources.some(r => r.kind === 'connector') && <Button size="sm" onClick={() => openSettings('connectors')}>Manage app connections</Button>}
         <p className="text-[11px] text-fg-4">To update, import a manifest with the same ID and a newer version.</p>
       </article>)}
     </section>

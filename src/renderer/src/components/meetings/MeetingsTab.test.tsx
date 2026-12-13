@@ -7,7 +7,7 @@ import { installTestDom } from '../chat/test-dom'
 
 const mocks = vi.hoisted(() => ({ invoke: vi.fn(), captureAudio: vi.fn(), confirm: vi.fn(), settings: vi.fn() }))
 vi.mock('../../lib/bridge', () => ({ invoke: mocks.invoke, on: () => () => {}, errorMessage: (error: Error) => error.message }))
-vi.mock('../../store/ui', () => ({ confirmDialog: mocks.confirm, useUi: { setState: mocks.settings } }))
+vi.mock('../../store/ui', () => ({ confirmDialog: mocks.confirm, openSettings: mocks.settings }))
 vi.mock('./capture', () => ({ captureAudio: mocks.captureAudio }))
 import { MeetingsTab } from './MeetingsTab'
 
@@ -87,7 +87,7 @@ describe('Meetings summary provider selection', () => {
     expect(host.querySelectorAll('textarea').length).toBe(2)
     expect([...host.querySelectorAll('textarea')].every(node => !node.hasAttribute('disabled'))).toBe(true)
     await click('Models & providers')
-    expect(mocks.settings).toHaveBeenCalledWith({ settingsSection: 'providers' })
+    expect(mocks.settings).toHaveBeenCalledWith('providers')
     expect(mocks.invoke.mock.calls.some(([channel]) => channel === 'meetings:summarize')).toBe(false)
   })
 

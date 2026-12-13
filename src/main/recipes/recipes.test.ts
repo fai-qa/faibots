@@ -86,7 +86,7 @@ describe('RecipeService', () => {
     } as unknown as BotRecipe)
     expect(bot.name).toBe('Mini')
     expect(bot.mcpServerIds).toEqual([])
-    expect(() => recipes.importRecipe({ format: 'something-else' } as unknown as BotRecipe)).toThrow(/not a faibots bot recipe/)
+    expect(() => recipes.importRecipe({ format: 'something-else' } as unknown as BotRecipe)).toThrow(/not a faibots bot file/)
   })
 
   it('leaves out connectors the user does not have', () => {
@@ -136,7 +136,7 @@ describe('RecipeService', () => {
     expect(restricted.mcpServerIds).toEqual([])
     expect(restricted.toolPermissions.execute).toBe('never')
     expect(() => recipes.importRecipe(recipe, { connectorNames: ['Missing'] })).toThrow(/available/)
-    expect(() => recipes.importRecipe(recipe, { permissionOverrides: { invented: 'ask' } })).toThrow(/Only recipe/)
+    expect(() => recipes.importRecipe(recipe, { permissionOverrides: { invented: 'ask' } })).toThrow(/Only permissions requested/)
     expect(() => recipes.importRecipe(recipe, { permissionOverrides: { execute: 'always' } } as never)).toThrow()
   })
 
@@ -172,7 +172,7 @@ describe('RecipeService', () => {
     const recipe = { format: 'faibots.bot-recipe', version: 1, profile: { name: 'Invalid' } }
     const count = store.bots.list().length
     for (const bad of [
-      { ...recipe, version: 3 }, { ...recipe, soul: 'x'.repeat(100_001) },
+      { ...recipe, version: 4 }, { ...recipe, soul: 'x'.repeat(100_001) },
       { ...recipe, memory: [{ tier: 'log', content: 'x'.repeat(4001) }] },
       { ...recipe, skills: [{ name: 'empty', content: '  ' }] },
       { ...recipe, ignored: 'x'.repeat(5 * 1024 * 1024) },
@@ -225,6 +225,18 @@ describe('RecipeService', () => {
     expect(recipes.exportRecipe(copy.id, { includeRoutines: true })).toEqual(portable)
   })
 
+  it('round-trips one-time instants through version 3 and imports them disabled', () => {
+    const source=store.bots.create({name:'Single run bot'})
+    const schedule={kind:'once' as const,at:Date.UTC(2027,2,20,6)}
+    store.routines.insert({botId:source.id,name:'Handoff',prompt:'Check the handoff.',enabled:true,webhookEnabled:false,createdBy:'user',schedule,nextRunAt:schedule.at})
+    const file=recipes.exportRecipe(source.id,{includeRoutines:true})
+    expect(file.version).toBe(3)
+    expect(()=>recipes.importRecipe({...file,version:2})).toThrow()
+    const imported=recipes.importRecipe(file,{includeRoutines:true})
+    expect(store.routines.list(imported.id)[0]).toMatchObject({enabled:false,schedule})
+    expect(store.routines.list(imported.id)[0]?.nextRunAt).toBeUndefined()
+  })
+
   it.each([
     { dayOfMonth: 0 }, { dayOfMonth: 32 }, { dayOfMonth: 1.5 }, { months: [] }, { months: [0, 13] },
     { months: ['1'] }, { time: '24:00' }, { timezone: 'UTC' }
@@ -233,7 +245,7 @@ describe('RecipeService', () => {
     const schedule = { kind: 'monthly', time: '10:00', dayOfMonth: 1, months: [1, 4, 7, 10], ...patch }
     const recipe = { format: 'faibots.bot-recipe', version: 2, profile: { name: 'Invalid calendar' },
       routines: [{ name: 'Month check', prompt: 'Read the selected notes', schedule }] }
-    expect(() => recipes.importRecipe(recipe, { includeRoutines: true })).toThrow(/not a faibots bot recipe/)
+    expect(() => recipes.importRecipe(recipe, { includeRoutines: true })).toThrow(/not a faibots bot file/)
     expect(store.bots.list()).toHaveLength(count)
   })
 
@@ -263,7 +275,7 @@ describe('RecipeService', () => {
   ])('rejects an unsupported or invalid portable schedule before creating a bot: %j', schedule => {
     const before = store.bots.list().length
     const input = { format: 'faibots.bot-recipe', version: 1, profile: { name: 'Invalid task' }, routines: [{ name: 'Task', prompt: 'Do work', schedule }] }
-    expect(() => recipes.importRecipe(input, { includeRoutines: true })).toThrow(/not a faibots bot recipe/)
+    expect(() => recipes.importRecipe(input, { includeRoutines: true })).toThrow(/not a faibots bot file/)
     expect(store.bots.list()).toHaveLength(before)
   })
 

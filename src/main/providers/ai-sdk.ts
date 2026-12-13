@@ -211,10 +211,14 @@ class AiSdkTurn implements ModelTurn {
               ...(part.dynamic && part.invalid && { inputError: errorText(part.error) || 'Invalid tool call.' })
             })
             break
-          case 'finish-step':
+          case 'finish-step': {
             finishReason = part.finishReason
             usage = { inputTokens: part.usage.inputTokens, outputTokens: part.usage.outputTokens }
+            // xAI reports the charge for this request in 10^-10 USD, including an explicit zero.
+            const ticks = this.kind === 'xai' ? part.providerMetadata?.xai?.costInUsdTicks : undefined
+            if (typeof ticks === 'number' && Number.isSafeInteger(ticks) && ticks >= 0) usage.reportedCostUsdTicks = ticks
             break
+          }
           case 'error':
             streamError = part.error
             break

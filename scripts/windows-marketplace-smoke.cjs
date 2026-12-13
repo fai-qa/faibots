@@ -1,7 +1,7 @@
 // Real Electron window/IPC, synthetic protocol events, and a disposable profile.
 // No protocol registration or real provider. A loopback fixture checks routine execution.
 const assert = require('node:assert/strict')
-const { spawn } = require('node:child_process')
+const { useProfile, finishSmoke, runElectron } = require('../tests/fixtures/windows-electron.cjs')
 const { createHash } = require('node:crypto')
 const { createServer } = require('node:http')
 const { mkdirSync, mkdtempSync, readFileSync, writeFileSync } = require('node:fs')
@@ -187,7 +187,7 @@ async function checkDesktop(window, app, mode, profile, diagnostics) {
     await waitEmpty()
     passed('reopen preserves the same bot and original skill contents without reimport')
     emit(protocolUrl, true)
-    await waitDialog('Review marketplace recipe')
+    await waitDialog('Review marketplace bot')
     assert.equal((await invoke('bots:list')).length, proof.count)
     await click('Cancel')
     await waitEmpty()
@@ -196,7 +196,7 @@ async function checkDesktop(window, app, mode, profile, diagnostics) {
     return
   }
 
-  await waitDialog('Review marketplace recipe')
+  await waitDialog('Review marketplace bot')
   const initialBots = await invoke('bots:list'), providers = await invoke('providers:list')
   assert.equal(initialBots.filter(bot => bot.isPrimary).length, 1)
   assert(!initialBots.some(bot => bot.name === entry.recipe.profile.name))
@@ -211,12 +211,12 @@ async function checkDesktop(window, app, mode, profile, diagnostics) {
   await click('Cancel')
   await waitEmpty()
   assert.equal((await invoke('bots:list')).length, initialBots.length)
-  await assert.rejects(invoke('marketplace:import', { token: first.token }), /Review this marketplace recipe/)
+  await assert.rejects(invoke('marketplace:import', { token: first.token }), /Review this marketplace bot/)
   passed('cancelling preview creates nothing and invalidates the cancelled token')
 
   emit(protocolUrl, true)
   emit(protocolUrl)
-  await waitDialog('Review marketplace recipe')
+  await waitDialog('Review marketplace bot')
   const retry = await invoke('marketplace:pending')
   assert.equal(retry.kind, 'recipe')
   assert.notEqual(retry.token, first.token)
@@ -225,14 +225,14 @@ async function checkDesktop(window, app, mode, profile, diagnostics) {
   assert.equal((await invoke('bots:list')).length, initialBots.length)
   passed('warm duplicate delivery opens a fresh review; stale cancellation cannot dismiss it')
 
-  await assert.rejects(invoke('marketplace:import', { token: retry.token, options: { permissionOverrides: { 'not-in-recipe': 'ask' } } }), /Only recipe tool permissions/)
+  await assert.rejects(invoke('marketplace:import', { token: retry.token, options: { permissionOverrides: { 'not-in-recipe': 'ask' } } }), /Only permissions requested by the bot/)
   assert.equal((await invoke('marketplace:pending')).token, retry.token)
   assert.equal((await invoke('bots:list')).length, initialBots.length)
   passed('failed import validation leaves the review retryable without partial bot creation')
 
   // Use the actual button, then duplicate the same IPC request to test both guards.
   const results = await evaluate(`(async () => {
-    const button = [...document.querySelectorAll('[role=dialog] button')].find(node => node.textContent.trim() === 'Create bot from recipe')
+    const button = [...document.querySelectorAll('[role=dialog] button')].find(node => node.textContent.trim() === 'Create bot')
     if (!button || button.disabled) throw new Error('The import button is unavailable')
     button.click(); button.click()
     return await Promise.all([
@@ -255,10 +255,10 @@ async function checkDesktop(window, app, mode, profile, diagnostics) {
   ]
   for (const url of invalid) {
     emit(url)
-    await waitDialog('Could not open marketplace recipe')
+    await waitDialog('Could not open marketplace bot')
     const rejected = await invoke('marketplace:pending')
     assert.equal(rejected.kind, 'error')
-    await assert.rejects(invoke('marketplace:import', { token: rejected.token }), /Review this marketplace recipe/)
+    await assert.rejects(invoke('marketplace:import', { token: rejected.token }), /Review this marketplace bot/)
     await click('Close')
     await waitEmpty()
     await assertStored(proof)
@@ -274,7 +274,7 @@ function runDesktop() {
   const output = process.env.FAIBOTS_MARKETPLACE_SMOKE_OUTPUT
   assert(['cold', 'reopen', 'routines'].includes(mode) && profile && output, 'Use this script through its Node runner')
   assert(process.argv.includes(`--user-data-dir=${profile}`), 'An explicit disposable profile is required')
-  app.setPath('userData', profile)
+  useProfile(app, profile)
   delete process.env.ELECTRON_RENDERER_URL
   const diagnostics = { pendingCalls: 0, beforeReadyDeliveries: 0, registryAttempts: 0, signInSettingsIntercepted: 0 }
   app.setAsDefaultProtocolClient = () => { diagnostics.registryAttempts++; throw new Error('Smoke test forbids protocol registration') }
@@ -311,7 +311,7 @@ function runDesktop() {
           testedAppRoot: appRoot,
           profile, checks, diagnostics,
           limitations: ['Protocol events are synthetic; browser-to-installed-app OS dispatch is not exercised.', 'The routine uses a loopback model fixture and a new profile; real provider output quality is not evaluated.'] }, null, 2))
-        app.quit()
+        finishSmoke(app)
       } catch (error) {
         console.error(error)
         writeFileSync(join(output, `${mode}-failure.json`), JSON.stringify({ mode, checks, diagnostics, error: error.stack || String(error) }, null, 2))
@@ -324,7 +324,6 @@ function runDesktop() {
 
 async function runSmoke() {
   assert.equal(process.platform, 'win32', 'This smoke check needs Windows')
-  const electron = process.env.FAIBOTS_SMOKE_ELECTRON || require('electron')
   const outputRoot = process.env.FAIBOTS_MARKETPLACE_REPORT_DIR || tmpdir()
   mkdirSync(outputRoot, { recursive: true })
   const output = mkdtempSync(join(outputRoot, 'windows-smoke-'))
@@ -336,16 +335,11 @@ async function runSmoke() {
     for (const mode of ['cold', 'reopen', 'routines']) {
       const runProfile = mode === 'routines' ? join(output, 'routine-profile') : profile
       if (mode === 'routines') mkdirSync(runProfile)
-      const args = [__filename, `--user-data-dir=${runProfile}`, ...(mode === 'cold' ? [protocolUrl] : [])]
-      const env = { ...process.env, FAIBOTS_MARKETPLACE_SMOKE_MODE: mode, FAIBOTS_MARKETPLACE_SMOKE_PROFILE: runProfile,
-        FAIBOTS_MARKETPLACE_SMOKE_OUTPUT: output, FAIBOTS_SMOKE_ELECTRON: electron, FAIBOTS_MARKETPLACE_FIXTURE: fixture.base }
-      delete env.ELECTRON_RUN_AS_NODE
-      const exitCode = await new Promise((done, fail) => {
-        const child = spawn(electron, args, { env, stdio: 'inherit', windowsHide: true, timeout: 60_000 })
-        child.once('error', fail)
-        child.once('close', done)
+      await runElectron(__filename, runProfile, mode === 'cold' ? [protocolUrl] : [], {
+        stage: mode, timeout: 60_000,
+        env: { FAIBOTS_MARKETPLACE_SMOKE_MODE: mode, FAIBOTS_MARKETPLACE_SMOKE_PROFILE: runProfile,
+          FAIBOTS_MARKETPLACE_SMOKE_OUTPUT: output, FAIBOTS_MARKETPLACE_FIXTURE: fixture.base }
       })
-      assert.equal(exitCode, 0, `Electron did not complete ${mode}; see ${output}`)
       assert.equal(fixture.prompts.length, mode === 'routines' ? 1 : 0)
     }
     const scheduled = routineEntry.recipe.routines.find(routine => routine.schedule.kind !== 'manual')

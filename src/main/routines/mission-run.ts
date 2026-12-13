@@ -7,6 +7,7 @@
 //
 // Honesty rules (P0): a failed chief or reviewer turn is never success; partial text with a
 // failure stays partial/failed; human acceptance stays manual, so nothing auto-accepts here.
+import { resolveToolAccess } from '@shared/permission-presets'
 
 import { mkdirSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
@@ -146,7 +147,7 @@ export function createMissionRunService(deps: MissionRunServiceDeps): MissionRun
 
   // Review is a text task. It needs an available model and a declared review role or accessible review skill.
   function chooseReviewer(chief: Bot): { bot: Bot; reason: string; skill?: string } | { unavailable: string } {
-    const sendPermission = chief.toolPermissions.send_to_agent ?? store.settings.get().toolPermissions.send_to_agent
+    const sendPermission = resolveToolAccess(store.settings.get(), chief, 'send_to_agent', 'always').mode
     if (sendPermission === 'never') return { unavailable: 'The chief cannot send work to a reviewer under its current tool permissions.' }
     const chat = store.conversations.findDm(chief.id)?.id ?? ''
     const choices: { bot: Bot; reason: string; fit: number; running: number; skill?: string }[] = []

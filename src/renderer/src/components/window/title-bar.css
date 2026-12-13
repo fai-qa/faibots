@@ -1,0 +1,13 @@
+.fai-window-bar { flex: 0 0 auto; height: env(titlebar-area-height, 36px); min-height: 28px; background: var(--c-sidebar); color: var(--c-fg-2); border-bottom: 1px solid var(--c-line-soft); -webkit-app-region: drag; user-select: none; }
+.fai-window-toolbar { position: relative; display: flex; height: 100%; align-items: center; gap: 10px; width: env(titlebar-area-width, calc(100% - 144px)); padding: 0 8px; margin-inline-start: env(titlebar-area-x, 0px); }
+.fai-window-toolbar button { -webkit-app-region: no-drag; cursor: pointer; border-radius: 5px; }
+.fai-window-toolbar button:enabled:hover, .fai-window-menu button[aria-expanded=true] { background: var(--c-hover); color: var(--c-fg); }
+.fai-window-toolbar button:focus-visible { outline: 2px solid var(--c-focus); outline-offset: -2px; }
+.fai-window-menu, .fai-window-history { display: flex; align-items: center; }
+.fai-window-menu button { padding: 3px 8px; font-size: 12px; line-height: 18px; }
+.fai-window-history { padding-left: 9px; gap: 1px; border-left: 1px solid var(--c-line); }
+.fai-window-icon { display: grid; place-items: center; width: 26px; height: 25px; }
+.fai-window-toolbar button:disabled { opacity: .35; cursor: default; }
+.fai-window-command { position: absolute; left: max(340px, 50%); display: flex; gap: 8px; align-items: center; width: clamp(145px, 22vw, 290px); min-height: 24px; transform: translateX(-25%); border: 1px solid var(--c-line); background: var(--c-pane); padding: 0 8px; font-size: 11.5px; }
+.fai-window-command kbd { margin-left: auto; color: var(--c-fg-3); font: inherit; font-size: 10px; }
+@media (max-width:650px) { .fai-window-command { position: static; transform: none; width: auto; } .fai-window-command span,.fai-window-command kbd { display: none; } }

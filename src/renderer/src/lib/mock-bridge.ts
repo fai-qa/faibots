@@ -2,6 +2,7 @@
 // (no Electron preload). It behaves like the real backend closely enough to click through
 // every screen: bots stream replies with conv:delta, groups run rounds where some bots pass,
 // a bot asks another bot for help in an exchange, and risky tools wait for approval cards.
+import { CONNECTOR_DEFAULT_PERMISSION, resolveToolAccess } from '@shared/permission-presets'
 
 import {
   DEFAULT_GROUP_SETTINGS,
@@ -33,7 +34,7 @@ import {
   type ToolCallInfo
 } from '@shared/domain'
 import type { ExchangeMessage, ExchangeSummary } from '@shared/exchange-activity'
-import { nextRunAfter, normalizeSchedule } from '@shared/routines'
+import { nextRunAfter, normalizeSchedule, onceScheduleIssue } from '@shared/routines'
 import type {
   EventChannel,
   EventMap,
@@ -43,6 +44,9 @@ import type {
   ProviderTestResult
 } from '@shared/ipc'
 import { DATA_DIR, seedMockData, type MockDb } from './mock-seed'
+
+import { workflowPreviewHandlers } from '../components/workflows/preview'
+import { dashboardMockHandlers } from '../components/insights/dashboard-mock'
 
 type Handlers = { [C in InvokeChannel]: (req: InvokeMap[C]['req']) => InvokeMap[C]['res'] | Promise<InvokeMap[C]['res']> }
 
@@ -183,7 +187,7 @@ export function createMockBridge(): FaiBotsBridge {
 
   function permissionFor(bot: Bot, toolName: string): PermissionMode {
     const def = db.tools.find((t) => t.name === toolName)
-    return bot.toolPermissions[toolName] ?? db.settings.toolPermissions[toolName] ?? def?.defaultPermission ?? 'ask'
+    return resolveToolAccess(db.settings, bot, toolName, def?.defaultPermission ?? 'ask').mode
   }
 
   function rootOf(c: Conversation): Conversation | undefined {
@@ -291,12 +295,13 @@ export function createMockBridge(): FaiBotsBridge {
     for (const card of cards) {
       updateEntry(card, { approval: { ...card.approval!, ...(aborted ? { status: 'expired' } : { status: 'resolved', decision }) } })
     }
-    if (!aborted && (decision === 'always' || decision === 'never')) {
+    const current = resolveToolAccess(db.settings, bot, toolName, 'ask')
+    if (!aborted && ((decision === 'always' && !current.limit && current.mode !== 'never') || decision === 'never')) {
       bot.toolPermissions = { ...bot.toolPermissions, [toolName]: decision === 'always' ? 'always' : 'never' }
       emitBots()
     }
     if (aborted) throw new Stopped()
-    return decision
+    return permissionFor(bot, toolName) === 'never' ? 'deny' : decision
   }
 
   async function shellFlow(c: Conversation, bot: Bot, command: string, signal: AbortSignal): Promise<void> {
@@ -674,12 +679,14 @@ export function createMockBridge(): FaiBotsBridge {
             description: t.description,
             source: 'mcp' as const,
             serverId: m.server.id,
-            defaultPermission: 'ask' as PermissionMode
+            defaultPermission: CONNECTOR_DEFAULT_PERMISSION as PermissionMode
           }))
       )
     return [...db.tools, ...mcpTools].map((t) => ({
       ...t,
-      effectivePermission: bot?.toolPermissions[t.name] ?? db.settings.toolPermissions[t.name] ?? t.defaultPermission
+      effectivePermission: resolveToolAccess(db.settings, bot, t.name, t.defaultPermission).mode,
+      autoAllowedInWorkspace: 'autoAllowedInWorkspace' in t && t.autoAllowedInWorkspace === true &&
+        !resolveToolAccess(db.settings, bot, t.name, t.defaultPermission).limit
     }))
   }
 
@@ -823,6 +830,12 @@ export function createMockBridge(): FaiBotsBridge {
 
   const desktopContent = (): never => { throw new Error('Open the desktop app to use the local project Library and Space.') }
   const handlers: Handlers = {
+    ...workflowPreviewHandlers,
+    'marketplace:list': () => [],
+    'marketplace:review': desktopContent,
+    'library:files': () => ({ items:[] }),
+    'library:read-file': () => { throw Error('File snapshot unavailable.') },
+    ...dashboardMockHandlers(() => emit('dashboard:changed', {})),
     'preview:html-open': () => { throw new Error('Interactive HTML previews are available in the desktop app.') },
     'preview:html-close': () => {},
     'marketplace:pending': () => null, 'marketplace:dismiss': () => {}, 'marketplace:import': desktopContent,
@@ -847,6 +860,7 @@ export function createMockBridge(): FaiBotsBridge {
     'session:project': desktopContent, 'session:open': desktopContent, 'session:lookup': desktopContent, 'session:history': desktopContent, 'session:ask-fai': desktopContent, 'session:ask-page': desktopContent, 'session:instruction': desktopContent,
     'handoff:options': desktopContent, 'handoff:send': desktopContent, 'handoff:resume': desktopContent, 'handoff:read': desktopContent,
     'content:read-source': desktopContent, 'content:share': desktopContent, 'content:revise': desktopContent, 'content:read-page': desktopContent, 'content:rerun': desktopContent, 'content:evaluate': desktopContent,
+    'app:check-update': () => ({ status: 'unavailable', reason: 'browser-preview' }),
     'app:info': () => ({ name: 'faibots', version: '0.1.0', dataDir: DATA_DIR, platform: 'browser preview (sample data)' }),
 
     // Bots ------------------------------------------------------------------
@@ -928,7 +942,7 @@ export function createMockBridge(): FaiBotsBridge {
         : undefined
       const recipe: BotRecipe = {
         format: 'faibots.bot-recipe',
-        version: routines?.some(routine => routine.schedule.kind === 'monthly') ? 2 : 1,
+        version: routines?.some(r => r.schedule.kind === 'once') ? 3 : routines?.some(routine => routine.schedule.kind === 'monthly') ? 2 : 1,
         profile: { name: bot.name, label: bot.label, description: bot.description, avatarColor: bot.avatar.color, avatarShape: bot.avatar.shape },
         soul: bot.soul,
         memory: [
@@ -1083,6 +1097,7 @@ export function createMockBridge(): FaiBotsBridge {
     'conv:live-states': () => [...db.live.values()],
 
     // Approvals -------------------------------------------------------------
+    'questions:respond': () => { throw new Error('This question has no active bot turn in the preview.') },
     'approval:resolve': ({ approvalId, decision }) => {
       const waiting = approvals.get(approvalId)
       if (waiting) return waiting.resolve(decision)
@@ -1211,6 +1226,17 @@ export function createMockBridge(): FaiBotsBridge {
 
     // Tools -----------------------------------------------------------------
     'tools:list': ({ botId }) => toolsFor(botId),
+    'tools:set-preset': ({ botId, preset }) => {
+      if (botId !== undefined) {
+        mustBot(botId)
+        const local = { ...db.settings.botPermissionPresets }
+        if (preset) local[botId] = preset
+        else delete local[botId]
+        db.settings.botPermissionPresets = local
+      } else db.settings.permissionPreset = preset ?? 'configured'
+      emit('settings:changed', { settings: db.settings })
+      return db.settings
+    },
     'tools:set-permission': ({ toolName, botId, mode }) => {
       if (botId) {
         const bot = mustBot(botId)
@@ -1258,10 +1284,12 @@ export function createMockBridge(): FaiBotsBridge {
       startServer(id)
       return db.mcp.find((m) => m.server.id === id)?.status ?? { state: 'stopped' }
     },
-    'mcp:tools': ({ id }) => {
+    'mcp:tools': ({ id, cacheOnly }) => {
       const m = db.mcp.find((x) => x.server.id === id)
       if (!m) throw new Error('Connector not found')
-      return m.tools.map((t) => ({ ...t, disabled: m.server.disabledTools.includes(t.name) }))
+      if (cacheOnly && (!m.server.enabled || m.status.state !== 'ready')) throw new Error('This connection has no current tool list.')
+      return m.tools.map((t) => ({ ...t, disabled: m.server.disabledTools.includes(t.name),
+        ...(cacheOnly && { toolKey: `mcp__${m.server.name}__${t.name}` }) }))
     },
     'mcp:import': ({ source, json }) => {
       const presets: Record<string, Omit<McpServerConfig, 'id' | 'createdAt' | 'updatedAt'>[]> = {
@@ -1363,6 +1391,8 @@ export function createMockBridge(): FaiBotsBridge {
       const at = now()
       let r = input.id ? db.routines.find((x) => x.id === input.id) : undefined
       const enabled = input.enabled ?? r?.enabled ?? true
+      const issue = onceScheduleIssue(schedule, enabled, r, at)
+      if (issue) throw new Error(issue)
       const nextRunAt = enabled ? nextRunAfter(schedule, at) : undefined
       if (r) {
         Object.assign(r, { name: input.name.trim(), prompt: input.prompt.trim(), schedule, enabled, webhookEnabled: input.webhookEnabled ?? r.webhookEnabled, updatedAt: at })
@@ -1392,6 +1422,17 @@ export function createMockBridge(): FaiBotsBridge {
       return startMockRun(r)
     },
     'routines:retry': () => { throw new Error('Routine retry is available in the desktop app. This browser preview does not run real tasks.') },
+    'routines:calendar-history': ({ from, to, day, botId }) => {
+      const counts: Record<string, number> = {}
+      const rows = db.runs.filter(r => (!botId || r.botId === botId) && r.startedAt >= from && r.startedAt < to)
+      for (const row of rows) {
+        const d = new Date(row.startedAt)
+        const key = [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-')
+        counts[key] = (counts[key] ?? 0) + 1
+      }
+      const runs = rows.filter(r => new Date(r.startedAt).toDateString() === new Date(day).toDateString()).sort((a, b) => b.startedAt - a.startedAt).slice(0, 100)
+      return { day, counts, runs, samples:rows.map(r=>({routineId:r.routineId,startedAt:r.startedAt,status:r.status})) }
+    },
     'routines:runs': ({ routineId, botId, limit }) =>
       db.runs
         .filter((x) => (routineId ? x.routineId === routineId : botId ? x.botId === botId : true))

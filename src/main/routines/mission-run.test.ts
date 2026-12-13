@@ -297,7 +297,8 @@ describe('mission run (M1c)', () => {
     expect(run.budgets.b10).toMatchObject({ checksPassed: 1, checksTotal: 1 })
   })
 
-  it.each(['error', 'cancelled'] as const)('preserves a finished %s after the draft file was written and the app reopens', async (outcome) => {
+  // These two recovery cases write a draft and reopen the same on-disk store twice.
+  it.each(['error', 'cancelled'] as const)('preserves a finished %s after the draft file was written and the app reopens', { timeout: 20_000 }, async (outcome) => {
     diskProfile = mkdtempSync(join(tmpdir(), 'faibots-finished-draft-'))
     const { missions, adapter, projectId, chiefId } = setup()
     const { store, dataDir } = h!.services

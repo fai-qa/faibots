@@ -5,6 +5,8 @@ import { KnowledgeReviewTab } from './KnowledgeReviewTab'
 import { MeetingsTab } from '../meetings/MeetingsTab'
 import { ActivityView } from '../activity/ActivityView'
 import clsx from 'clsx'
+import { useId } from 'react'
+import { navigateChoices } from '../ui/choice-navigation'
 import { ArrowLeft, MessageSquare, X } from 'lucide-react'
 import type { Bot, Conversation } from '@shared/domain'
 import { botStatus, useData } from '../../store/data'
@@ -66,6 +68,7 @@ export function DetailsPane() {
 }
 
 function BotPanel({ bot, onClose, backLabel, onBack }: { bot: Bot; onClose: () => void; backLabel?: string; onBack?: () => void }) {
+  const tabsId = useId()
   const tab = useUi((s) => s.detailsTab)
   const status = useData((s) => botStatus(s.live, bot.id))
   return (
@@ -79,12 +82,15 @@ function BotPanel({ bot, onClose, backLabel, onBack }: { bot: Bot; onClose: () =
         <IconButton icon={X} label="Close details" onClick={onClose} />
       </header>
       {/* Tabs share the 360px pane; on tight font metrics the row scrolls instead of clipping. */}
-      <nav className="flex shrink-0 overflow-x-auto border-b border-line-soft px-1.5 [scrollbar-width:none]" role="tablist" aria-label={`${bot.name} settings`}>
+      <nav className="flex shrink-0 overflow-x-auto border-b border-line-soft px-1.5 [scrollbar-width:none]" role="tablist" aria-label={`${bot.name} settings`} onKeyDown={navigateChoices}>
         {TABS.map((t) => (
           <button
             key={t.id}
             type="button"
             role="tab"
+            id={`${tabsId}-${t.id}`}
+            aria-controls={`${tabsId}-panel`}
+            tabIndex={tab === t.id ? 0 : -1}
             aria-selected={tab === t.id}
             onClick={() => useUi.setState({ detailsTab: t.id })}
             className={clsx(
@@ -96,7 +102,7 @@ function BotPanel({ bot, onClose, backLabel, onBack }: { bot: Bot; onClose: () =
           </button>
         ))}
       </nav>
-      <div className="scroll-y min-h-0 flex-1" role="tabpanel">
+      <div className="scroll-y min-h-0 flex-1" role="tabpanel" id={`${tabsId}-panel`} aria-labelledby={`${tabsId}-${tab}`}>
         {tab === 'activity' && <ActivityView key={bot.id} bot={bot} />}
         {tab === 'meetings' && <MeetingsTab key={bot.id} bot={bot} />}
         {tab === 'profile' && <ProfileTab bot={bot} />}

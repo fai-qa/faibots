@@ -1,12 +1,13 @@
 // Rehearses database upgrades, a failure mid-migration and a restore, on disposable temp databases
-// with synthetic data only (docs/fai-qa/DATABASE.md). No real profile is ever touched.
+// with synthetic data only. No real profile is ever touched.
 import { createHash } from 'node:crypto'
-import { copyFileSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
+import { appendFileSync, copyFileSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { migrate, openDatabase, schemaVersion, transaction } from '../src/main/store/db'
+import { createVerifiedBackup, restoreVerifiedBackup } from '../src/main/store/backup'
 import { MIGRATIONS } from '../src/main/store/schema'
 
 import { PROJECT_CONTENT_SCHEMA } from '../src/main/store/project-content-schema'
@@ -24,9 +25,16 @@ import { DELEGATION_ATTEMPT_SCHEMA } from '../src/main/store/delegation-attempt-
 import { ARTIFACT_SAVE_SCHEMA } from '../src/main/store/artifact-save-schema'
 import { KNOWLEDGE_SOURCE_SCHEMA } from '../src/main/knowledge/schema'
 import { ROUTINE_RETRY_SCHEMA } from '../src/main/store/routine-retry-schema'
+import { WORKFLOW_SCHEMA } from '../src/main/workflows/schema'
+import { DASHBOARD_SCHEMA } from '../src/main/dashboard/schema'
+import { TURN_USAGE_COVERAGE_SCHEMA } from '../src/main/store/turn-usage-schema'
+import { workflowRepository } from '../src/main/workflows/repository'
 
 const KNOWLEDGE_SOURCE_VERSION = MIGRATIONS.indexOf(KNOWLEDGE_SOURCE_SCHEMA) + 1
 const ROUTINE_RETRY_VERSION = MIGRATIONS.indexOf(ROUTINE_RETRY_SCHEMA) + 1
+const WORKFLOW_VERSION = MIGRATIONS.indexOf(WORKFLOW_SCHEMA) + 1
+const DASHBOARD_VERSION = MIGRATIONS.indexOf(DASHBOARD_SCHEMA) + 1
+const USAGE_COVERAGE_VERSION = MIGRATIONS.indexOf(TURN_USAGE_COVERAGE_SCHEMA) + 1
 const CONTEXT_VERSION = MIGRATIONS.indexOf(TURN_CONTEXT_SCHEMA) + 1
 const ATTEMPT_VERSION = MIGRATIONS.indexOf(DELEGATION_ATTEMPT_SCHEMA) + 1
 const SAVE_VERSION = MIGRATIONS.indexOf(ARTIFACT_SAVE_SCHEMA) + 1
@@ -40,10 +48,21 @@ const ESCALATION_VERSION = MIGRATIONS.indexOf(ESCALATION_SCHEMA) + 1
 const WORK_PAGE_VERSION = 22
 const RESULT_REQUEST_VERSION = 19
 const LATEST = MIGRATIONS.length
+// A real upgrade may flush up to LATEST WAL commits on a shared Windows disk.
+// Keep the longer budget local to these file-backed integration tests.
+const DISK_TIMEOUT = 20_000
 
 // Every user-data table, the version that introduced it, and the columns we seed and hash
 // (new columns are included only when comparing a version that already contains them).
 const TABLES: { name: string; since: number; cols: string[]; order: string }[] = [
+  { name: 'workflows', since: WORKFLOW_VERSION, cols: ['id','name','revision','steps','updated_at'], order: 'id' },
+  { name: 'workflow_runs', since: WORKFLOW_VERSION, cols: ['id','workflow_id','name','revision','status','started_at','updated_at','snapshot'], order: 'id' },
+  { name: 'workflow_webhook_events', since: 41, cols: ['workflow_id','event_hash','payload_hash','run_id','received_at'], order: 'workflow_id,event_hash' },
+  { name: 'dashboard_csv_sources', since: 39, cols: ['card_id','path','filename','recipe','digest','last_successful_at','last_attempt_at','error','generation'], order: 'card_id' },
+  { name: 'dashboard_reports', since: 38, cols: ['id','title','summary','created_at','card_count','cards','request_key'], order: 'id' },
+  { name: 'dashboard_report_receipts', since: 38, cols: ['request_key'], order: 'request_key' },
+  { name: 'dashboard_cards', since: DASHBOARD_VERSION, cols: ['id','title','content','position','wide','updated_at','bot_id','conversation_id','turn_id'], order: 'id' },
+  { name: 'dashboard_tool_receipts', since: DASHBOARD_VERSION, cols: ['invocation','card_id'], order: 'invocation' },
   { name:'meetings', since:28, cols:['id','bot_id','data'], order:'id' },
   { name:'meeting_chunks', since:28, cols:['meeting_id','sequence','bytes','sha256'], order:'meeting_id,sequence' },
   { name:'meeting_pages', since:28, cols:['id','space_id','meeting_id','transcript_revision','summary_sha256','revision_id','review_id','body','created_at'], order:'id' },
@@ -231,6 +250,40 @@ function seed(db: DatabaseSync, v: number): void {
     run('insert into plugin_bundles values (?,?)',`bundle-${t}`,'{"manifest":{"id":"fixture"},"owned":[]}')
     run('insert into plugin_file_journal values (?,?)',`journal-${t}`,'[]')
   }
+  if (v >= WORKFLOW_VERSION) {
+    const name = 'Review a client brief'
+    const steps = [
+      { id: 'draft', name: 'Draft summary', kind: 'task', botId: `bot-${t}`, prompt: 'Summarize the brief.' },
+      { id: 'review', name: 'Review summary', kind: 'review' }
+    ]
+    const snapshot = {
+      steps, input: 'Synthetic client brief', output: 'Synthetic summary', cursor: 1,
+      receipts: [{ status: 'done', output: 'Synthetic summary', conversationId: `conv-${t}`, startedAt: 1, endedAt: 2 },
+        { status: 'waiting', startedAt: 2 }]
+    }
+    run('insert into workflows(id,name,revision,steps,updated_at) values (?,?,2,?,2)', `workflow-${t}`, name, JSON.stringify(steps))
+    run(`insert into workflow_runs(id,workflow_id,name,revision,status,started_at,updated_at,snapshot)
+      values (?,?,?,2,'waiting',1,2,?)`, `workflow-run-${t}`, `workflow-${t}`, name, JSON.stringify(snapshot))
+    if (v >= 41) {
+      run('update workflows set webhook_token_hash=? where id=?', 'a'.repeat(64), `workflow-${t}`)
+      run('insert into workflow_webhook_events(workflow_id,event_hash,payload_hash,run_id,received_at) values(?,?,?,?,?)',
+        `workflow-${t}`, 'b'.repeat(64), 'c'.repeat(64), `workflow-run-${t}`, 1)
+    }
+  }
+  if (v >= 38) {
+    const snapshot = [{title:'Reviewed',updatedAt:2,content:{kind:'number',value:0}}]
+    run('insert into dashboard_reports values (?,?,?,?,?,?,?)', 'report-'+t, 'Reviewed', 'Summary', 2, 1, JSON.stringify(snapshot), 'request-'+t)
+    run('insert into dashboard_report_receipts values (?)', 'request-'+t)
+  }
+  if (v >= DASHBOARD_VERSION) {
+    const origin = [`conv-${t}`, `bot-${t}`, `turn-${t}`, `act-${t}`]
+    const chart = { kind: 'chart', points: [{ label: 'Monday', value: 2 }, { label: 'Tuesday', value: 3 }], unit: 'reviews' }
+    run(`insert into dashboard_cards(id,title,content,position,wide,updated_at,bot_id,conversation_id,turn_id)
+      values (?,?,?,50,1,2,?,?,?)`, `card-${t}`, 'Review progress', JSON.stringify(chart), origin[1]!, origin[0]!, origin[2]!)
+    run('insert into dashboard_tool_receipts(invocation,card_id) values (?,?)', JSON.stringify(origin), `card-${t}`)
+    if (v >= 39) run('insert into dashboard_csv_sources values (?,?,?,?,?,?,?,?,?)', `card-${t}`, 'fixture.csv', 'fixture.csv', '{}', 'fixture', 1, 2, null, 0)
+  }
+  if (v >= USAGE_COVERAGE_VERSION) run('update turns set usage_coverage=? where id=?', 'complete', `turn-${t}`)
 }
 
 interface Snapshot { counts: Record<string, number>; hash: string }
@@ -241,6 +294,7 @@ function snapshot(db: DatabaseSync, version: number): Snapshot {
   const h = createHash('sha256')
   for (const table of TABLES.filter((x) => x.since <= version)) {
     const cols = [...table.cols,
+      ...(table.name === 'turns' && version >= USAGE_COVERAGE_VERSION ? ['usage_coverage'] : []),
       ...(table.name === 'knowledge_proposals' && version >= KNOWLEDGE_SOURCE_VERSION ? ['source'] : []),
       ...(table.name === 'routine_runs' && version >= ROUTINE_RETRY_VERSION ? ['retry_of_run_id', 'task_prompt', 'turn_id'] : [])]
     const rows = db.prepare(`select ${cols.join(', ')} from ${table.name} order by ${table.order}`).all()
@@ -265,11 +319,15 @@ function build(path: string, version: number): DatabaseSync {
   try {
     db.exec('pragma journal_mode = wal')
     db.exec('pragma foreign_keys = on')
-    for (let v = 1; v <= version; v++) {
-      migrate(db, MIGRATIONS.slice(0, v))
-      transaction(db, () => seed(db, v))
-    }
-    return db
+    // Build each disposable starting point with one durable commit. migrate uses
+    // nested savepoints. The upgrade or rollback being tested runs after commit.
+    transaction(db, () => {
+      for (let v = 1; v <= version; v++) {
+        migrate(db, MIGRATIONS.slice(0, v))
+        seed(db, v)
+      }
+    })
+    return track(db)
   } catch (error) {
     db.close()
     throw error
@@ -285,9 +343,11 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
 })
 
-describe('migration rehearsal (disposable data)', () => {
+describe('migration rehearsal (disposable data)', { timeout: DISK_TIMEOUT }, () => {
   it('upgrades a chain of populated versions to latest without losing or altering rows', () => {
-    const db = track(build(join(dir, 'chain.db'), LATEST - 1))
+    const db = build(join(dir, 'chain.db'), LATEST - 1)
+    expect(db.isTransaction).toBe(false)
+    expect(db.prepare('pragma synchronous').get()).toEqual({ synchronous: 2 })
     expect(schemaVersion(db)).toBe(LATEST - 1)
     const before = snapshot(db, LATEST - 1)
     for (const t of TABLES.filter((x) => x.since <= LATEST - 1)) expect(before.counts[t.name]).toBeGreaterThan(0)
@@ -307,19 +367,29 @@ describe('migration rehearsal (disposable data)', () => {
   })
 
   it('reopens the fully populated current schema without altering any user table', () => {
-    const path = join(dir, 'current.db'), db = track(build(path, LATEST))
+    const path = join(dir, 'current.db'), db = build(path, LATEST)
     const before = snapshot(db, LATEST)
     for (const table of TABLES) expect(before.counts[table.name]).toBeGreaterThan(0)
     assertClean(db)
     db.close()
     const reopened = track(openDatabase(path))
+    expect(reopened.prepare('pragma synchronous').get()).toEqual({ synchronous: 2 })
     expect(schemaVersion(reopened)).toBe(LATEST)
     expect(snapshot(reopened, LATEST)).toEqual(before)
+    const fixture = `v${LATEST}`
+    expect(workflowRepository(reopened).run(`workflow-run-${fixture}`)).toMatchObject({
+      status: 'waiting', output: 'Synthetic summary', cursor: 1, revision: 2,
+      receipts: [{ conversationId: `conv-${fixture}`, status: 'done' }, { status: 'waiting' }]
+    })
+    const card = reopened.prepare(`select c.title,c.content,c.bot_id from dashboard_cards c join dashboard_tool_receipts r
+      on c.id=r.card_id where r.invocation=?`).get(JSON.stringify([`conv-${fixture}`, `bot-${fixture}`, `turn-${fixture}`, `act-${fixture}`]))
+    expect(card).toMatchObject({ title: 'Review progress', bot_id: `bot-${fixture}` })
+    expect(JSON.parse(String(card?.content))).toMatchObject({ kind: 'chart', points: [{ value: 2 }, { value: 3 }] })
     assertClean(reopened)
   })
 
   it.each(Array.from({ length: LATEST }, (_, v) => v))('upgrades from version %i to latest cleanly', (from) => {
-    const db = track(build(join(dir, `from-${from}.db`), from))
+    const db = build(join(dir, `from-${from}.db`), from)
     expect(schemaVersion(db)).toBe(from)
     const before = snapshot(db, from)
     migrate(db)
@@ -329,10 +399,11 @@ describe('migration rehearsal (disposable data)', () => {
   })
 
   it('rolls back a failing last migration, keeps data, then succeeds with the correct list', () => {
-    const db = track(build(join(dir, 'fail.db'), LATEST - 1))
+    const db = build(join(dir, 'fail.db'), LATEST - 1)
     const before = snapshot(db, LATEST - 1)
     const broken = [...MIGRATIONS.slice(0, LATEST - 1), 'create table partial_change (a integer); insert into no_such_table values (1);']
-    expect(() => migrate(db, broken)).toThrow()
+    expect(() => migrate(db, broken)).toThrow(/no such table: no_such_table/)
+    expect(db.isTransaction).toBe(false)
     expect(schemaVersion(db)).toBe(LATEST - 1)
     expect(db.prepare(`select name from sqlite_master where name = 'partial_change'`).all()).toEqual([])
     expect(snapshot(db, LATEST - 1)).toEqual(before)
@@ -423,6 +494,82 @@ describe('migration rehearsal (disposable data)', () => {
     assertClean(restored)
   })
 
+  it('refuses to back up a stale main file while a reader pins the WAL', () => {
+    const path = join(dir, 'busy.db')
+    const writer = build(path, 1)
+    writer.exec('pragma busy_timeout = 0')
+    const reader = track(new DatabaseSync(path))
+    reader.exec('begin')
+    expect(reader.prepare('select count(*) as n from bots').get()).toEqual({ n: 1 })
+    writer.exec("update bots set name = 'New committed name'")
+    expect(() => createVerifiedBackup(writer, path)).toThrow(/checkpoint/i)
+    expect(readdirSync(dir).some(f => f.includes('.backup-'))).toBe(false)
+
+    reader.exec('commit')
+    const backup = createVerifiedBackup(writer, path)
+    const copy = track(new DatabaseSync(backup.files.find(f => f.live === path)!.backup, { readOnly: true }))
+    expect(copy.prepare('select name from bots').get()).toEqual({ name: 'New committed name' })
+    assertClean(copy)
+  })
+
+  it('removes only new copies when a later sidecar backup already exists', () => {
+    const path = join(dir, 'collision.db')
+    const db = build(path, 1)
+    const existing = 'collision.db-shm.backup-repeat'
+    appendFileSync(join(dir, existing), 'preserve this file')
+    expect(() => createVerifiedBackup(db, path, { stamp: 'repeat' })).toThrow(/EEXIST/)
+    expect(readdirSync(dir).filter(name => name.includes('.backup-'))).toEqual([existing])
+    expect(readFileSync(join(dir, existing), 'utf8')).toBe('preserve this file')
+    expect(db.prepare('select count(*) as n from bots').get()).toEqual({ n: 1 })
+    assertClean(db)
+  })
+
+  it('preserves an entire prior backup when a stamp is reused', () => {
+    const path = join(dir, 'same-stamp.db')
+    const db = build(path, 1)
+    const original = createVerifiedBackup(db, path, { stamp: 'same' })
+    db.exec("update bots set name = 'Later change'")
+    expect(() => createVerifiedBackup(db, path, { stamp: 'same' })).toThrow(/EEXIST/)
+    for (const file of original.files) expect(fileHash(file.backup)).toBe(file.hash)
+    expect(db.prepare('select name from bots').get()).toEqual({ name: 'Later change' })
+  })
+
+  it.each(['', '-wal', '-shm'])('refuses a damaged db%s backup before replacing any live file', (suffix) => {
+    const path = join(dir, 'damaged.db')
+    const db = build(path, 1)
+    const backup = createVerifiedBackup(db, path)
+    db.exec("update bots set name = 'Keep the newer value'")
+    db.close()
+    const liveHash = fileHash(path)
+    expect(liveHash).not.toBe(backup.hash)
+    const damaged = backup.files.find(f => f.live === path + suffix)!
+    appendFileSync(damaged.backup, 'corruption')
+
+    expect(() => restoreVerifiedBackup(backup)).toThrow(/backup.*changed/i)
+    expect(fileHash(path)).toBe(liveHash)
+    const check = track(new DatabaseSync(path, { readOnly: true }))
+    expect(check.prepare('select name from bots').get()).toEqual({ name: 'Keep the newer value' })
+    assertClean(check)
+  })
+
+  it('stops before restore if the migration connection fails to close', () => {
+    const path = join(dir, 'still-open.db')
+    build(path, 1).close()
+    const close = vi.spyOn(DatabaseSync.prototype, 'close').mockImplementationOnce(() => {
+      throw new Error('Simulated close failure')
+    })
+    try {
+      expect(() => openDatabase(path, [...MIGRATIONS.slice(0, 2), 'select * from no_such_table'])).toThrow('Simulated close failure')
+    } finally {
+      close.mockRestore()
+    }
+    // The first upgrade committed. Replacing it with the version 1 backup
+    // while SQLite still owned the files would be unsafe.
+    const check = track(new DatabaseSync(path, { readOnly: true }))
+    expect(schemaVersion(check)).toBe(2)
+    assertClean(check)
+  })
+
   it('restores the verified backup when a migration fails, leaving the database byte-for-byte untouched', () => {
     const path = join(dir, 'failing.db')
     const db = build(path, LATEST - 1)
@@ -431,8 +578,10 @@ describe('migration rehearsal (disposable data)', () => {
     db.close()
     const preHash = fileHash(path)
 
-    const broken = [...MIGRATIONS.slice(0, LATEST - 1), 'create table partial_change (a integer); insert into no_such_table values (1);']
-    expect(() => openDatabase(path, broken)).toThrow()
+    // Commit one real migration first. Rolling back only the failing savepoint
+    // cannot restore the old version or the original bytes.
+    const broken = [...MIGRATIONS, 'create table partial_change (a integer); insert into no_such_table values (1);']
+    expect(() => openDatabase(path, broken)).toThrow(/no such table: no_such_table/)
 
     // The failed migration left nothing behind: the live file is the verified pre-upgrade copy.
     expect(fileHash(path)).toBe(preHash)

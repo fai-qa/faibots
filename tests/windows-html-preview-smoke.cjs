@@ -1,12 +1,13 @@
 // Exercise generated HTML in the actual production Electron renderer, using only a disposable profile.
 const assert = require('node:assert/strict')
-const { spawn } = require('node:child_process')
-const { existsSync, mkdtempSync, readFileSync, writeFileSync } = require('node:fs')
+const { useProfile, finishSmoke, runElectron } = require('./fixtures/windows-electron.cjs')
+const { mkdtempSync, readFileSync, writeFileSync } = require('node:fs')
 const { createServer } = require('node:http')
 const { tmpdir } = require('node:os')
 const { join, resolve } = require('node:path')
 const { setTimeout: delay } = require('node:timers/promises')
 const { pathToFileURL } = require('node:url')
+const { personalizeForCoding, approvePreviewSteps } = require('./fixtures/workspace-personalization.cjs')
 
 const root = resolve(__dirname, '..')
 const modelId = 'html-preview-fixture'
@@ -93,7 +94,7 @@ function runDesktop() {
   const [profile, base] = process.argv.slice(-2)
   const external = []
   electron.shell.openExternal = async url => { external.push(url) }
-  app.setPath('userData', profile)
+  useProfile(app, profile)
   delete process.env.ELECTRON_RENDERER_URL
   let mainStarted = false
   app.on('browser-window-created', (_event, win) => {
@@ -109,6 +110,8 @@ function runDesktop() {
       }
       try {
         await until(() => evaluate('Boolean(window.faibots)'), 'preload')
+        const workspace = join(profile, 'workspaces')
+        assert.equal((await invoke('settings:get')).workspaceRoot, workspace, 'Only write inside the test profile')
         const provider = await invoke('providers:save', { kind: 'openai-compatible', label: 'HTML fixture',
           baseUrl: base + '/v1', defaultModelId: modelId, enabled: true })
         const chief = (await invoke('bots:list')).find(bot => bot.isPrimary)
@@ -171,9 +174,11 @@ function runDesktop() {
         await until(() => evaluate("!document.querySelector('[role=dialog]')"), 'preview close')
         assert.equal(await evaluate("document.querySelectorAll('iframe').length"), 0)
         // The real tool pipeline writes a file, publishes immutable bytes, then revises it.
+        await personalizeForCoding(win, chief.id, profile)
         for (const version of ['first', 'second']) {
           await invoke('conv:send', { conversationId: conversation.id, text: `Build the ${version} file snapshot.`, clientNonce: 'html-file-' + version,
             mentions: [], mentionsEveryone: false, attachmentPaths: [] })
+          await approvePreviewSteps(win.webContents, conversation.id)
           await until(async () => (await invoke('conv:entries', { conversationId: conversation.id })).entries.filter(entry => entry.toolCall?.htmlPreview).length === (version === 'first' ? 1 : 2), version + ' file snapshot')
           await until(async () => (await invoke('conv:entries', { conversationId: conversation.id })).entries.filter(entry => entry.kind === 'message' && entry.author.kind === 'bot' && !entry.isStreaming && entry.text.includes('file snapshot is ready')).length === (version === 'first' ? 1 : 2), version + ' completed file turn')
         }
@@ -181,6 +186,7 @@ function runDesktop() {
         assert.equal(snapshots[0].toolCall.htmlPreview.html, documentHtml(base + '/probe'))
         assert.notEqual(snapshots[0].toolCall.htmlPreview.sha256, snapshots[1].toolCall.htmlPreview.sha256)
         assert.equal(snapshots[0].toolCall.htmlPreview.sourcePath, 'index.html')
+        assert.equal(readFileSync(join(workspace, chief.handle, 'index.html'), 'utf8'), snapshots[1].toolCall.htmlPreview.html)
         const ready = new Promise(done => win.webContents.once('did-finish-load', done))
         win.webContents.reload(); await ready
         await until(() => evaluate(`Boolean(document.querySelector('[aria-label="Open fai"]'))`), 'reopen bot')
@@ -195,10 +201,11 @@ function runDesktop() {
         await evaluate("document.querySelector('[role=dialog] button[aria-label=Close]').click()")
         writeFileSync(join(profile, 'html-preview-proof.json'), JSON.stringify({ probe, nativeUrl, hostUrl, interactive: true,
           writtenFilePreview: true, immutableRevisions: true, rendererReopen: true,
+          sidebarPinsPersist: true, keyboardUnpinAndJump: true, restoreDefaultPins: true, reviewedWorkspaceWritesAndPreviews: true, perBotMode: true,
           noExternalWindow: true, iframeNavigationBlocked: true, codeView: true, mobileWidth, desktopWidth,
           exactDownload: true, closed: true, restartAfterBlockedNavigation: true, fixture: true }, null, 2))
         console.log('Native HTML preview: interaction, isolation, blocked network/navigation, width, code, download and close passed.')
-        app.quit()
+        finishSmoke(app)
       } catch (error) {
         console.error(error)
         app.exit(1)
@@ -210,19 +217,11 @@ function runDesktop() {
 
 async function runSmoke() {
   assert.equal(process.platform, 'win32')
-  // Do not invoke the npm package's automatic downloader during a local verification run.
-  const electron = process.env.FAIBOTS_SMOKE_ELECTRON || join(root, 'node_modules', 'electron', 'dist', 'electron.exe')
-  assert(existsSync(electron), 'Set FAIBOTS_SMOKE_ELECTRON to an already installed Electron executable.')
   const profile = mkdtempSync(join(tmpdir(), 'faibots-html-preview-'))
   const source = await fixture()
   try {
     writeFileSync(join(profile, 'fixture.html'), source.html)
-    const code = await new Promise((done, fail) => {
-      const child = spawn(electron, [__filename, profile, source.base], { stdio: 'inherit', timeout: 75_000, windowsHide: true })
-      child.once('error', fail)
-      child.once('close', done)
-    })
-    assert.equal(code, 0, 'Production Electron preview check failed')
+    await runElectron(__filename, profile, [profile, source.base], { timeout: 95_000 })
     assert.deepEqual(source.forbiddenRequests, [], 'Preview content made forbidden network requests')
     const proof = JSON.parse(readFileSync(join(profile, 'html-preview-proof.json'), 'utf8'))
     console.log(JSON.stringify({ status: 'passed', profile, networkRequests: source.forbiddenRequests.length, ...proof }))

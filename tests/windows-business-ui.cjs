@@ -2,7 +2,7 @@
 // Production Electron/IPC in a disposable profile. The model is a loopback fixture,
 // not an external account. No connector is enabled and no browser sign-in is opened.
 const assert = require('node:assert/strict')
-const { spawn } = require('node:child_process')
+const { useProfile, finishSmoke, runElectron } = require('./fixtures/windows-electron.cjs')
 const { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } = require('node:fs')
 const { createServer } = require('node:http')
 const { tmpdir } = require('node:os')
@@ -75,7 +75,7 @@ function runDesktop() {
   const [mode, profile, origin] = process.argv.slice(-3)
   assert(process.argv.includes(`--user-data-dir=${profile}`), 'Disposable profile must be explicit')
   assert(profile.startsWith(join(tmpdir(), 'faibots-business-ui-')), 'Refuse a non-fixture profile')
-  app.setPath('userData', profile)
+  useProfile(app, profile)
   app.setAsDefaultProtocolClient = () => { throw new Error('Fixture must not register a protocol') }
   shell.openExternal = async () => { throw new Error('Fixture must not open account sign-in') }
   const attachment = join(profile, 'unsent-attachment.txt')
@@ -146,6 +146,11 @@ function runDesktop() {
           receipt.sidebarHomeProjectChat = true
 
           await clickSelector('button[aria-label="Settings"]')
+          await until(() => exists('main section[aria-label="faibots settings"]'), 'settings page in app shell')
+          assert.equal(await exists('[aria-modal="true"]'), false)
+          await fill('input[aria-label="Search settings"]', 'unknown-setting')
+          await key('Escape', 'Escape', 27)
+          await until(() => evaluate(`${query('input[aria-label="Search settings"]')}?.value===''`), 'Escape clears the search')
           await fill('input[aria-label="Search settings"]', 'gmail')
           assert.equal(await evaluate(`document.querySelectorAll('nav[aria-label="Settings sections"] button').length`), 1)
           await click('Apps & connections')
@@ -154,7 +159,9 @@ function runDesktop() {
           assert.deepEqual(await evaluate(`[...document.querySelectorAll('button[aria-label^="Explore "]')].map(button=>button.getAttribute('aria-label'))`), ['Explore Google Drive', 'Explore Google Sheets', 'Explore Google Slides', 'Explore Notion'])
           await fill('input[aria-label="Search apps"]', 'notion')
           assert.equal(await evaluate(`document.querySelectorAll('button[aria-label^="Explore "]').length`), 1)
+          assert(await evaluate(`Boolean(document.querySelector('button[aria-label="Explore Notion"] img'))`), 'Notion should show its app icon')
           await clickSelector('button[aria-label="Explore Notion"]')
+          assert(await evaluate("document.body.innerText.includes('Connect directly to Notion') && document.body.innerText.includes('mcp.notion.com')"), 'Notion should offer its direct MCP endpoint')
           assert(await evaluate("document.body.textContent.includes('does not mean Gmail, Slack or another app is authorized')"), 'Composio setup must distinguish connector readiness from service authorization')
           await click('All apps')
           await fill('input[aria-label="Search apps"]', 'Google Sheets')
@@ -165,19 +172,30 @@ function runDesktop() {
           await fill('input[aria-label="Search apps"]', 'no-such-fixture-app')
           await until(() => evaluate("document.body.textContent.includes('No apps match this search')"), 'search empty state')
           await click('Show all apps')
+          const customBrowser = await invoke('mcp:save', { name: 'Browser', transport: 'http', url: 'http://127.0.0.1:1/custom',
+            enabled: false, disabledTools: [], customInstructions: '' })
           await clickSelector('button[aria-label="Explore Browser"]')
           await click('Add Browser')
           const rows = await until(async () => {
             const rows = await invoke('mcp:list')
-            return rows.some(row => row.server.name === 'browser') && rows
+            return rows.some(row => row.server.name === 'Playwright Browser') && rows
           }, 'saved local browser connector')
-          const browser = rows.find(row => row.server.name === 'browser')
+          const browser = rows.find(row => row.server.name === 'Playwright Browser')
+          assert.deepEqual(rows.find(row => row.server.id === customBrowser.id).server, customBrowser, 'A custom Browser keeps its own settings')
           assert.equal(browser.server.enabled, false, 'Discovery must save the connector off')
           assert.equal(browser.status.state, 'stopped', 'Adding a guide must not launch its command')
-          assert(browser.server.args.includes('@playwright/mcp@0.0.83'), 'Browser tool remains version pinned')
+          assert.deepEqual(browser.server.args, ['-y', '@playwright/mcp@0.0.83', '--isolated'])
+          await until(() => evaluate("document.body.innerText.includes('Browser added · Off')"), 'discovery shows the saved Browser is off')
+          await click('Review bot access')
+          await until(() => exists('[aria-label="Every enabled connector"]'), 'chosen bot connector permissions')
           assert.equal(await requestCount(), 0, 'Settings browsing must not call a model')
-          await clickSelector('button[aria-label="Close settings"]')
-          receipt.settings = { search: true, categories: true, detail: true, emptyState: true, newConnectorOff: true }
+          await until(() => exists('textarea[aria-label="Message fai"]'), 'bot access opens the chosen conversation')
+          await key(',', 'Comma', 188, 2)
+          await until(() => evaluate(`${query('#settings-heading')}?.textContent==='Apps & connections'`), 'shortcut opens the last settings section')
+          await key('Escape', 'Escape', 27)
+          await until(() => exists('textarea[aria-label="Message fai"]'), 'Escape leaves settings')
+          receipt.settings = { search: true, categories: true, detail: true, emptyState: true, newConnectorOff: true,
+            browserIsolated: true, customBrowserPreserved: true, browserBotAccess: true }
 
           const chief = (await invoke('bots:list')).find(bot => bot.isPrimary)
           const conv = await invoke('conv:open-dm', { botId: chief.id })
@@ -257,9 +275,17 @@ function runDesktop() {
           // Narrow drawer is temporary and returns keyboard focus to its toggle.
           const preference = (await readStored()).compactSidebar
           assert.equal(typeof preference, 'boolean', 'Desktop preference must be persisted before the resize check')
+          await require('./fixtures/keyboard-navigation.cjs').verifyKeyboardNavigation({ win, evaluate, key, until, click, clickSelector, invoke })
+          receipt.keyboardInspector = { visibleFocus: true, escape: true, arrowTabs: true, arrowRadios: true }
           win.setMinimumSize(400, 400)
           win.setSize(680, 720)
           await until(() => evaluate(`innerWidth<760&&${query('[data-sidebar-toggle]')}.getAttribute('aria-expanded')==='false'`), 'rendered narrow sidebar')
+          await clickSelector('button[aria-label="Settings"]')
+          await until(() => exists('main section[aria-label="faibots settings"]'), 'narrow settings page')
+          assert(await evaluate("document.documentElement.scrollWidth <= innerWidth"))
+          await click('General', 'document.querySelector(\'nav[aria-label="Settings sections"]\')')
+          await until(() => evaluate(`${query('#settings-heading')}?.textContent==='General'`), 'narrow section navigation')
+          await clickSelector('button[aria-label="Close settings"]')
           await clickSelector('[data-sidebar-toggle]')
           await until(() => exists('[role="dialog"][aria-label="Navigation"]'), 'narrow sidebar drawer')
           await key('Tab', 'Tab', 9)
@@ -281,7 +307,7 @@ function runDesktop() {
         writeFileSync(join(profile, `business-ui-${mode}.json`), JSON.stringify(receipt, null, 2))
         console.log(`Native business UI ${mode}: passed.`)
         view.debugger.detach()
-        app.quit()
+        finishSmoke(app)
       } catch (error) {
         try {
           writeFileSync(join(profile, 'business-ui-failure.png'), (await view.capturePage()).toPNG())
@@ -299,8 +325,6 @@ function runDesktop() {
 
 async function runSmoke() {
   assert.equal(process.platform, 'win32')
-  const electron = process.env.FAIBOTS_SMOKE_ELECTRON || join(root, 'node_modules/electron/dist/electron.exe')
-  assert(existsSync(electron), 'Set FAIBOTS_SMOKE_ELECTRON to an installed Electron executable.')
   assert(existsSync(join(root, 'out/main/index.js')), 'Run npm run build first.')
   const profile = mkdtempSync(join(tmpdir(), 'faibots-business-ui-'))
   mkdirSync(join(profile, 'workspaces'))
@@ -308,15 +332,7 @@ async function runSmoke() {
   const fixture = await startFixture()
   try {
     for (const mode of ['initial', 'restart']) {
-      const code = await new Promise((done, fail) => {
-        const child = spawn(electron, [__filename, `--user-data-dir=${profile}`, mode, profile, fixture.origin], {
-          stdio: 'inherit', windowsHide: true, timeout: 100_000,
-          env: { ...process.env, FAIBOTS_SMOKE_ELECTRON: electron }
-        })
-        child.once('error', fail)
-        child.once('close', done)
-      })
-      assert.equal(code, 0, `Native ${mode} failed; evidence: ${profile}`)
+      await runElectron(__filename, profile, [mode, profile, fixture.origin], { stage: mode, timeout: 100_000 })
     }
     assert.deepEqual(fixture.errors, [], 'Loopback model rejected the summary request')
     assert.equal(fixture.requests.length, 1)

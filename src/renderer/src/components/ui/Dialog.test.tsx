@@ -9,12 +9,12 @@ vi.mock('react', async (original) => ({
 
 afterEach(() => { effects.cleanup?.(); effects.cleanup = undefined; vi.unstubAllGlobals() })
 
-function harness(count = 2) {
+function harness(tabIndexes = [0, 0]) {
   const doc = { activeElement: null as unknown }
   const outside = { focus: vi.fn(() => { doc.activeElement = outside }) }
   doc.activeElement = outside
-  const controls = Array.from({ length: count }, () => {
-    const control = { offsetParent: {}, focus: vi.fn(() => { doc.activeElement = control }) }
+  const controls = tabIndexes.map(tabIndex => {
+    const control = { tabIndex, offsetParent: {}, focus: vi.fn(() => { doc.activeElement = control }) }
     return control
   })
   let keydown: ((event: KeyboardEvent) => void) | undefined
@@ -54,9 +54,18 @@ describe('dialog keyboard containment', () => {
   })
 
   it('keeps focus in a temporarily empty dialog', () => {
-    const h = harness(0)
+    const h = harness([])
     expect(h.key('Tab').preventDefault).toHaveBeenCalledOnce()
     expect(h.doc.activeElement).toBe(h.root)
+  })
+
+  it('wraps focus through active choices and skips options with a negative tabIndex', () => {
+    const h = harness([-1, 0, 0, -1])
+    expect(h.doc.activeElement).toBe(h.controls[1])
+    h.key('Tab', true)
+    expect(h.doc.activeElement).toBe(h.controls[2])
+    h.key('Tab')
+    expect(h.doc.activeElement).toBe(h.controls[1])
   })
 
   it('handles Escape and restores the previous focus on cleanup', () => {

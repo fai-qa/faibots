@@ -11,7 +11,7 @@ permissions:
 jobs:
   validate:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -44,14 +44,27 @@ jobs:
           }
           "FAIBOTS_SMOKE_ELECTRON=$electron" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - name: Check desktop chat, workflows and persistence
+        timeout-minutes: 10
         shell: pwsh
         run: |
           node tests/windows-desktop-smoke.cjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Check delegation across forced restarts
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
           node tests/windows-delegation-restart.cjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Check project instructions after reopening
+        timeout-minutes: 4
+        shell: pwsh
+        run: |
           node tests/windows-project-instructions.cjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Check desktop capabilities
+        timeout-minutes: 4
+        shell: pwsh
+        run: |
           node tests/windows-capabilities.cjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       # These harnesses create disposable profiles. HTML uses a loopback model fixture;
@@ -63,7 +76,7 @@ jobs:
           node tests/windows-html-preview-smoke.cjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Check reviewed marketplace import and reopen
-        timeout-minutes: 3
+        timeout-minutes: 4
         shell: pwsh
         run: |
           node scripts/windows-marketplace-smoke.cjs
@@ -75,14 +88,35 @@ jobs:
           node tests/windows-fai-character-smoke.cjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Check app discovery, sidebar and reviewed sharing
-        timeout-minutes: 3
+        timeout-minutes: 4
         shell: pwsh
         run: |
           node tests/windows-business-ui.cjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Exercise workspace pages, workflow approvals and dashboard cards
+        timeout-minutes: 4
+        shell: pwsh
+        run: |
+          node tests/windows-workspace-smoke.cjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Check the Windows activity companion and its completed reply
+        timeout-minutes: 4
+        shell: pwsh
+        run: |
+          node tests/windows-companion-smoke.cjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Check light, dark and system theme contrast
         timeout-minutes: 3
         shell: pwsh
         run: |
           node tests/windows-theme-smoke.cjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Check the native Windows title bar, menus and snapping at system and 125% scaling
+        # Two sequential, independently bounded Electron launches (100 seconds each).
+        timeout-minutes: 4
+        shell: pwsh
+        run: |
+          # Use the runner's PowerShell 7 host for in-process C# compilation.
+          $env:FAIBOTS_SMOKE_POWERSHELL = Join-Path $PSHOME 'pwsh.exe'
+          node tests/windows-titlebar-smoke.cjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

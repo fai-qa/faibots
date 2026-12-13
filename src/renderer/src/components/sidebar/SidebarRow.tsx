@@ -6,6 +6,7 @@ import { botStatus, lastActivityLabel, liveFor, useData } from '../../store/data
 import { confirmDialog, navigate, openDetails, useUi } from '../../store/ui'
 import { deleteBot, deleteConversation, markRead, openBot, resetConversation, updateBot } from '../../store/actions'
 import type { SidebarItem } from '../../lib/sidebar'
+import { activityLabel, PHASE_RANK } from '../../lib/activity'
 import { conversationTitle, membersOf } from '../../lib/bots'
 import { eventLineText } from '../chat/EventLine'
 import { plainPreview, shortWhen } from '../../lib/format'
@@ -34,10 +35,10 @@ export function SidebarRow({ item, compact }: { item: SidebarItem; compact: bool
   const status = bot
     ? botStatus(live, bot.id)
     : conv
-      ? liveFor(live, conv.id).sort((a, b) => Number(!!a.stale) - Number(!!b.stale) || Number(b.phase === 'waiting') - Number(a.phase === 'waiting'))[0]
+      ? liveFor(live, conv.id).sort((a, b) => Number(!!a.stale) - Number(!!b.stale) || PHASE_RANK[b.phase] - PHASE_RANK[a.phase])[0]
       : undefined
   const waiting = !status?.stale && status?.phase === 'waiting'
-  const statusText = status?.stale ? lastActivityLabel(status) : waiting ? 'Waiting for you' : status ? 'Working' : undefined
+  const statusText = status?.stale ? lastActivityLabel(status) : status ? activityLabel(status) : undefined
 
   let preview = ''
   if (draft?.text) preview = `Draft: ${plainPreview(draft.text, 80)}`

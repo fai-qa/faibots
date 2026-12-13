@@ -53,10 +53,10 @@ export function createApprovalService(deps: {
   }
 
   return {
-    request({ ctx, toolName, summary, toolInput }) {
+    request({ ctx, toolName, toolLabel, summary, toolInput }) {
       if (ctx.signal.aborted) return Promise.resolve('deny')
       const approvalId = randomUUID()
-      const approval: ApprovalInfo = { approvalId, toolName, summary, input: toolInput, status: 'pending' }
+      const approval: ApprovalInfo = { approvalId, toolName, ...(toolLabel && { toolLabel }), summary, input: toolInput, status: 'pending' }
       const targets = [ctx.conversation.id]
       const root = rootOf(ctx.conversation)
       if (root) targets.push(root.id)

@@ -85,14 +85,14 @@ function ScopeAndLimits({ brief }: { brief: WorkBrief }) {
   )
 }
 
-function BriefCard({ brief }: { brief: WorkBrief }) {
+export function BriefCard({ brief, expanded = false }: { brief: WorkBrief; expanded?: boolean }) {
   const [note, setNote] = useState('')
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
   const [detailsOpen, setDetailsOpen] = useState(false)
   const canSteer = brief.state === 'active' || brief.state === 'waiting'
   const needsOwner = brief.state === 'needs_input' || brief.state === 'review'
-  useEffect(() => { setDetailsOpen(needsOwner); setNote(''); setError('') }, [needsOwner, brief.revision])
+  useEffect(() => { setDetailsOpen(expanded || needsOwner); setNote(''); setError('') }, [expanded, needsOwner, brief.revision])
   async function decide(decision: WorkDecision) {
     setPending(true)
     setError('')

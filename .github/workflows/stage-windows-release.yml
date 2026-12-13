@@ -1,0 +1,93 @@
+name: Stage a qualified Windows release
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Successful Windows installer qualification run
+        type: string
+        required: true
+      release_id:
+        description: Existing draft release ID
+        type: string
+        required: true
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency:
+  group: stage-windows-release
+  cancel-in-progress: false
+
+jobs:
+  stage:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Verify the qualified artifacts and stage the same bytes
+        shell: python
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id }}
+          RELEASE_ID: ${{ inputs.release_id }}
+        run: |
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          import re
+          import subprocess
+          import tempfile
+
+          repo = os.environ["GITHUB_REPOSITORY"]
+          base = "repos/" + repo
+          run_id, release_id = os.environ["RUN_ID"], os.environ["RELEASE_ID"]
+          if not (run_id.isdecimal() and release_id.isdecimal()):
+              raise ValueError("Use numeric run and release IDs.")
+          def api(suffix):
+              return json.loads(subprocess.check_output(["gh", "api", base + suffix]))
+          run = api("/actions/runs/" + run_id)
+          if run["path"] != ".github/workflows/windows-installer.yml" or run["conclusion"] != "success":
+              raise ValueError("A completed Windows installer qualification is required.")
+          sha = run["head_sha"]
+          if api("/git/commits/" + sha)["tree"]["sha"] != api("/git/commits/" + os.environ["GITHUB_SHA"])["tree"]["sha"]:
+              raise ValueError("Qualified source differs from the selected main revision.")
+          def draft():
+              release = api("/releases/" + release_id)
+              if not release["draft"] or release["target_commitish"] != sha:
+                  raise ValueError("Select an existing draft targeting the exact qualified revision.")
+              return release
+          tag = draft()["tag_name"]
+          if not re.fullmatch(r"v\d+\.\d+\.\d+(?:[-.][a-zA-Z0-9.]+)?", tag):
+              raise ValueError("Unsupported release version.")
+          version = tag[1:]
+          expected = {"faibots-Setup-"+version+".exe", "faibots-windows-x64-"+version+".zip"}
+          artifacts = api("/actions/runs/"+run_id+"/artifacts")["artifacts"]
+          if len(artifacts) != 2 or {a["name"] for a in artifacts} != expected:
+              raise ValueError("Unexpected qualified artifact set.")
+          with tempfile.TemporaryDirectory() as work:
+              files = {}
+              for a in sorted(artifacts, key=lambda a:a["name"]):
+                  if a["expired"]:
+                      raise ValueError("Qualified artifact expired.")
+                  path = Path(work, a["name"])
+                  with path.open("wb") as output:
+                      subprocess.run(["gh","api",base+"/actions/artifacts/"+str(a["id"])+"/zip"],stdout=output,check=True)
+                  with path.open("rb") as source:
+                      digest = hashlib.file_digest(source, "sha256").hexdigest()
+                  if "sha256:"+digest != a["digest"] or path.stat().st_size != a["size_in_bytes"]:
+                      raise ValueError("Artifact identity check failed.")
+                  files[path] = digest
+              manifest = Path(work,"SHA256SUMS.txt")
+              manifest.write_bytes("".join(h+"  "+p.name+"\n" for p,h in files.items()).encode("ascii"))
+              files[manifest] = hashlib.sha256(manifest.read_bytes()).hexdigest()
+              for path, digest in files.items():
+                  existing = {a["name"]:a for a in draft()["assets"]}.get(path.name)
+                  if existing and existing["state"] == "uploaded" and existing["digest"] == "sha256:"+digest:
+                      continue
+                  subprocess.run(["gh","release","upload",tag,str(path),"--repo",repo,"--clobber"],check=True)
+              staged = {a["name"]:a["digest"] for a in draft()["assets"]}
+              if staged != {p.name:"sha256:"+h for p,h in files.items()}:
+                  raise ValueError("Draft assets differ from the qualified files.")
+              print("Verified", tag, "draft on", sha, "with", len(files), "assets.")

@@ -1,12 +1,13 @@
 import clsx from 'clsx'
 import { MessageSquarePlus, Plus } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { refreshLiveFreshness, useData } from './store/data'
 import { navigate, useUi } from './store/ui'
 import { boot } from './store/actions'
 import { useCurrentConversation } from './lib/hooks'
 import { useGlobalHotkeys } from './lib/hotkeys'
 import { useTheme } from './lib/theme'
+import { WindowTitleBar } from './components/window/WindowTitleBar'
 import { modKey } from './lib/format'
 import { Character } from './components/avatar/BotAvatar'
 import { ChatView } from './components/chat/ChatView'
@@ -16,7 +17,7 @@ import { AvatarEditorHost } from './components/details/AvatarEditor'
 import { NewProjectDialogHost } from './components/journey/NewProjectDialog'
 import { ProjectView } from './components/journey/ProjectView'
 import { CommandPalette } from './components/palette/CommandPalette'
-import { SettingsOverlay } from './components/settings/SettingsOverlay'
+import { SettingsPage } from './components/settings/SettingsPage'
 import { ErrorBoundary } from './components/shell/ErrorBoundary'
 import { MarketplaceImportHost } from './components/details/MarketplaceImportHost'
 import { NewBotDialogHost } from './components/sidebar/NewBotDialog'
@@ -24,6 +25,8 @@ import { Sidebar } from './components/sidebar/Sidebar'
 import { Button } from './components/ui/Button'
 import { Kbd } from './components/ui/Badge'
 import { ConfirmHost, Toasts } from './components/ui/Overlays'
+
+import { WorkspaceView } from './components/workspace/WorkspaceView'
 
 /** Below this width the details pane floats over the chat instead of squeezing it. */
 const DOCKED_DETAILS_MIN_WIDTH = 1180
@@ -39,9 +42,16 @@ function useWindowWidth(): number {
 }
 
 export function App() {
+  const desktop=window.faiWindowMenu
+  if (!desktop) return <AppContent />
+  return <div className="flex h-full min-h-0 flex-col"><WindowTitleBar api={desktop}/><div className="min-h-0 flex-1"><AppContent/></div></div>
+}
+
+function AppContent() {
   const status = useData((s) => s.status)
   const bootError = useData((s) => s.bootError)
-  useTheme()
+  const theme = useData((s) => s.settings?.theme ?? 'system')
+  useTheme(theme)
   useEffect(() => void boot(), [])
   useEffect(() => {
     const check = () => refreshLiveFreshness()
@@ -94,8 +104,12 @@ function Shell() {
         <ErrorBoundary compact key={route.kind === 'conversation' || route.kind === 'project' ? route.id : route.kind}>
           {route.kind === 'new-chat' ? (
             <NewChatView />
+          ) : route.kind === 'settings' ? (
+            <SettingsPage section={route.section} />
           ) : route.kind === 'project' ? (
             <ProjectView key={route.id} projectId={route.id} pageId={route.pageId} />
+          ) : route.kind !== 'conversation' && route.kind !== 'home' ? (
+            <WorkspaceView page={route.kind} />
           ) : conv ? (
             <ChatView key={conv.id} conv={conv} />
           ) : (
@@ -103,14 +117,13 @@ function Shell() {
           )}
         </ErrorBoundary>
         {showDetails && (
-          <div className={clsx(floating ? 'absolute inset-y-0 right-0 z-30 shadow-modal' : 'flex')}>
+          <DetailsFrame floating={floating}>
             <ErrorBoundary compact>
               <DetailsPane />
             </ErrorBoundary>
-          </div>
+          </DetailsFrame>
         )}
       </main>
-      <SettingsOverlay />
       <CommandPalette />
       <NewBotDialogHost />
       <MarketplaceImportHost />
@@ -120,6 +133,45 @@ function Shell() {
       <Toasts />
     </div>
   )
+}
+
+function DetailsFrame({ floating, children }: { floating: boolean; children: React.ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const panel = ref.current
+    const main = panel?.parentElement
+    if (!floating || !panel || !main) return
+    const opener = document.activeElement
+    const toggle = main.querySelector<HTMLElement>('[aria-controls="chat-details"]')
+    // The popup is modeless. Moving back to a chat control reveals that control immediately.
+    const focusChat = (event: FocusEvent) => {
+      if (event.target instanceof HTMLElement && !panel.contains(event.target)) useUi.setState({ detailsOpen: false })
+    }
+    main.addEventListener('focusin', focusChat)
+    if (!document.querySelector('[aria-modal="true"]')) {
+      const initialFocus = panel.querySelector<HTMLElement>('[aria-label="Close details"]') ?? panel
+      initialFocus.focus({ preventScroll: true })
+    }
+    return () => {
+      main.removeEventListener('focusin', focusChat)
+      if (!panel.contains(document.activeElement)) return
+      requestAnimationFrame(() => {
+        if (document.activeElement !== document.body) return
+        const target = opener instanceof HTMLElement && opener !== document.body && opener.isConnected ? opener : toggle
+        target?.focus()
+      })
+    }
+  }, [floating])
+
+  return <div id="chat-details" ref={ref} tabIndex={-1}
+    className={clsx(floating ? 'absolute inset-y-0 right-0 z-30 shadow-modal' : 'flex')}
+    onKeyDown={(event) => {
+      if (floating && event.key === 'Escape' && !event.defaultPrevented && event.currentTarget.contains(event.target as Node) && !document.querySelector('[aria-modal="true"]')) {
+        event.preventDefault()
+        event.stopPropagation()
+        useUi.setState({ detailsOpen: false })
+      }
+    }}>{children}</div>
 }
 
 function HomeView() {

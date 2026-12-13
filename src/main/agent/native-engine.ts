@@ -9,7 +9,7 @@ import type { RuntimeProviders } from '../providers/provider-service'
 import type { StepEvents, StepResult, ToolSpec } from '../providers/types'
 import { KEEP_VERBATIM, needsCompaction, planCompaction, summarizeCovered } from './compaction'
 import { IncompleteTurnError, type TurnEngine } from './engine'
-import { buildBotView, isProjectHistory, viewChars, withTurnNote } from './history'
+import { buildBotView, inOrdinaryPrompt, viewChars, withTurnNote } from './history'
 
 export const MAX_STEPS = 25
 
@@ -53,7 +53,7 @@ export function createNativeEngine(deps: NativeEngineDeps): TurnEngine {
 
       let summary = turn.context.summary
       let entries = turn.isolatedTrigger ? [turn.isolatedTrigger] : deps.store.entries.since(conversationId, turn.context.summarizedUpToSeq)
-        .filter((e) => e.seq <= turn.upToSeq && !isProjectHistory(e))
+        .filter((e) => e.seq <= turn.upToSeq && inOrdinaryPrompt(e))
       const view = () => buildBotView({ botId: bot.id, entries, summary, nameOf: turn.nameOf, loadImage })
       let messages = view()
 
@@ -70,6 +70,8 @@ export function createNativeEngine(deps: NativeEngineDeps): TurnEngine {
         if (!plan) return false
         recorder.phase('thinking', 'Tidying up older messages')
         let covered = plan.upToSeq
+        // The summary adapter returns text without a usage or price receipt.
+        recorder.addUsage(undefined)
         try {
           const done = await summarizeCovered({
             adapter,
@@ -141,6 +143,7 @@ export function createNativeEngine(deps: NativeEngineDeps): TurnEngine {
         try {
           result = await modelTurn.step(events, signal)
         } catch (err) {
+          recorder.addUsage(undefined)
           // Our size estimate can be low (code is denser than prose). If the very first request
           // is refused as too long, fold away more of the history and try once more.
           if (step === 0 && !retriedTooLong && !signal.aborted && isTooLong(err) && (await compact(KEEP_VERBATIM / 2))) {
@@ -151,8 +154,8 @@ export function createNativeEngine(deps: NativeEngineDeps): TurnEngine {
           }
           throw err
         }
-        recorder.endText()
         recorder.addUsage(result.usage)
+        recorder.endText()
 
         switch (result.stop) {
           case 'end':

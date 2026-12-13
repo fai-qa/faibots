@@ -2,7 +2,7 @@
 // FAIBOTS_SMOKE_ELECTRON may identify an existing local Electron executable.
 // A sample is a fresh process and profile. It completes the same scenario twice in that process.
 const assert = require('node:assert/strict')
-const { execFileSync, spawn } = require('node:child_process')
+const { execFileSync } = require('node:child_process')
 const { createHash } = require('node:crypto')
 const { mkdirSync, mkdtempSync, readFileSync, writeFileSync } = require('node:fs')
 const { cpus, release, tmpdir, totalmem } = require('node:os')
@@ -10,6 +10,7 @@ const { join, resolve } = require('node:path')
 const { DatabaseSync } = require('node:sqlite')
 const { setTimeout: delay } = require('node:timers/promises')
 const { pathToFileURL } = require('node:url')
+const { useProfile, finishSmoke, runElectron, electronExecutable } = require('./fixtures/windows-electron.cjs')
 const {
   startFixture,
   sourceName,
@@ -168,9 +169,9 @@ async function keyboardAndDisplay(window) {
 async function measureInDesktop(profile, scenario, baseUrl) {
   const { app } = require('electron')
   const start = performance.now()
-  app.setPath('userData', profile)
+  useProfile(app, profile)
+  app.setAsDefaultProtocolClient = () => { throw Error('Fixture must not register a protocol') }
   app.commandLine.appendSwitch('force-device-scale-factor', '1.25')
-  delete process.env.ELECTRON_RENDERER_URL
   const sourcePath = join(profile, sourceName)
   writeFileSync(sourcePath, sourceText)
   app.once('browser-window-created', (_event, window) => {
@@ -302,7 +303,7 @@ async function measureInDesktop(profile, scenario, baseUrl) {
           join(profile, 'completed-task.json'),
           JSON.stringify({ startup, keyboard, runs, electron: process.versions.electron })
         )
-        app.quit()
+        finishSmoke(app)
       } catch (error) {
         console.error(error)
         app.exit(1)
@@ -320,7 +321,7 @@ async function run() {
   const enforceLimits = options.includes('--local-release-limits')
   const count = Number(options.find(arg => !arg.startsWith('--')) ?? 3)
   assert(Number.isInteger(count) && count >= 1 && count <= 20, 'Use 1 to 20 independent profile pairs')
-  const electron = process.env.FAIBOTS_SMOKE_ELECTRON || require('electron')
+  const electron = electronExecutable()
   const reportRoot = mkdtempSync(join(tmpdir(), 'faibots-metrics-'))
   const report = {
     revision: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim(),
@@ -344,12 +345,7 @@ async function run() {
       for (const scenario of ['C01', 'C15']) {
         const profile = mkdtempSync(join(reportRoot, scenario + '-'))
         mkdirSync(join(profile, 'workspaces'))
-        const status = await new Promise((resolve, reject) => {
-          const child = spawn(electron, [__filename, profile, scenario, url], { stdio: 'inherit', timeout: 75000 })
-          child.once('error', reject)
-          child.once('exit', resolve)
-        })
-        assert.equal(status, 0, scenario + ' failed on fresh disposable profile ' + profile)
+        await runElectron(__filename, profile, [profile, scenario, url], { stage: scenario, timeout: 75_000 })
         const result = JSON.parse(readFileSync(join(profile, 'completed-task.json'), 'utf8'))
         report.profiles.push({ sample: i + 1, scenario, ...result })
       }

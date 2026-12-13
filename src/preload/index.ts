@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
+import type { WindowMenuBridge } from '../shared/window-menu'
 import {
   EVENT_CHANNELS,
   INVOKE_CHANNELS,
@@ -25,3 +26,14 @@ const bridge: FaiBotsBridge = {
 
 // Generated-page frames never receive the privileged bridge, even if frame preferences change.
 if (process.isMainFrame) contextBridge.exposeInMainWorld('faibots', bridge)
+if (process.isMainFrame && process.platform==='win32') {
+  const menu:WindowMenuBridge = {
+    open: (menu,x,y)=>ipcRenderer.invoke('titlebar:menu',menu,x,y),
+    onCommand: listener=>{
+      const receive=(_event:IpcRendererEvent, command:Parameters<typeof listener>[0])=>listener(command)
+      ipcRenderer.on('titlebar:command',receive)
+      return ()=>{ipcRenderer.removeListener('titlebar:command',receive)}
+    }
+  }
+  contextBridge.exposeInMainWorld('faiWindowMenu',menu)
+}

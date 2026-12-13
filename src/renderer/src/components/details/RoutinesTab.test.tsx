@@ -82,6 +82,15 @@ async function edit(value: Routine) {
 }
 
 describe('calendar routine editor', () => {
+  it('permits a historical note edit and rejects moving the task to another past date', async () => {
+    await edit(routine({ kind: 'once', at: new Date(2001, 0, 1, 9, 0, 5).getTime() }))
+    expect(button('Save').hasAttribute('disabled')).toBe(false)
+    await change('Routine date', '2001-01-02')
+    expect(document.body.textContent).toContain('Choose a future date and time.')
+    expect(button('Save').hasAttribute('disabled')).toBe(true)
+    expect(saves()).toHaveLength(0)
+  })
+
   it('round-trips an imported custom-month schedule without turning it on or starting a run', async () => {
     const imported = routine({ kind: 'monthly', time: '17:45', dayOfMonth: 31, months: [2, 5, 11] })
     await edit(imported)

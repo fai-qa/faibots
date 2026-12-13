@@ -4,9 +4,12 @@ import { join } from 'node:path'
 import type { AppSettings } from '@shared/domain'
 import type { EventBus, Services } from './contracts'
 import { buildHandlers, registerHandlers } from './ipc/handlers'
-import { createSafeStorageCipher, encryptionAvailable, notify } from './platform/electron'
+import { createSafeStorageCipher, encryptionAvailable, isChatWindowFocused, notify } from './platform/electron'
 import { createNotifier } from './platform/notifier'
-import { createTrayController, HIDDEN_ARG, setOpenAtLogin, type TrayController } from './platform/tray'
+import { createActivityCompanion } from './companion/window'
+import { companionChat } from './companion/chat'
+import { appIconPath, createTrayController, HIDDEN_ARG, setOpenAtLogin, type TrayController } from './platform/tray'
+import { installWindowsTitleBar, titleBarColors } from './platform/title-bar'
 import { resolveDefaultUserData } from './platform/user-data'
 import { createPlatformServices } from './platform-services'
 import { deliverWorkReplies } from './agent/work-brief-tools'
@@ -19,6 +22,7 @@ import { installMeetingCapture } from './platform/meeting-capture'
 import { createPluginService } from './plugins/service'
 import { createMeetingService } from './meetings/service'
 import { createMarketplaceHandoff } from './marketplace/service'
+import { stopWorkflows } from './workflows/service'
 import { installMarketplaceProtocol } from './marketplace/protocol'
 import { registerHtmlPreviewScheme, installHtmlPreviewProtocol, installHtmlPreviewWindow } from './platform/html-preview'
 
@@ -26,6 +30,7 @@ let mainWindow: BrowserWindow | null = null
 let services: Services | undefined
 let onBusEvent: EventBus['emit'] | undefined
 let tray: TrayController | undefined
+let companion: ReturnType<typeof createActivityCompanion> | undefined
 /** Set once the user really quits (tray menu, app menu), so closing the window stops hiding it. */
 let quitting = false
 let toldAboutTray = false
@@ -57,6 +62,7 @@ const marketplace = createMarketplaceHandoff({
 
 function createWindow(): BrowserWindow {
   marketplace.rendererUnavailable()
+  const windowTheme = () => services?.store.settings.get().theme ?? 'system'
   const win = new BrowserWindow({
     width: 1280,
     height: 820,
@@ -64,6 +70,8 @@ function createWindow(): BrowserWindow {
     minHeight: 600,
     show: false,
     title: 'faibots',
+    icon: appIconPath(),
+    ...(process.platform === 'win32' && {titleBarStyle:'hidden',titleBarOverlay:titleBarColors(windowTheme())}),
     backgroundColor: '#0f1012',
     webPreferences: {
       preload: join(__dirname, '../preload/index.cjs'),
@@ -75,6 +83,7 @@ function createWindow(): BrowserWindow {
   })
 
   installMeetingCapture(win)
+  if (process.platform === 'win32') installWindowsTitleBar(win,windowTheme,quitApp)
   installHtmlPreviewWindow(win)
   win.webContents.on('did-start-loading', () => marketplace.rendererUnavailable())
   win.once('ready-to-show', () => {
@@ -117,8 +126,9 @@ function createWindow(): BrowserWindow {
     void win.loadFile(join(__dirname, '../renderer/index.html'))
   }
   win.webContents.once('did-finish-load', () => win.webContents.send('app:ready', { at: Date.now() }))
+  win.on('move', () => companion?.reposition())
   win.on('closed', () => {
-    if (mainWindow === win) { mainWindow = null; marketplace.rendererUnavailable() }
+    if (mainWindow === win) { mainWindow = null; marketplace.rendererUnavailable(); companion?.destroyWindow() }
   })
   return win
 }
@@ -141,6 +151,8 @@ function explicitProfile(): string | undefined {
 
 /** Tray, sign-in item, routine timer and webhook server follow the settings. */
 function applyBackgroundSettings(s: Services, settings: AppSettings): void {
+  if (process.platform === 'win32' && mainWindow && !mainWindow.isDestroyed()) mainWindow.setTitleBarOverlay(titleBarColors(settings.theme))
+  companion?.configure(settings)
   tray?.setVisible(settings.background.keepRunning)
   tray?.refresh()
   try {
@@ -201,17 +213,32 @@ function startServices(): Services {
 
   const notifier = createNotifier({
     store: all.store,
-    isWindowFocused: () => !!mainWindow && !mainWindow.isDestroyed() && mainWindow.isFocused(),
+    redact: text => all.secrets.redact(text),
+    isWindowFocused: () => isChatWindowFocused(mainWindow),
     show: ({ title, body, urgent, conversationId }) =>
       notify({
         title,
         body,
         urgent,
+        sound: all.store.settings.get().notifications.sound,
         onClick: () => focusWindow().webContents.send('nav:focus-conversation', { conversationId })
       })
   })
+  if (process.platform === 'win32') companion = createActivityCompanion({
+    chat: companionChat(all),
+    main: () => mainWindow, live: () => all.runtime.liveStates(), name: id => all.store.bots.get(id)?.name,
+    reply: notifier.reply,
+    devUrl: app.isPackaged ? undefined : process.env['ELECTRON_RENDERER_URL'],
+    open: id => {
+      if (id && !all.store.conversations.get(id)) return
+      const win = focusWindow()
+      if (id) win.webContents.send('nav:focus-conversation', { conversationId: id })
+      else win.webContents.send('nav:new-chat', {})
+    }
+  })
   onBusEvent = (channel, payload) => {
     notifier.onEvent(channel, payload)
+    companion?.onEvent(channel, payload)
     if (channel === 'settings:changed') applyBackgroundSettings(all, (payload as { settings: AppSettings }).settings)
   }
   all.approvals.subscribe((event) => notifier.onApproval(event))
@@ -239,6 +266,7 @@ async function shutdown(): Promise<void> {
   const s = services
   if (!s) return
   services = undefined
+  companion?.dispose(); companion = undefined
   app.once('will-quit', () => {
     try {
       s.store.close()
@@ -248,12 +276,16 @@ async function shutdown(): Promise<void> {
   })
   tray?.destroy()
   tray = undefined
-  // Routines and webhooks first (they start turns), then turns (they use the bridge and MCP
-  // servers); every step runs even if one fails, so MCP child processes never outlive the app.
+  // Cancel producers and the turns they can be queued behind before waiting for either side.
+  // Turns can still use the transports while draining.
   const steps = (async () => {
     s.meetings?.shutdown()
-    await Promise.allSettled([s.routines.shutdown(), s.webhooks.close()])
-    await s.runtime.shutdown().catch((err) => console.error('[main] runtime shutdown failed:', err))
+    await Promise.allSettled([
+      stopWorkflows(s.store),
+      s.routines.shutdown(),
+      s.webhooks.close(),
+      s.runtime.shutdown().catch((err) => console.error('[main] runtime shutdown failed:', err))
+    ])
     await Promise.allSettled([s.mcp.shutdown(), s.bridge.shutdown()])
   })()
   await Promise.race([steps, new Promise((r) => setTimeout(r, 5000))])

@@ -85,12 +85,15 @@ export function resultPreview(result: ToolResult): string {
 export class TurnRecorder {
   /** Finalised message entries of this turn, in order. */
   readonly posts: Entry[] = []
+  private postsBeforeTool = 0
   private current: { entry: Entry; text: string } | undefined
   private pending = ''
   private readonly tools = new Map<string, Entry>()
   private refused = false
   private phaseNow: { phase: BotPhase; activity?: string } | undefined
   private usage = { inputTokens: 0, outputTokens: 0 }
+  private costTicks?: number
+  private missingCost = false
   private usageCoverage: 'none' | 'complete' | 'incomplete' = 'none'
   private codexUsageState?: 'measured' | 'unknown'
   private held?: { text: string; separate: boolean; failed: boolean; overflow: boolean; withdrawn: boolean; closed: boolean }
@@ -109,6 +112,11 @@ export class TurnRecorder {
 
   get conversationId(): Id {
     return this.opts.conversation.id
+  }
+
+  /** Text before a tool call stays in the transcript, even if no final answer follows. */
+  get finalReply(): Entry | undefined {
+    return this.posts.length > this.postsBeforeTool ? this.posts.at(-1) : undefined
   }
 
   streamingText(entryId: Id): string | undefined {
@@ -151,7 +159,7 @@ export class TurnRecorder {
 
   phase(phase: BotPhase, activity?: string): void {
     if (this.opts.signal?.aborted || this.held?.closed) return
-    if (this.held && activity) activity = 'Working on the selected project result'
+    if (activity) activity = this.held ? 'Working on the selected project result' : this.deps.redact(activity)
     this.phaseNow = { phase, ...(activity && { activity }) }
     this.deps.live.set(this.opts.bot.id, this.opts.conversation.id, phase, activity)
   }
@@ -234,8 +242,9 @@ export class TurnRecorder {
   }
 
   /** Tokens this turn used so far, summed over its model calls (for the turn log). */
-  get usageTotals(): { inputTokens: number; outputTokens: number; codexUsageState?: 'measured' | 'unknown' } {
-    return { ...this.usage, ...(this.codexUsageState && { codexUsageState: this.codexUsageState }) }
+  get usageTotals() {
+    return { ...this.usage, usageCoverage: this.usageCoverage, ...(this.codexUsageState && { codexUsageState: this.codexUsageState }),
+      ...(this.costTicks !== undefined && { reportedCostUsdTicks: this.costTicks, partialCost: this.missingCost }) }
   }
 
   recordCodexUsage(delta?: { inputTokens: number; outputTokens: number }): void {
@@ -243,7 +252,13 @@ export class TurnRecorder {
     if (this.codexUsageState !== 'unknown') this.codexUsageState = delta ? 'measured' : 'unknown'
   }
 
-  addUsage(usage: { inputTokens?: number; outputTokens?: number } | undefined): void {
+  addUsage(usage: { inputTokens?: number; outputTokens?: number; reportedCostUsdTicks?: number } | undefined): void {
+    const ticks = usage?.reportedCostUsdTicks
+    if (typeof ticks === 'number' && Number.isSafeInteger(ticks) && ticks >= 0 && Number.isSafeInteger((this.costTicks ?? 0) + ticks)) {
+      this.costTicks = (this.costTicks ?? 0) + ticks
+    } else {
+      this.missingCost = true
+    }
     const complete = [usage?.inputTokens, usage?.outputTokens].every(n => Number.isSafeInteger(n) && n! >= 0)
     if (!complete) this.usageCoverage = 'incomplete'
     else if (this.usageCoverage === 'none') this.usageCoverage = 'complete'
@@ -253,13 +268,20 @@ export class TurnRecorder {
   }
 
   toolStart(callId: string, toolName: string, title: string, input: unknown, actionId?: string): Entry | undefined {
-    this.endText()
+    // Native invocations can reuse a call ID. Replayed SDK events for an
+    // existing card must leave any answer currently streaming intact.
+    const prior = this.tools.get(callId)
+    if (actionId || !prior) {
+      this.endText()
+      this.postsBeforeTool = this.posts.length
+    }
     if (SILENT_TOOLS.has(toolName) || this.opts.signal?.aborted || this.held?.closed) return undefined
+    if (prior) return prior
     if (this.held) {
       title = toolName === 'read_project_result' ? 'Checking the selected project result' : 'Using a tool for this project request'
       input = {}
     }
-    if (this.tools.has(callId)) return this.tools.get(callId)
+    title = this.deps.redact(title)
     const entry = this.append({
       conversationId: this.opts.conversation.id,
       kind: 'tool-call',
@@ -279,6 +301,8 @@ export class TurnRecorder {
   htmlPreview(source: HtmlArtifactSource): boolean {
     if (this.opts.signal?.aborted || this.held || this.refused || !this.deps.store.conversations.get(this.opts.conversation.id)) return false
     this.endText()
+    // A live read via the bridge can reuse the snapshot without a new SDK card.
+    this.postsBeforeTool = this.posts.length
     const html = this.deps.redact(source.html)
     const sha256 = createHash('sha256').update(html).digest('hex')
     const prior = [...this.tools.values()].find(e => e.toolCall?.htmlPreview?.sha256 === sha256 && e.toolCall.htmlPreview.sourcePath === source.sourcePath)

@@ -34,6 +34,12 @@ export interface ModelRoute {
   modelId: string
   /** Reasoning effort where the provider supports it. */
   effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max'
+  /** Explicit processing tier. Omit to use the provider's default speed. */
+  speed?: 'fast' | 'ultrafast'
+  /** Present on preferences saved against this model's catalog. Older effort settings retain their original behavior. */
+  preferencesVersion?: 1
+  /** Effective model and connection when these preferences were verified, for temporary catalog outages. */
+  preferencesContext?: { modelId: string; providerUpdatedAt: number }
 }
 
 export interface Bot {
@@ -187,6 +193,8 @@ export type ApprovalDecision = 'allow_once' | 'always' | 'deny' | 'never'
 export interface ApprovalInfo {
   approvalId: Id
   toolName: string
+  /** Connector display label captured when the request was made. */
+  toolLabel?: string
   /** What will happen, in plain words: "Run `npm test` in C:\\work". */
   summary: string
   /** Raw input for the details expander. */
@@ -217,6 +225,7 @@ export interface Entry {
   clientNonce?: string
   /** Model/engine metadata for bot messages. */
   meta?: {
+    userQuestion?: import('./user-questions').UserQuestion
     providerId?: Id; modelId?: string; inputTokens?: number; outputTokens?: number; turnId?: Id
     selectedResultEntryId?: Id; projectScoped?: boolean; selectionReason?: string
     jobKind?: import('./specialist-work').SpecialistJobKind; comparisonRoute?: string; measuredChildUsage?: true
@@ -230,6 +239,7 @@ export interface Entry {
 
 /** What started an automatic run. */
 export type EntryTrigger =
+  | { kind: 'workflow'; workflowId: Id; workflowName: string; runId: Id; stepId: Id; stepName: string }
   | {
       kind: 'routine'
       routineId: Id
@@ -373,11 +383,16 @@ export interface McpServerConfig {
   updatedAt: number
 }
 
-export type McpServerStatus =
+export type McpConnectionStage = 'configuration' | 'connect' | 'authentication' | 'discovery' | 'disconnected'
+export type McpServerStatus = (
   | { state: 'stopped' }
-  | { state: 'starting' }
+  | { state: 'starting'; stage?: McpConnectionStage }
   | { state: 'ready'; toolCount: number }
-  | { state: 'error'; message: string }
+  | { state: 'error'; message: string; stage?: McpConnectionStage; failedAt?: number }
+) & {
+  /** Most recent completed discovery at this destination during this app session. */
+  lastDiscovery?: { at: number; toolCount: number; limited?: true }
+}
 
 // ---------------------------------------------------------------------------
 // Model providers
@@ -422,6 +437,8 @@ export interface ModelInfo {
   contextWindow?: number
   supportsTools: boolean
   supportsImages?: boolean
+  effortLevels?: NonNullable<ModelRoute['effort']>[]
+  speedTiers?: NonNullable<ModelRoute['speed']>[]
 }
 
 // ---------------------------------------------------------------------------
@@ -444,6 +461,11 @@ export interface SecretInfo {
 // ---------------------------------------------------------------------------
 
 export interface AppSettings {
+  /** Absent on older profiles, which show every workspace module. */
+  hiddenWorkspaceModules?: string[]
+  /** Optional limits over existing tool overrides. Older profiles use their configured permissions. */
+  permissionPreset?: import('./permission-presets').PermissionPreset
+  botPermissionPresets?: Record<Id, import('./permission-presets').PermissionPreset>
   theme: 'system' | 'light' | 'dark'
   /** Colour 1:1 bubbles with the bot's colour. */
   botColorInChat: boolean
@@ -461,6 +483,9 @@ export interface AppSettings {
   background: {
     /** Closing the window hides FaiBots to the tray instead of quitting. */
     keepRunning: boolean
+    /** Show the Windows desktop activity companion during observed bot work. */
+    activityCompanion?: boolean
+    activityPreviews?: boolean
     /** Start with Windows / macOS sign-in, straight to the tray. */
     openAtLogin: boolean
     /** Scheduled routines wait until this is turned off again (Run now and webhooks still work). */
@@ -475,6 +500,8 @@ export interface AppSettings {
 // ---------------------------------------------------------------------------
 
 export type RoutineSchedule =
+  /** A single confirmed instant, displayed in the current local timezone. */
+  | { kind: 'once'; at: number }
   /** Every N minutes, counted from the last planned run. */
   | { kind: 'interval'; everyMinutes: number }
   /** At a local time on some weekdays (0 = Sunday … 6 = Saturday). */
@@ -744,7 +771,13 @@ export interface UsageRow {
   inputTokens: number
   outputTokens: number
   unreportedTurns?: number
+  /** Some model-call usage was captured; the turn's summed token counts are a lower bound. */
+  partialTurns?: number
   legacyCodexTurns?: number
+  /** Sum of known per-request USD charges, in 10^-10 dollars. Missing means unavailable. */
+  reportedCostUsdTicks?: number
+  costReportedTurns?: number
+  partialCostTurns?: number
 }
 
 export interface UsageSummary {
@@ -763,7 +796,7 @@ export interface BotRecipe {
   connectorScope?: 'all' | 'selected'
   toolPermissions?: Record<string, PermissionMode>
   format: 'faibots.bot-recipe'
-  version: 1 | 2
+  version: 1 | 2 | 3
   profile: { name: string; label: string; description: string; avatarColor: BotColor; avatarShape: AvatarShape }
   soul: string
   memory: { tier: MemoryTier; content: string; createdAt?: string }[]

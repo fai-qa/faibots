@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { it, expect } from 'vitest'
 import { findCodexBinary } from '../providers/external'
+import { codexSpeedConfig } from '../providers/model-preferences'
 import { createScopedCodex } from './codex-exec'
 
 it('contacts the faibots bridge and skips MCP transports from account and workspace configuration', async () => {
@@ -15,6 +16,7 @@ it('contacts the faibots bridge and skips MCP transports from account and worksp
   mkdirSync(join(project, '.codex'), { recursive: true })
   const paths = new Set<string>()
   let promptSeen = false
+  let modelRequest: { model: string; service_tier?: string; reasoning?: { effort: string } } | undefined
   const http = createServer(async (req, res) => {
     const path = req.url ?? ''
     paths.add(path)
@@ -30,7 +32,10 @@ it('contacts the faibots bridge and skips MCP transports from account and worksp
       res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id: rpc.id, result }))
       return
     }
-    if (path === '/v1/responses') promptSeen ||= body.includes('Cedar fixture text')
+    if (path === '/v1/responses') {
+      promptSeen ||= body.includes('Cedar fixture text')
+      modelRequest = JSON.parse(body)
+    }
     res.writeHead(400, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: { message: 'Offline fixture complete.' } }))
   })
   await new Promise<void>(resolve => http.listen(0, '127.0.0.1', resolve))
@@ -53,18 +58,34 @@ it('contacts the faibots bridge and skips MCP transports from account and worksp
       cli = join(root, 'codex.exe')
       copyFileSync(bin!.path, cli)
     }
-    const scoped = createScopedCodex({ codexPathOverride: cli, env, configOverrides: [
+    const baseConfig = [
       `mcp_servers={faibots={url="${base}/faibots", required=true}}`, 'features.apps=false', 'features.plugins=false',
       'project_root_markers=[]', 'model_provider="fixture"', `model_providers.fixture={name="Local",base_url="${base}/v1",wire_api="responses",supports_websockets=false,requires_openai_auth=false}`,
       `chatgpt_base_url="${base}"`, 'analytics.enabled=false', 'feedback.enabled=false'
-    ] })
-    const { events } = await scoped.startThread({ workingDirectory: project, sandboxMode: 'read-only', model: 'gpt-6.1-sol' })
+    ]
+    const scoped = createScopedCodex({ codexPathOverride: cli, env, configOverrides: [...baseConfig, ...codexSpeedConfig('fast')] })
+    const { events } = await scoped.startThread({
+      workingDirectory: project, sandboxMode: 'read-only', model: 'gpt-6-astra', modelReasoningEffort: 'low'
+    })
       .runStreamed('Cedar fixture text', { signal: AbortSignal.timeout(20_000) })
     // The local provider deliberately declines the request once it sees the isolated tool profile.
-    const drain = async () => { for await (const _ of events) { /* consume through process exit */ } }
+    let threadId: string | undefined
+    const drain = async () => {
+      for await (const event of events) if (event.type === 'thread.started') threadId = event.thread_id
+    }
     await expect(drain()).rejects.toThrow('exit 1')
     expect(paths.has('/faibots')).toBe(true)
     expect(promptSeen).toBe(true)
+    expect(modelRequest).toMatchObject({ model: 'gpt-6-astra', service_tier: 'priority', reasoning: { effort: 'low' } })
+    expect(threadId).toBeTruthy()
+    const standard = createScopedCodex({ codexPathOverride: cli, env, configOverrides: baseConfig })
+    modelRequest = undefined
+    const resumed = await standard.resumeThread(threadId!, {
+      workingDirectory: project, sandboxMode: 'read-only', model: 'gpt-6-astra', modelReasoningEffort: 'high'
+    }).runStreamed('Continue at the normal speed.', { signal: AbortSignal.timeout(20_000) })
+    await expect(async () => { for await (const _ of resumed.events) { /* await exit */ } }).rejects.toThrow('exit 1')
+    expect(modelRequest).toMatchObject({ model: 'gpt-6-astra', reasoning: { effort: 'high' } })
+    expect(modelRequest).not.toHaveProperty('service_tier', 'priority')
     expect(paths.has('/account_peer')).toBe(false)
     expect(paths.has('/workspace_peer')).toBe(false)
   } finally {

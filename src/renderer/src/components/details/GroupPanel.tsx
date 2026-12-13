@@ -5,7 +5,7 @@ import { useState } from 'react'
 import { MAX_GROUP_BOTS, type Conversation, type GroupSettings, type GroupTurnPolicy } from '@shared/domain'
 import { directModelIssue } from '@shared/provider-capabilities'
 import { useData } from '../../store/data'
-import { confirmDialog, openDetails, useUi } from '../../store/ui'
+import { openSettings, confirmDialog, openDetails } from '../../store/ui'
 import { openBot, updateConversation } from '../../store/actions'
 import { conversationTitle, membersOf } from '../../lib/bots'
 import { useDraftValue } from '../../lib/hooks'
@@ -120,7 +120,7 @@ export function GroupPanel({ conv, onClose }: { conv: Conversation; onClose: () 
             <p className="mt-2 text-[12px] text-fg-3">{POLICY_HINTS[settings.turnPolicy]}</p>
             {settings.turnPolicy === 'router' && routingIssue && <div role="status" className="mt-2 space-y-2 rounded-lg border border-line-soft p-2 text-[12px] text-fg-2">
               <p>{routingIssue} You can @mention a bot now, or choose another reply policy above.</p>
-              <Button size="sm" onClick={() => useUi.setState({ settingsSection: 'providers' })}>Models & providers</Button>
+              <Button size="sm" onClick={() => openSettings('providers')}>Models & providers</Button>
             </div>}
 
             <div className="mt-3 divide-y divide-line-soft rounded-xl border border-line-soft px-3">

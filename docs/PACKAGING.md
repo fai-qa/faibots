@@ -30,12 +30,17 @@ node tests/windows-html-preview-smoke.cjs
 node scripts/windows-marketplace-smoke.cjs
 node tests/windows-fai-character-smoke.cjs
 node tests/windows-business-ui.cjs
+node tests/windows-workspace-smoke.cjs
+node tests/windows-companion-smoke.cjs
 node tests/windows-theme-smoke.cjs
+node tests/windows-titlebar-smoke.cjs
 ```
 
 Check each command's exit code before continuing. `.github/workflows/windows-checks.yml` also runs dependency audits and release-content checks. It copies the locked Electron runtime into the runner's temporary directory and uses it for the native checks.
 
 The HTML harness starts a loopback model fixture, renders a fictional page, checks local interaction and export, and probes isolation and blocked external requests. The marketplace harness uses synthetic protocol events to check review, cancellation, import and persistence after reopening. Each creates its own temporary profile. The marketplace harness explicitly forbids OS protocol registration. Neither harness establishes real-model quality, installer lifecycle or browser-to-installed-app dispatch.
+
+The Windows app and installer share the fai character used in chat. After changing its silhouette, run `node scripts/make-icon.mjs` to regenerate the checked-in artwork. The packaging check compares the Windows shell icon group at all seven sizes against the source icon.
 
 ## Build the installer
 
@@ -43,6 +48,8 @@ The HTML harness starts a loopback model fixture, renders a fictional page, chec
 $env:CSC_IDENTITY_AUTO_DISCOVERY = 'false'
 npm run dist -- --publish never
 node scripts/check-packaged-credentials.mjs dist/win-unpacked
+$version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+node scripts/check-windows-icons.mjs dist/win-unpacked/faibots.exe "dist/faibots-Setup-$version.exe"
 ```
 
 `electron-builder.yml` defines the unsigned, per-user NSIS installer at `dist/faibots-Setup-<version>.exe`. It also produces `dist/win-unpacked`, the application used by the portable assembler. `--publish never` prevents the build command from uploading a release.
@@ -64,6 +71,10 @@ python -B scripts/package-windows-preview.py dist/win-unpacked 'dist/faibots-win
 The destination directory must exist on the local NTFS volume. The script refuses to replace an existing ZIP, checks required files and notices, includes the capability guide and records the source commit in `Read me.txt`. It prints the completed ZIP's SHA-256 hash.
 
 Users extract the entire archive and run `Open faibots.cmd`. The launcher opens a separate preview profile under `%LOCALAPPDATA%\faibots Preview`, retaining the previous preview profile where supported. It does not move or combine the installed app's profile. Use the installed app for registered marketplace links; the portable app supports recipe-file import.
+
+## Database ownership during upgrades
+
+The app locks its profile before opening SQLite. Keep a single writer throughout startup, including backup, migration and rollback. A WAL checkpoint incorporates pending commits but cannot exclude a later writer. Restore requires a closed connection and verifies the saved hashes of the database and its sidecars before replacing any file. A future service that writes to the same profile would need to coordinate snapshots and exclusive restore access with the app.
 
 ## Qualify the exact artifacts
 

@@ -139,7 +139,8 @@ export function billingRoute(provider: Pick<ProviderConfig, 'kind' | 'baseUrl' |
     case 'claude-code':
       return 'subscription'
     case 'codex':
-      return provider.hasApiKey ? 'api-key' : 'subscription'
+      if (provider.hasApiKey) return 'api-key'
+      return provider.baseUrl ? 'unknown' : 'subscription'
     default:
       return 'unknown'
   }

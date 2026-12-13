@@ -1,6 +1,6 @@
 import { simulateReadableStream } from 'ai'
 import { MockLanguageModelV4 } from 'ai/test'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Entry } from '@shared/domain'
 import type { ListedModel } from '../providers/models'
 import { ProviderError } from '../providers/types'
@@ -35,6 +35,36 @@ describe('native engine', () => {
 
   const entriesOf = (conversationId: string): Entry[] => h.services.store.entries.page(conversationId, { limit: 200 }).entries
 
+  it('keeps the first cost receipt partial when the next model request fails', async () => {
+    setup()
+    const bot = h.bot('Planner')
+    const chat = h.runtime.openDm(bot.id)
+    adapter.push(
+      () => ({ stop: 'tool_use', text: '', toolCalls: [{ id: 'lookup', name: 'list_bots', input: {} }],
+        usage: { inputTokens: 6, outputTokens: 2, reportedCostUsdTicks: 40 } }),
+      () => { throw new ProviderError('Model connection ended before a receipt arrived') }
+    )
+    await h.send(chat.id, 'Find my team')
+    const rows = h.services.store.turns.summary(0, Date.now() + 1).rows
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({ errors: 1, reportedCostUsdTicks: 40, partialCostTurns: 1 })
+  })
+
+  it('sends a workflow instruction only to its step and keeps ordinary chat history on follow-up', async () => {
+    setup()
+    const bot=h.bot('Scout'), chat=h.runtime.openDm(bot.id)
+    adapter.push(say('Reply before the workflow'),say('Dispatch review complete'),say('Ordinary follow-up reply'))
+    await h.send(chat.id,'Ordinary opening message')
+    await h.runtime.runAutomated({botId:bot.id,text:'Issue disposable dispatch notice exactly once',
+      trigger:{kind:'workflow',workflowId:'route',workflowName:'Dispatch',runId:'run',stepId:'send',stepName:'Notify'}})
+    await h.send(chat.id,'Ordinary follow-up request')
+    expect(JSON.stringify(adapter.specs[1]!.messages)).toContain('Issue disposable dispatch notice exactly once')
+    const follow=JSON.stringify(adapter.specs[2]!.messages)
+    expect(follow).not.toContain('Issue disposable dispatch notice exactly once')
+    expect(follow).not.toContain('Complete the task and return its output')
+    for(const text of ['Ordinary opening message','Reply before the workflow','Ordinary follow-up request']) expect(follow).toContain(text)
+  })
+
   it('runs the tool loop: text, tool call, results back, more text', async () => {
     setup()
     const bot = h.bot('Scout')
@@ -68,6 +98,24 @@ describe('native engine', () => {
     expect(spec.system.stable).toMatch(/You are Scout \(@scout\)/)
     // Usage is summed onto the last message.
     expect(entries[3]!.meta).toMatchObject({ inputTokens: 20, outputTokens: 10 })
+    expect(h.services.bus.of('turn:replied')).toMatchObject([{ entryId: entries[3]!.id }])
+  })
+
+  it('keeps progress in the chat without announcing a reply after a dismissed question and empty final step', async () => {
+    setup()
+    const dm = h.runtime.openDm(h.bot('Scout').id)
+    const progress = 'Let me check the report period.'
+    adapter.push(callTools([{ id: 'q1', name: 'ask_user', input: { question: 'Which period?' } }], progress), say(''))
+    const run = h.send(dm.id, 'Prepare a report')
+    const question = await vi.waitFor(() => {
+      const pending = entriesOf(dm.id).find(entry => entry.meta?.userQuestion?.status === 'pending')
+      expect(pending).toBeDefined()
+      return pending!.meta!.userQuestion!
+    })
+    h.services.questions.respond({ questionId: question.id, action: 'dismiss' })
+    await run
+    expect(entriesOf(dm.id).some(entry => entry.text === progress)).toBe(true)
+    expect(h.services.bus.of('turn:replied')).toEqual([])
   })
 
   it('posts an event when the model declines or runs out of output', async () => {
@@ -301,8 +349,15 @@ describe('native engine end to end (AI SDK adapter, mock model, no network)', ()
         return { stream: simulateReadableStream({ chunks: streams.shift()! }) } as never
       }
     })
+    const catalogRequests: string[] = []
     const h = createHarness({
-      providers: { languageModel: () => () => model },
+      providers: {
+        languageModel: () => () => model,
+        fetch: async (url) => {
+          catalogRequests.push(String(url))
+          return Response.json({ data: [{ id: 'test-model' }] })
+        }
+      },
       engines: (services, providers) => ({ native: createNativeEngine({ store: services.store, providers, attachments: services.attachments }) })
     })
     try {
@@ -310,6 +365,7 @@ describe('native engine end to end (AI SDK adapter, mock model, no network)', ()
       h.bot('Helper', { description: 'Helps' })
       const dm = h.runtime.openDm(bot.id)
       await h.send(dm.id, 'who can help?')
+      expect(catalogRequests).toEqual(['http://localhost:11434/v1/models'])
       const entries = h.services.store.entries.page(dm.id, { limit: 20 }).entries
       expect(entries.map((e) => [e.kind, e.text])).toEqual([
         ['message', 'who can help?'],

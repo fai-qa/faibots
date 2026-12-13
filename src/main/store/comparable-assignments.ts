@@ -13,9 +13,11 @@ export interface JobComparison {
 export type AssignmentSample = ReturnType<typeof comparableAssignments>
 
 /** A CLI-selected default has no stable model ID. A changed endpoint or billing route is a different sample. */
-export function comparableRoute(provider: ProviderConfig, modelId: string, effort?: ModelRoute['effort']) {
+export function comparableRoute(provider: ProviderConfig, modelId: string, effort?: ModelRoute['effort'], speed?: ModelRoute['speed']) {
   if ((provider.kind === 'codex' || provider.kind === 'claude-code') && modelId === DEFAULT_MODEL_ALIAS) return undefined
-  const routeKey = createHash('sha256').update(JSON.stringify([provider.kind, baseUrlOf(provider), billingRoute(provider), effort])).digest('hex')
+  const parts = [provider.kind, baseUrlOf(provider), billingRoute(provider), effort]
+  if (speed) parts.push(speed)
+  const routeKey = createHash('sha256').update(JSON.stringify(parts)).digest('hex')
   return { providerId: provider.id, modelId, routeKey }
 }
 

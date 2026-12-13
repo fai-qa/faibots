@@ -57,6 +57,8 @@ describe('billing badges', () => {
     expect(billingFor(codex)).toBe('subscription')
     expect(billingFor({ ...codex, hasApiKey: true })).toBe('api-key')
     expect(billingFor(codex, 'api-key')).toBe('api-key')
+    expect(billingFor(codex, 'unknown')).toBe('unknown')
+    expect(billingFor({ ...codex, baseUrl: 'https://endpoint.example.test/v1' })).toBe('unknown')
   })
 
   it.each(['127.0.0.1', '192.168.1.20', '10.0.0.8', '172.31.2.4', '169.254.2.4'])('recognizes a mapped local address (%s)', (host) => {

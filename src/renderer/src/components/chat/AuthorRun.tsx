@@ -8,12 +8,14 @@ import { openBot } from '../../store/actions'
 import { formatTime } from '../../lib/format'
 import { BotAvatar } from '../avatar/BotAvatar'
 import { ApprovalCard } from './ApprovalCard'
+import { UserQuestionCard } from './UserQuestionCard'
 import { BotHoverCard } from './BotHoverCard'
 import { ChatTrail, showAsTrail } from './ChatTrail'
 import { MessageBubble } from './MessageBubble'
 import { ToolCallRow } from './ToolCallRow'
 
 function EntryView({ entry, conv, first, colored }: { entry: Entry; conv: Conversation; first: boolean; colored?: string }) {
+  if (entry.meta?.userQuestion) return <UserQuestionCard entry={entry} />
   switch (entry.kind) {
     case 'tool-call':
       return <ToolCallRow entry={entry} />

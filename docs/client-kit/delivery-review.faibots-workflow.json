@@ -1,0 +1,30 @@
+{
+  "format": "faibots-workflow",
+  "version": 1,
+  "name": "Weekly delivery review",
+  "steps": [
+    {
+      "id": "step-1",
+      "kind": "task",
+      "name": "Check the figures",
+      "botHandle": "dispatch",
+      "source": "input",
+      "prompt": "Use only the weekly figures in the run input. Return a four-row planned and delivered table for the requested market, then the two totals, percentage attainment and all weeks tied for the largest shortfall. Describe any missing data and ask for clarification if the market or units are ambiguous."
+    },
+    {
+      "id": "step-2",
+      "kind": "review",
+      "name": "Review the figures"
+    },
+    {
+      "id": "step-3",
+      "kind": "task",
+      "name": "Write the client brief",
+      "botHandle": "dispatch",
+      "source": {
+        "stepId": "step-1"
+      },
+      "prompt": "Using the reviewed figures, prepare a concise client brief with the result, exceptions, and one possible follow-up. Distinguish measured facts from suggestions. Return the draft in this workflow without sending it to anyone."
+    }
+  ]
+}

@@ -3,7 +3,7 @@ import type { Bot } from '@shared/domain'
 import type { MarketplaceRequest } from '@shared/marketplace'
 import type { RecipeTransferOptions } from '@shared/recipes'
 import type { RecipeService } from '../contracts'
-import { createMarketplaceCatalog, parseMarketplaceUrl, resolveMarketplaceEntry, type CatalogEntry } from './catalog'
+import { createMarketplaceCatalog, marketplaceDescription, parseMarketplaceUrl, resolveMarketplaceEntry, type CatalogEntry } from './catalog'
 
 export const MAX_MARKETPLACE_PENDING = 8
 const MAX_COMPLETED_TOKENS = 64
@@ -45,6 +45,17 @@ export function createMarketplaceHandoff(deps: {
   }
   return {
     acceptUrl,
+    listRecipes() {
+      if (!catalog) throw new Error('The bundled catalog could not be verified. Update or reinstall faibots.')
+      return Array.from(catalog.values(), entry => ({
+        id: entry.id, name: entry.name, description: marketplaceDescription(entry), label: entry.recipe.profile.label ?? ''
+      }))
+    },
+    reviewRecipe(id: string) {
+      const entry = catalog?.get(id)
+      if (!entry) throw new Error('This bot is unavailable in this version of faibots.')
+      acceptUrl('faibots://marketplace/import?' + new URLSearchParams({ id: entry.id, version: entry.version, sha256: entry.sha256 }))
+    },
     acceptArgv(argv: readonly string[]): void {
       // Other application arguments are not link candidates and never become recipe paths.
       for (const arg of argv) if (/^faibots:/i.test(arg)) acceptUrl(arg)
@@ -62,7 +73,7 @@ export function createMarketplaceHandoff(deps: {
         next.reviewed = true
         return structuredClone({ token: next.token, kind: 'recipe', entry: { id: entry.id, version: entry.version, sha256: entry.sha256, name: entry.name, creator: entry.creator }, preview })
       } catch {
-        return { token: next.token, kind: 'error', message: 'This bundled recipe could not be reviewed. Update faibots and try again.' }
+        return { token: next.token, kind: 'error', message: 'This bot could not be reviewed. Update faibots and try again.' }
       }
     },
     dismiss(rawToken: unknown): void {
@@ -76,7 +87,7 @@ export function createMarketplaceHandoff(deps: {
       const previous = completed.get(token)
       if (previous) return structuredClone(previous)
       const next = queue[0]
-      if (!next || next.token !== token || !next.entry || !next.reviewed) throw new Error('Review this marketplace recipe before importing it. Open the link again if the review was cancelled.')
+      if (!next || next.token !== token || !next.entry || !next.reviewed) throw new Error('Review this marketplace bot before importing it. Open the link again if the review was cancelled.')
       // Existing recipe import revalidates local connector availability and permission defaults.
       // It is synchronous and rolls back on failure; failed attempts retain this review for retry.
       const bot = deps.recipes().importRecipe(next.entry.recipe, options)

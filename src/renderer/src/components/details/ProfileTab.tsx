@@ -233,9 +233,9 @@ export function ProfileTab({ bot }: { bot: Bot }) {
 
       <div className="flex flex-wrap gap-2 border-t border-line-soft pt-4">
         <Button size="sm" icon={Download} onClick={() => setTransfer('export')}>
-          Export recipe
+          Export bot
         </Button>
-        <Button size="sm" icon={Upload} onClick={() => setTransfer('import')}>Import recipe</Button>
+        <Button size="sm" icon={Upload} onClick={() => setTransfer('import')}>Import bot</Button>
         {dm && (
           <Button size="sm" icon={RotateCcw} onClick={() => void confirmReset(dm)}>
             Reset conversation

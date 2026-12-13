@@ -3,7 +3,7 @@
 import { Plug, Settings2 } from 'lucide-react'
 import type { Bot, McpServerStatus } from '@shared/domain'
 import { useData } from '../../store/data'
-import { useUi } from '../../store/ui'
+import { openSettings } from '../../store/ui'
 import { updateBot } from '../../store/actions'
 import { EmptyState, StatusDot } from '../ui/Badge'
 import { Button } from '../ui/Button'
@@ -27,7 +27,7 @@ export function ConnectorsTab({ bot }: { bot: Bot }) {
   const rows = useData((s) => s.mcp)
   const all = bot.mcpServerIds === 'all'
   const chosen = new Set(all ? rows.map((r) => r.server.id) : bot.mcpServerIds)
-  const openSettings = () => useUi.setState({ settingsSection: 'connectors' })
+  const showConnections = () => openSettings('connectors')
 
   const toggle = (id: string, on: boolean) => {
     const current = all ? rows.map((r) => r.server.id) : (bot.mcpServerIds as string[])
@@ -38,7 +38,7 @@ export function ConnectorsTab({ bot }: { bot: Bot }) {
   if (rows.length === 0) {
     return (
       <div className="p-4">
-        <EmptyState icon={Plug} title="No connectors yet" action={<Button onClick={openSettings}>Add a connector</Button>}>
+        <EmptyState icon={Plug} title="No connectors yet" action={<Button onClick={showConnections}>Add a connector</Button>}>
           Connectors (MCP servers) give bots tools like GitHub, Notion or your file system.
         </EmptyState>
       </div>
@@ -69,7 +69,7 @@ export function ConnectorsTab({ bot }: { bot: Bot }) {
           )
         })}
       </ul>
-      <Button size="sm" icon={Settings2} onClick={openSettings}>
+      <Button size="sm" icon={Settings2} onClick={showConnections}>
         Manage connectors
       </Button>
     </div>

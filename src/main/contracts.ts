@@ -158,6 +158,10 @@ export interface TurnRecord {
   inputTokens: number
   outputTokens: number
   codexUsageState?: 'measured' | 'unknown'
+  reportedCostUsdTicks?: number
+  partialCost?: boolean
+  /** Whether every model invocation in this turn supplied both token counts. */
+  usageCoverage?: 'none' | 'complete' | 'incomplete'
   startedAt: number
   endedAt: number
   error?: string
@@ -182,6 +186,7 @@ export interface RoutineRepo {
   webhookTokenHash(id: Id): string | undefined
   setWebhookTokenHash(id: Id, hash: string | null): void
   startRun(input: Omit<RoutineRun, 'id' | 'summary'> & { summary?: string }): RoutineRun
+  claimOnce(at: number, input: Omit<RoutineRun, 'id' | 'summary'> & { summary?: string }): RoutineRun | undefined
   getRun(id: Id): RoutineRun | undefined
   retryFor(id: Id): RoutineRun | undefined
   retryBlockReason(run: RoutineRun): string | undefined
@@ -323,6 +328,10 @@ export interface ToolResult {
 }
 
 export interface ToolContext {
+  /** Unattended runs and their child exchanges cannot wait for a live user response. */
+  interactive?: boolean
+  /** Preserve transcript access boundaries for isolated project requests and their exchanges. */
+  projectScoped?: boolean
   /** User message actually included in this turn. Used to identify a durable work brief. */
   userEntryId?: Id
   /** The host's actual input entry and optional trusted scheduler wake. Never taken from tool arguments. */
@@ -348,11 +357,10 @@ export interface ToolContext {
   workspaceDir: string
   /** Host-only publication of a workspace HTML snapshot in this turn’s conversation. */
   publishHtmlPreview?(source: import('@shared/html-preview').HtmlArtifactSource): boolean
-  /** Turn-start identity of each connector tool the model was offered: model-facing name -> server and the tool's own name there.
-   * Names can be renumbered when grants change, so execute resolves connectors by this identity. Absent for older callers. */
-  /** Built-in names admitted to this dispatch; the bridge also rechecks current permissions. */
+  /** Names admitted to this dispatch; the bridge also rechecks current permissions. */
   admittedTools?: ReadonlySet<string>
-  mcpTools?: ReadonlyMap<string, { serverId: Id; remoteName: string }>
+  /** Turn-start model name to stable connector identity. Absent for older callers. */
+  mcpTools?: ReadonlyMap<string, { serverId: Id; remoteName: string; destinationRevision?: string }>
 }
 
 export interface ToolDefinition {
@@ -365,6 +373,8 @@ export interface ToolDefinition {
   serverId?: Id
   /** MCP tools: the tool's own name on its server. With serverId it is the stable identity (the model-facing name can be renumbered by dedupe). */
   remoteName?: string
+  /** Opaque host-owned revision of the destination behind this connector ID. */
+  destinationRevision?: string
   /** Adapter-owned lookup or guaranteed idempotent replay using ctx.actionId.
    * Never infer support. Undefined means unresolved and must not call execute again.
    * Change version when the remote target/account or recovery semantics change. */
@@ -379,14 +389,14 @@ export interface ToolDefinition {
   /** Plain-words summary for an approval card. */
   summarize?(input: unknown, ctx: ToolContext): string
   /** Only offered when this returns true (e.g. pass_turn only in group turns). */
-  isAvailable?(ctx: Pick<ToolContext, 'bot' | 'conversation' | 'inGroup' | 'projectResultTrigger'>): boolean
+  isAvailable?(ctx: Pick<ToolContext, 'bot' | 'conversation' | 'inGroup' | 'projectResultTrigger' | 'interactive'>): boolean
   execute(input: unknown, ctx: ToolContext): Promise<ToolResult>
 }
 
 export interface ToolRegistry {
   register(def: ToolDefinition): void
   /** Tools the bot can call in this context; 'never' tools are omitted. Includes MCP tools. */
-  forTurn(ctx: Pick<ToolContext, 'bot' | 'conversation' | 'inGroup' | 'projectResultTrigger'>, omitted?: (name: string, reason: 'scope' | 'permission') => void): Promise<ToolDefinition[]>
+  forTurn(ctx: Pick<ToolContext, 'bot' | 'conversation' | 'inGroup' | 'projectResultTrigger' | 'interactive'>, omitted?: (name: string, reason: 'scope' | 'permission') => void): Promise<ToolDefinition[]>
   /** UI listing with effective permissions. */
   info(botId?: Id): Promise<ToolInfo[]>
   setPermission(toolName: string, mode: PermissionMode | null, botId?: Id): void
@@ -403,7 +413,7 @@ export interface ApprovalService {
    * Post an approval card into the conversation and wait for the user's decision.
    * Resolves 'deny' if the signal aborts.
    */
-  request(input: { ctx: ToolContext; toolName: string; summary: string; toolInput: unknown }): Promise<ApprovalDecision>
+  request(input: { ctx: ToolContext; toolName: string; toolLabel?: string; summary: string; toolInput: unknown }): Promise<ApprovalDecision>
   resolve(approvalId: Id, decision: ApprovalDecision): void
   /**
    * Hear when a card is posted ('pending') and when it is answered or expires. The runtime uses it
@@ -433,7 +443,7 @@ export interface McpHost {
   authorize(id: Id): Promise<import('@shared/connector-auth').ConnectorAuthStatus>
   cancelAuth(id: Id): void
   disconnect(id: Id): Promise<import('@shared/connector-auth').ConnectorAuthStatus>
-  tools(id: Id): Promise<{ name: string; description: string; disabled: boolean }[]>
+  tools(id: Id, cacheOnly?: boolean): Promise<{ name: string; description: string; disabled: boolean; toolKey?: string }[]>
   import(source: McpImportSource, json?: string): McpServerConfig[]
   /** Namespaced tool definitions for the servers a bot may use (starts servers lazily). */
   toolsForBot(bot: Bot): Promise<ToolDefinition[]>
@@ -448,7 +458,11 @@ export interface McpHost {
  */
 export interface ToolBridge {
   /** Open a scoped endpoint for one turn; tools run with this context. */
-  open(ctx: Omit<ToolContext, 'callId'>): Promise<{ url: string; headers: Record<string, string>; close(): void }>
+  open(ctx: Omit<ToolContext, 'callId'>, connectors?: {
+    /** Codex-only aliases for the tools admitted when the turn started. */
+    tools: ReadonlyMap<string, ToolDefinition>
+    currentBot(): Bot | undefined
+  }): Promise<{ url: string; connectorUrl?: string; headers: Record<string, string>; close(): void }>
   shutdown(): Promise<void>
 }
 
@@ -597,6 +611,7 @@ export interface Services {
   skills: SkillService
   tools: ToolRegistry
   approvals: ApprovalService
+  questions: import('./tools/user-questions').UserQuestionService
   mcp: McpHost
   bridge: ToolBridge
   recipes: RecipeService

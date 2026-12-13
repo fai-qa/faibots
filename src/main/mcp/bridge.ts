@@ -9,11 +9,17 @@ import type { AddressInfo } from 'node:net'
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
-import type { ToolBridge, ToolContext, ToolRegistry, ToolResult } from '../contracts'
+import type { ToolBridge, ToolContext, ToolDefinition, ToolRegistry, ToolResult } from '../contracts'
 
 const PATH = '/mcp'
+const CONNECTOR_PATH = PATH + '/apps'
 
 type TurnContext = Omit<ToolContext, 'callId'>
+type TurnEndpoint = {
+  ctx: TurnContext
+  connectors: Parameters<ToolBridge['open']>[1]
+  revoke: AbortController
+}
 
 function toMcpResult(result: ToolResult) {
   return {
@@ -30,48 +36,76 @@ function sendJson(res: ServerResponse, status: number, message: string): void {
 }
 
 export function createToolBridge(deps: { registry: ToolRegistry }): ToolBridge {
-  const turns = new Map<string, TurnContext>()
+  const turns = new Map<string, TurnEndpoint>()
   let http: HttpServer | undefined
   let listening: Promise<number> | undefined
 
-  /** The tools an external engine gets: everything for this turn except MCP tools, which it is given directly. */
-  const toolsFor = async (ctx: TurnContext) =>
-    (await deps.registry.forTurn(ctx)).filter((t) => !t.name.startsWith('mcp__') && (!ctx.admittedTools || ctx.admittedTools.has(t.name)))
+  const toolsFor = async ({ ctx, connectors }: TurnEndpoint, apps: boolean) => {
+    const bot = connectors ? connectors.currentBot() : ctx.bot
+    const exposed = new Map<string, ToolDefinition>()
+    if (!bot || bot.id !== ctx.bot.id || ctx.signal.aborted) return exposed
+    const current = await deps.registry.forTurn({ ...ctx, bot })
+    if (ctx.signal.aborted) return exposed
+    if (!apps) {
+      for (const tool of current) {
+        if (!tool.name.startsWith('mcp__') && (!ctx.admittedTools || ctx.admittedTools.has(tool.name))) exposed.set(tool.name, tool)
+      }
+      return exposed
+    }
+    const available = new Map(current.map(tool => [tool.name, tool]))
+    for (const [alias, offered] of connectors?.tools ?? []) {
+      const pin = ctx.mcpTools?.get(offered.name)
+      const live = available.get(offered.name)
+      if (ctx.admittedTools?.has(offered.name) && pin && live?.source === 'mcp' &&
+          offered.serverId === pin.serverId && live.serverId === pin.serverId &&
+          offered.remoteName === pin.remoteName && live.remoteName === pin.remoteName &&
+          offered.destinationRevision === pin.destinationRevision && live.destinationRevision === pin.destinationRevision) exposed.set(alias, offered)
+    }
+    return exposed
+  }
 
-  const mcpServerFor = (ctx: TurnContext) => {
+  const mcpServerFor = (endpoint: TurnEndpoint, apps: boolean) => {
+    const { ctx } = endpoint
     const server = new Server({ name: 'faibots', version: '0.1.0' }, { capabilities: { tools: {} } })
     server.setRequestHandler(ListToolsRequestSchema, async () => ({
-      tools: (await toolsFor(ctx)).map((t) => ({
-        name: t.name,
+      tools: [...await toolsFor(endpoint, apps)].map(([name, t]) => ({
+        name,
         description: t.description,
         inputSchema: t.inputSchema as { type: 'object'; [k: string]: unknown }
       }))
     }))
     server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
       const { name, arguments: args } = request.params
-      if (!(await toolsFor(ctx)).some((t) => t.name === name)) {
+      const offered = (await toolsFor(endpoint, apps)).get(name)
+      if (!offered) {
+        if (apps && endpoint.connectors?.tools.has(name)) return {
+          content: [{ type: 'text' as const, text: 'This connector tool is no longer available for this turn. Check the bot’s current access.' }],
+          isError: true, _meta: { 'faibots/status': 'denied' }
+        }
         return { content: [{ type: 'text' as const, text: `Unknown tool "${name}".` }], isError: true }
       }
-      const result = await deps.registry.execute(name, args ?? {}, {
+      const result = await deps.registry.execute(offered.name, args ?? {}, {
         ...ctx,
         callId: randomUUID(),
         signal: AbortSignal.any([ctx.signal, extra.signal])
       })
-      return toMcpResult(result)
+      return { ...toMcpResult(result), ...(apps && result.isError && { _meta: { 'faibots/status': result.outcome ?? 'error' } }) }
     })
     return server
   }
 
   const handle = async (req: IncomingMessage, res: ServerResponse) => {
     const url = new URL(req.url ?? '/', 'http://127.0.0.1')
-    if (url.pathname !== PATH) return sendJson(res, 404, 'Not found')
+    const apps = url.pathname === CONNECTOR_PATH
+    if (url.pathname !== PATH && !apps) return sendJson(res, 404, 'Not found')
     const token = /^Bearer\s+(.+)$/i.exec(req.headers.authorization ?? '')?.[1]?.trim()
-    const ctx = token ? turns.get(token) : undefined
-    if (!ctx) return sendJson(res, 401, 'Unauthorized')
+    const endpoint = token ? turns.get(token) : undefined
+    if (!endpoint || endpoint.ctx.signal.aborted) return sendJson(res, 401, 'Unauthorized')
+    if (apps && !endpoint.connectors) return sendJson(res, 404, 'Not found')
     // Stateless server: no standalone SSE stream and no sessions to delete.
     if (req.method !== 'POST') return sendJson(res, 405, 'Method not allowed')
 
-    const server = mcpServerFor(ctx)
+    const server = mcpServerFor(endpoint, apps)
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined })
     res.on('close', () => {
       void transport.close()
@@ -104,20 +138,25 @@ export function createToolBridge(deps: { registry: ToolRegistry }): ToolBridge {
   }
 
   return {
-    async open(ctx) {
+    async open(ctx, connectors) {
       const port = await ensureListening()
       const token = randomBytes(32).toString('base64url')
-      turns.set(token, ctx)
+      const revoke = new AbortController()
+      turns.set(token, { ctx: { ...ctx, signal: AbortSignal.any([ctx.signal, revoke.signal]) }, connectors, revoke })
+      const origin = `http://127.0.0.1:${port}`
       return {
-        url: `http://127.0.0.1:${port}${PATH}`,
+        url: origin + PATH,
+        ...(connectors?.tools.size && { connectorUrl: origin + CONNECTOR_PATH }),
         headers: { Authorization: `Bearer ${token}` },
         close: () => {
           turns.delete(token)
+          revoke.abort()
         }
       }
     },
 
     async shutdown() {
+      for (const entry of turns.values()) entry.revoke.abort()
       turns.clear()
       const server = http
       http = undefined

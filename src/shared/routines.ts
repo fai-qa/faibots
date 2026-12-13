@@ -2,7 +2,7 @@
 // Pure functions shared by the main process (scheduler) and the renderer (editor, list).
 // Times are local wall-clock times, so "08:00" stays 08:00 across daylight-saving changes.
 
-import { MIN_ROUTINE_INTERVAL_MINUTES, type RoutineSchedule } from './domain'
+import { MIN_ROUTINE_INTERVAL_MINUTES, type RoutineSchedule, type Routine } from './domain'
 
 export const WEEKDAYS = [1, 2, 3, 4, 5]
 export const EVERY_DAY = [0, 1, 2, 3, 4, 5, 6]
@@ -13,6 +13,28 @@ const TIME = /^([01]?\d|2[0-3]):([0-5]\d)$/
 /** A week in minutes: the longest interval that still makes sense as "every N minutes". */
 const MAX_INTERVAL_MINUTES = 7 * 24 * 60
 
+export function localDateKey(d: Date): string {
+  return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')
+}
+export function onceAt(date: string, time: string): number {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d\d:\d\d$/.test(time)) throw new Error('Choose a date and a local time.')
+  const d = new Date(date + 'T' + time + ':00')
+  if (!Number.isFinite(+d) || localDateKey(d) !== date || d.getHours() !== Number(time.slice(0,2)) || d.getMinutes() !== Number(time.slice(3))) throw new Error('This local date or time does not exist.')
+  return +d
+}
+
+/** A calendar cell can start a one-time routine until its last selectable minute. */
+export function canScheduleOn(day: Date, now: number): boolean {
+  return new Date(day.getFullYear(), day.getMonth(), day.getDate(), 23, 59).getTime() > now
+}
+
+/** A finished routine may still be renamed, annotated or switched off. */
+export function onceScheduleIssue(schedule: RoutineSchedule, enabled: boolean, previous: Pick<Routine, 'schedule' | 'enabled'> | undefined, now: number): string | undefined {
+  if (schedule.kind !== 'once' || schedule.at > now) return
+  const sameInstant = previous?.schedule.kind === 'once' && previous.schedule.at === schedule.at
+  if (!sameInstant || (enabled && !previous?.enabled)) return 'Choose a future date and time.'
+}
+
 export function parseTime(time: string): { hours: number; minutes: number } | undefined {
   const m = TIME.exec(time.trim())
   return m ? { hours: Number(m[1]), minutes: Number(m[2]) } : undefined
@@ -21,6 +43,9 @@ export function parseTime(time: string): { hours: number; minutes: number } | un
 /** Throws a message fit for the user when the schedule cannot run. Returns a cleaned copy. */
 export function normalizeSchedule(schedule: RoutineSchedule): RoutineSchedule {
   switch (schedule?.kind) {
+    case 'once':
+      if (!Number.isSafeInteger(schedule.at) || !Number.isFinite(new Date(schedule.at).getTime())) throw new Error('Choose a valid date and time.')
+      return { kind: 'once', at: schedule.at }
     case 'manual':
       return { kind: 'manual' }
     case 'interval': {
@@ -61,6 +86,7 @@ export function normalizeSchedule(schedule: RoutineSchedule): RoutineSchedule {
  * planned run: runs stay on its grid instead of drifting by however late a run started.
  */
 export function nextRunAfter(schedule: RoutineSchedule, after: number, anchor?: number): number | undefined {
+  if (schedule.kind === 'once') return schedule.at > after ? schedule.at : undefined
   if (schedule.kind === 'manual') return undefined
   if (schedule.kind === 'interval') {
     const step = schedule.everyMinutes * 60_000
@@ -97,6 +123,7 @@ function sameDays(a: number[], b: number[]): boolean {
 }
 
 export function describeSchedule(schedule: RoutineSchedule): string {
+  if (schedule.kind === 'once') return 'Once · ' + new Date(schedule.at).toLocaleString([], {dateStyle:'medium', timeStyle:'short'})
   if (schedule.kind === 'manual') return 'Only when started'
   if (schedule.kind === 'interval') {
     const m = schedule.everyMinutes

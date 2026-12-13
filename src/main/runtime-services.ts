@@ -14,6 +14,9 @@ import { createMissionRunService } from './routines/mission-run'
 import { routineTools } from './routines/routine-tools'
 import { createRoutineService } from './routines/routines'
 import { createWebhookServer } from './routines/webhook-server'
+import { getWorkflowService } from './workflows/service'
+import { publishDashboardReportTool } from './dashboard/reports'
+import { dashboardTool, listDashboardCardsTool } from './dashboard/dashboard'
 import type { PlatformStore } from './store'
 
 export function createRuntimeServices(deps: Omit<Services, 'providers' | 'runtime' | 'routines' | 'webhooks' | 'missions'>): {
@@ -27,6 +30,9 @@ export function createRuntimeServices(deps: Omit<Services, 'providers' | 'runtim
   const runtime = createRuntime({ ...deps, store: deps.store as PlatformStore, providers })
   for (const tool of runtime.assignments.tools()) deps.tools.register(tool)
   for (const tool of workBriefTools(deps.store as PlatformStore, deps.bus, deps)) deps.tools.register(tool)
+  deps.tools.register(dashboardTool((deps.store as PlatformStore).db, deps.bus))
+  deps.tools.register(publishDashboardReportTool((deps.store as PlatformStore).db, deps.bus))
+  deps.tools.register(listDashboardCardsTool((deps.store as PlatformStore).db))
   deps.tools.register(escalationTool(deps.store as PlatformStore, deps))
   deps.tools.register(projectResultTool(deps.store as PlatformStore, deps))
   const routines = createRoutineService({ store: deps.store, runtime, bus: deps.bus })
@@ -34,6 +40,9 @@ export function createRuntimeServices(deps: Omit<Services, 'providers' | 'runtim
   const missions = createMissionRunService({ store: deps.store as PlatformStore, runtime, providers, skills: deps.skills, attachments: deps.attachments, dataDir: deps.dataDir, bus: deps.bus })
   // Runs left working/waiting_review by a crash are unknown, not success (A20).
   missions.closeInterrupted(Date.now())
-  const webhooks = createWebhookServer({ triggerWebhook: (id, token, payload) => routines.triggerWebhook(id, token, payload) })
+  const webhooks = createWebhookServer({
+    triggerWebhook: (id, token, payload) => routines.triggerWebhook(id, token, payload),
+    triggerWorkflow: (id, token, payload, key) => getWorkflowService(deps.store as PlatformStore, runtime, deps.mcp, deps.bus).webhook.deliver(id, token, payload, key)
+  })
   return { providers, runtime, routines, missions, webhooks }
 }

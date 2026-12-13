@@ -1,8 +1,8 @@
 // Production Electron renderer checks, using a disposable profile and fixture events only.
 // No model, provider, real user data or production-only testing hooks are involved.
 const assert = require('node:assert/strict')
-const { spawn } = require('node:child_process')
-const { existsSync, mkdtempSync, readFileSync, writeFileSync } = require('node:fs')
+const { useProfile, finishSmoke, runElectron } = require('./fixtures/windows-electron.cjs')
+const { mkdtempSync, readFileSync, writeFileSync } = require('node:fs')
 const { tmpdir } = require('node:os')
 const { join, resolve } = require('node:path')
 const { setTimeout: delay } = require('node:timers/promises')
@@ -27,7 +27,7 @@ function runDesktop() {
   const profile = process.argv.at(-1)
   assert(process.argv.includes(`--user-data-dir=${profile}`), 'An explicit disposable profile is required')
   let protocolRegistrations = 0
-  app.setPath('userData', profile)
+  useProfile(app, profile)
   app.setAsDefaultProtocolClient = () => { protocolRegistrations++; throw new Error('Character smoke test must not register a protocol handler') }
   delete process.env.ELECTRON_RENDERER_URL
   let started = false
@@ -225,7 +225,7 @@ function runDesktop() {
         win.webContents.debugger.detach()
         writeFileSync(join(profile, 'fai-character-proof.json'), JSON.stringify(receipt, null, 2))
         console.log('Native fai character: identity, fixture states, motion, fallback, sizes and avatar editor passed.')
-        app.quit()
+        finishSmoke(app)
       } catch (error) {
         try {
           writeFileSync(join(profile, 'fai-character-failure.png'), (await win.webContents.capturePage()).toPNG())
@@ -244,18 +244,8 @@ function runDesktop() {
 
 async function runSmoke() {
   assert.equal(process.platform, 'win32')
-  const electron = process.env.FAIBOTS_SMOKE_ELECTRON || join(root, 'node_modules', 'electron', 'dist', 'electron.exe')
-  assert(existsSync(electron), 'Set FAIBOTS_SMOKE_ELECTRON to an already installed Electron executable.')
   const profile = mkdtempSync(join(tmpdir(), 'faibots-character-'))
-  const code = await new Promise((done, fail) => {
-    const child = spawn(electron, [__filename, `--user-data-dir=${profile}`, profile], {
-      stdio: 'inherit', timeout: 90_000, windowsHide: true,
-      env: { ...process.env, FAIBOTS_SMOKE_ELECTRON: electron }
-    })
-    child.once('error', fail)
-    child.once('close', done)
-  })
-  assert.equal(code, 0, 'Production Electron fai character check failed')
+  await runElectron(__filename, profile, [profile], { timeout: 90_000 })
   const proof = JSON.parse(readFileSync(join(profile, 'fai-character-proof.json'), 'utf8'))
   console.log(JSON.stringify({ status: 'passed', profile, ...proof }))
 }

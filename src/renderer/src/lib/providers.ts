@@ -95,7 +95,7 @@ export function kindInfo(kind: ProviderKind): ProviderKindInfo {
 
 /** What a provider route costs. Prefer a test of the current configuration when available. */
 export function billingFor(p: Pick<ProviderConfig, 'kind' | 'baseUrl' | 'hasApiKey'> | undefined, tested?: BillingRoute): BillingRoute {
-  if (tested && tested !== 'unknown') return tested
+  if (tested !== undefined) return tested
   return p ? billingRoute(p) : 'unknown'
 }
 

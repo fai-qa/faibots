@@ -1,3 +1,8 @@
+import type { UpdateCheck } from './app-update'
+import { CONTENT_LIBRARY_CHANNELS, type ContentLibraryInvoke } from './content-library'
+import { REPORT_CHANNELS, type ReportInvoke } from './dashboard-report'
+import { DASHBOARD_CHANNELS, type DashboardInvoke } from './dashboard'
+import { WORKFLOW_CHANNELS, type WorkflowInvokeMap } from './workflows'
 import { MARKETPLACE_CHANNELS, type MarketplaceInvoke } from './marketplace'
 import { HTML_PREVIEW_CHANNELS, type HtmlPreviewInvoke } from './html-preview'
 import { KNOWLEDGE_CHANNELS, type KnowledgeReviewInvoke } from './knowledge-review'
@@ -99,6 +104,16 @@ export interface ProviderTestResult {
   message: string
   /** What this route costs: subscription allowance, billed API key, or local. */
   billing: 'subscription' | 'api-key' | 'local' | 'unknown'
+  /** Read-only metadata returned by the user's Codex CLI. Kept in renderer memory only. */
+  codexAccount?: {
+    email?: string
+    plan?: string
+    checkedAt: number
+    allowanceUnavailable?: boolean
+    windows: { bucket: string; bucketId: string; kind: 'primary' | 'secondary'; usedPercent: number; minutes?: number; resetsAt?: number }[]
+  }
+  /** Command for the same bundled CLI as the bot engine, when it reports signed out. */
+  codexLoginCommand?: string
 }
 
 export type McpImportSource = 'claude' | 'codex' | 'cursor' | 'json'
@@ -113,11 +128,12 @@ export interface ArtifactWithRevisions {
   content?: string
 }
 
-export interface InvokeMap extends ConnectorAuthInvoke, HtmlPreviewInvoke, MarketplaceInvoke, KnowledgeReviewInvoke, CaptureInvoke, MeetingInvoke, PluginInvoke, ActivityInvoke, TaskMetadataInvoke, SkillReviewInvoke, ContentInvoke, TurnContextInvoke, SessionInvoke, ImprovementInvoke, EscalationInvoke, ExchangeActivityInvoke {
+export interface InvokeMap extends ContentLibraryInvoke, ReportInvoke, DashboardInvoke, WorkflowInvokeMap, ConnectorAuthInvoke, HtmlPreviewInvoke, MarketplaceInvoke, KnowledgeReviewInvoke, CaptureInvoke, MeetingInvoke, PluginInvoke, ActivityInvoke, TaskMetadataInvoke, SkillReviewInvoke, ContentInvoke, TurnContextInvoke, SessionInvoke, ImprovementInvoke, EscalationInvoke, ExchangeActivityInvoke {
   'work:list': { req: { conversationId: Id }; res: WorkBrief[] }
   'work:scope': { req: { conversationId: Id; id: Id }; res: WorkScope }
   'work:decide': { req: WorkReply & { conversationId: Id }; res: WorkBrief }
   'app:info': { req: void; res: AppInfo }
+  'app:check-update': { req: void; res: UpdateCheck }
 
   // Bots
   'bots:list': { req: void; res: Bot[] }
@@ -148,6 +164,7 @@ export interface InvokeMap extends ConnectorAuthInvoke, HtmlPreviewInvoke, Marke
 
   // Approvals
   'approval:resolve': { req: { approvalId: Id; decision: ApprovalDecision }; res: void }
+  'questions:respond': { req: import('./user-questions').QuestionResponse; res: void }
 
   // Memory
   'memory:list': { req: { botId: Id; query?: string; limit?: number }; res: MemoryFact[] }
@@ -172,13 +189,14 @@ export interface InvokeMap extends ConnectorAuthInvoke, HtmlPreviewInvoke, Marke
   'tools:list': { req: { botId?: Id }; res: ToolInfo[] }
   /** botId omitted = global default. mode null = remove override. */
   'tools:set-permission': { req: { toolName: string; botId?: Id; mode: PermissionMode | null }; res: void }
+  'tools:set-preset': { req: { botId?: Id; preset: import('./permission-presets').PermissionPreset | null }; res: AppSettings }
 
   // MCP connectors
   'mcp:list': { req: void; res: { server: McpServerConfig; status: McpServerStatus }[] }
   'mcp:save': { req: Omit<McpServerConfig, 'id' | 'createdAt' | 'updatedAt'> & { id?: Id }; res: McpServerConfig }
   'mcp:delete': { req: { id: Id }; res: void }
   'mcp:restart': { req: { id: Id }; res: McpServerStatus }
-  'mcp:tools': { req: { id: Id }; res: { name: string; description: string; disabled: boolean }[] }
+  'mcp:tools': { req: { id: Id; cacheOnly?: boolean }; res: { name: string; description: string; disabled: boolean; toolKey?: string }[] }
   /** Import servers from another client's config, or from pasted mcpServers JSON. */
   'mcp:import': { req: { source: McpImportSource; json?: string }; res: McpServerConfig[] }
 
@@ -201,6 +219,10 @@ export interface InvokeMap extends ConnectorAuthInvoke, HtmlPreviewInvoke, Marke
   /** Start a run now; it continues in the background (watch routines:changed). */
   'routines:run-now': { req: { id: Id }; res: RoutineRun }
   'routines:retry': { req: { runId: Id; confirmed: boolean }; res: RoutineRun }
+  'routines:calendar-history': {
+    req: { from: number; to: number; day: number; botId?: Id }
+    res: { day: number; counts: Record<string, number>; samples?: Array<{routineId: Id; startedAt: number; status: string}>; runs: Array<{ id: Id; botId: Id; routineId: Id; conversationId?: Id; startedAt: number; status: string }> }
+  }
   'routines:runs': { req: { routineId?: Id; botId?: Id; limit?: number }; res: RoutineRun[] }
   /** New webhook token (the old one stops working). Returned once, with the URL to call. */
   'routines:webhook-token': { req: { id: Id }; res: { token: string; url: string } }
@@ -242,6 +264,8 @@ export interface InvokeMap extends ConnectorAuthInvoke, HtmlPreviewInvoke, Marke
 }
 
 export interface EventMap {
+  'dashboard:changed': Record<string, never>
+  'workflows:runs-changed': Record<string, never>
   'marketplace:changed': { at: number }
   'meetings:changed': { botId: string }
   'work:changed': { conversationId: Id }
@@ -253,6 +277,8 @@ export interface EventMap {
   'conv:changed': { conversation: Conversation }
   'conv:deleted': { conversationId: Id }
   'bot:state': { state: BotLiveState }
+  /** Successful assistant post at the end of its turn. IDs only. */
+  'turn:replied': { botId: Id; conversationId: Id; entryId: Id; triggerEntryId?: Id }
   'bots:changed': { bots: Bot[] }
   'skills:changed': { at: number }
   /** A bot's memory changed (the bot used update_memory, or the user edited it). */
@@ -266,6 +292,7 @@ export interface EventMap {
   'settings:changed': { settings: AppSettings }
   /** User clicked an OS notification; focus this conversation. */
   'nav:focus-conversation': { conversationId: Id }
+  'nav:new-chat': Record<string, never>
 }
 
 export type InvokeChannel = keyof InvokeMap
@@ -274,7 +301,7 @@ export type EventChannel = keyof EventMap
 
 export const INVOKE_CHANNELS = [
   ...HTML_PREVIEW_CHANNELS,
-  ...MARKETPLACE_CHANNELS,
+  ...MARKETPLACE_CHANNELS, ...DASHBOARD_CHANNELS, ...REPORT_CHANNELS, ...CONTENT_LIBRARY_CHANNELS, ...WORKFLOW_CHANNELS,
   ...CONNECTOR_AUTH_CHANNELS, ...KNOWLEDGE_CHANNELS, ...CAPTURE_CHANNELS, ...MEETING_CHANNELS, ...PLUGIN_CHANNELS, ...TASK_METADATA_CHANNELS, ...SKILL_REVIEW_CHANNELS, 'activity:list', 'bots:preview-recipe',
   ...CONTENT_CHANNELS,
   'work:list', 'work:scope', 'work:decide',
@@ -284,17 +311,19 @@ export const INVOKE_CHANNELS = [
   ...IMPROVEMENT_CHANNELS,
   ...ESCALATION_CHANNELS,
   'app:info',
+  'app:check-update',
   'bots:list', 'bots:create', 'bots:update', 'bots:delete', 'bots:export-recipe', 'bots:import-recipe',
   'conv:list', 'conv:open-dm', 'conv:create-group', 'conv:update', 'conv:delete', 'conv:entries',
   'conv:send', 'conv:stop', 'conv:reset', 'conv:mark-read', 'conv:live-states',
   'approval:resolve',
+  'questions:respond',
   'memory:list', 'memory:add', 'memory:update', 'memory:delete', 'memory:get-profile', 'memory:set-profile',
   'skills:list', 'skills:get', 'skills:save', 'skills:delete', 'skills:import-files', 'skills:rescan',
-  'tools:list', 'tools:set-permission',
+  'tools:list', 'tools:set-permission', 'tools:set-preset',
   'mcp:list', 'mcp:save', 'mcp:delete', 'mcp:restart', 'mcp:tools', 'mcp:import',
   'providers:list', 'providers:save', 'providers:delete', 'providers:test', 'providers:models',
   'secrets:list', 'secrets:set', 'secrets:delete',
-  'routines:list', 'routines:save', 'routines:delete', 'routines:run-now', 'routines:retry', 'routines:runs', 'routines:webhook-token',
+  'routines:list', 'routines:save', 'routines:delete', 'routines:run-now', 'routines:retry', 'routines:runs', 'routines:calendar-history', 'routines:webhook-token',
   'routines:webhook-status',
   'usage:summary',
   'settings:get', 'settings:update',
@@ -305,13 +334,13 @@ export const INVOKE_CHANNELS = [
 ] as const satisfies readonly InvokeChannel[]
 
 export const EVENT_CHANNELS = [
-  'marketplace:changed',
+  'dashboard:changed', 'workflows:runs-changed', 'marketplace:changed',
   'meetings:changed',
   'work:changed',
-  'app:ready', 'conv:entry', 'conv:delta', 'conv:changed', 'conv:deleted', 'bot:state',
+  'app:ready', 'conv:entry', 'conv:delta', 'conv:changed', 'conv:deleted', 'bot:state', 'turn:replied',
   'bots:changed', 'skills:changed', 'memory:changed', 'mcp:changed', 'routines:changed', 'journey:changed',
   'providers:changed', 'settings:changed',
-  'nav:focus-conversation'
+  'nav:focus-conversation', 'nav:new-chat'
 ] as const satisfies readonly EventChannel[]
 
 // Compile-time check that the runtime lists cover every declared channel.

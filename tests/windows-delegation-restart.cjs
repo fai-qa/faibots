@@ -1,7 +1,7 @@
 // Kill the production Electron app after a child writes a fixture file and before its answer.
 // Both launches use one disposable profile, one loopback provider, and no external credentials.
 const assert = require('node:assert/strict')
-const { spawn } = require('node:child_process')
+const { useProfile, finishSmoke, runElectron } = require('./fixtures/windows-electron.cjs')
 const { mkdtempSync, mkdirSync, readFileSync, writeFileSync } = require('node:fs')
 const { createServer } = require('node:http')
 const { tmpdir } = require('node:os')
@@ -15,7 +15,7 @@ const root = join(__dirname, '..')
 
 function electronStage(mode, profile, style, url) {
   const { app } = require('electron')
-  app.setPath('userData', profile)
+  useProfile(app, profile)
   delete process.env.ELECTRON_RENDERER_URL
   app.once('browser-window-created', (_event, window) => {
     window.webContents.once('did-finish-load', async () => {
@@ -58,7 +58,7 @@ function electronStage(mode, profile, style, url) {
         const exchange = await invoke('conv:entries', { conversationId: cards[0].toolCall.exchangeConversationId })
         assert.equal(exchange.entries.filter((entry) => entry.toolCall?.toolName === 'write_file' && entry.toolCall.status === 'done').length, 1)
         assert.equal(exchange.entries.filter((entry) => entry.kind === 'message').length, 1)
-        app.quit()
+        finishSmoke(app)
       } catch (error) {
         console.error(error)
         app.exit(1)
@@ -75,7 +75,6 @@ async function smoke(style) {
   assert.equal(process.platform, 'win32')
   const profile = mkdtempSync(join(tmpdir(), 'faibots-delegation-'))
   mkdirSync(join(profile, 'workspaces'))
-  const executable = process.env.FAIBOTS_SMOKE_ELECTRON || require('electron')
   let chiefCalls = 0
   let childCalls = 0
   let injectedCrash = false
@@ -136,12 +135,12 @@ async function smoke(style) {
   try {
     const url = `http://127.0.0.1:${server.address().port}/v1`
     for (const mode of ['start', 'inspect', 'inspect']) {
-      const child = spawn(executable, [__filename, mode, profile, style, url], { stdio: 'inherit', timeout: 40_000 })
-      if (mode === 'start') firstProcess = child
-      const code = await new Promise((resolve, reject) => { child.once('error', reject); child.once('close', resolve) })
+      await runElectron(__filename, profile, [mode, profile, style, url], {
+        stage: style + ' ' + mode, timeout: 40_000,
+        interrupt: mode === 'start' ? child => { firstProcess = child } : undefined
+      })
       if (fixtureError) throw fixtureError
-      if (mode === 'start') assert(injectedCrash, `The first launch ended with code ${code} before the planned interruption (${style}, ${chiefCalls} chief calls, ${childCalls} child calls)`)
-      else assert.equal(code, 0)
+      if (mode === 'start') assert(injectedCrash, 'The launch ended before the planned interruption: ' + style)
     }
     const db = new DatabaseSync(join(profile, 'faibots.db'), { readOnly: true })
     try {

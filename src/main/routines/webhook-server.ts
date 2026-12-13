@@ -16,7 +16,7 @@ import type { WebhookHost, WebhookStatus } from '../contracts'
 import { MAX_WEBHOOK_PAYLOAD_CHARS, WebhookError } from './routines'
 
 const MAX_BODY_BYTES = 64 * 1024
-const ROUTE = /^\/routines\/([A-Za-z0-9-]{1,64})\/run\/?$/
+const ROUTE = /^\/(routines|workflows)\/([A-Za-z0-9-]{1,64})\/run\/?$/
 
 class BodyTooLarge extends Error {}
 
@@ -66,6 +66,7 @@ function send(res: ServerResponse, status: number, body: Record<string, unknown>
 
 export function createWebhookServer(deps: {
   triggerWebhook(id: Id, token: string, payload: string): RoutineRun
+  triggerWorkflow?(id: Id, token: string, payload: string, eventKey: string): { id: string; status: string; startedAt: number }
 }): WebhookHost {
   let server: Server | undefined
   let state: WebhookStatus = { listening: false }
@@ -75,7 +76,7 @@ export function createWebhookServer(deps: {
     if (host !== `127.0.0.1:${port}` && host !== `localhost:${port}`) return send(res, 403, { error: 'Unknown host.' })
     if (req.headers.origin) return send(res, 403, { error: 'Web pages cannot start routines.' })
     const match = ROUTE.exec(new URL(req.url ?? '/', 'http://127.0.0.1').pathname)
-    if (!match) return send(res, 404, { error: 'Not found. POST /routines/<id>/run' })
+    if (!match || match[1] === 'workflows' && !deps.triggerWorkflow) return send(res, 404, { error: 'Unknown local webhook.' })
     if (req.method !== 'POST') {
       res.setHeader('allow', 'POST')
       return send(res, 405, { error: 'Use POST.' })
@@ -91,7 +92,9 @@ export function createWebhookServer(deps: {
     }
     const payload = payloadFromBody(body, req.headers['content-type']).slice(0, MAX_WEBHOOK_PAYLOAD_CHARS + 1)
     try {
-      const run = deps.triggerWebhook(match[1]!, token, payload)
+      const key = req.headers['idempotency-key']
+      const run = match[1] === 'workflows' ? deps.triggerWorkflow!(match[2]!, token, payload, typeof key === 'string' ? key : '')
+        : deps.triggerWebhook(match[2]!, token, payload)
       return send(res, 202, { runId: run.id, status: run.status, startedAt: run.startedAt })
     } catch (err) {
       if (err instanceof WebhookError) return send(res, err.status, { error: err.message })

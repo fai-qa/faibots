@@ -3,6 +3,8 @@
 
 import { RotateCcw } from 'lucide-react'
 import type { Id, PermissionMode, ToolInfo } from '@shared/domain'
+import { activePermissionPreset, permissionLimit } from '@shared/permission-presets'
+import { PermissionPresetPicker } from './PermissionPresetPicker'
 import { invoke } from '../../lib/bridge'
 import { useData } from '../../store/data'
 import { reportError } from '../../store/actions'
@@ -15,14 +17,11 @@ const MODES: { value: PermissionMode; label: string }[] = (['always', 'ask', 'ne
 
 export function ToolPermissionList({ botId, overrides }: { botId?: Id; overrides: Record<string, PermissionMode> }) {
   const mcpVersion = useData((s) => s.versions.mcp)
-  const settingsPerms = useData((s) => s.settings?.toolPermissions)
-  const tools = useAsync(() => invoke('tools:list', { botId }), [botId, mcpVersion, JSON.stringify(overrides), JSON.stringify(settingsPerms)])
+  const settings = useData((s) => s.settings)
+  const preset = settings ? activePermissionPreset(settings, botId) : 'configured'
+  const tools = useAsync(() => invoke('tools:list', { botId }), [botId, mcpVersion, preset, JSON.stringify(overrides), JSON.stringify(settings?.toolPermissions)])
 
   const set = async (tool: ToolInfo, mode: PermissionMode | null) => {
-    // Show the change at once; the reload confirms it.
-    if (tools.data) {
-      tools.setData(tools.data.map((t) => (t.name === tool.name ? { ...t, effectivePermission: mode ?? t.defaultPermission } : t)))
-    }
     try {
       await invoke('tools:set-permission', { toolName: tool.name, botId, mode })
     } catch (err) {
@@ -33,9 +32,9 @@ export function ToolPermissionList({ botId, overrides }: { botId?: Id; overrides
 
   if (!tools.data) {
     return (
-      <div className="flex justify-center py-8 text-fg-3">
+      <><PermissionPresetPicker botId={botId} /><div className="flex justify-center py-8 text-fg-3">
         {tools.error ? <span className="text-[12.5px] text-danger-fg">{tools.error}</span> : <Spinner />}
-      </div>
+      </div></>
     )
   }
 
@@ -45,6 +44,7 @@ export function ToolPermissionList({ botId, overrides }: { botId?: Id; overrides
 
   return (
     <div className="space-y-5">
+      <PermissionPresetPicker botId={botId} />
       {groups.map((g) => (
         <section key={g.source}>
           <h4 className="mb-1.5 text-[12px] font-semibold text-fg-3">{TOOL_GROUP_LABELS[g.source]}</h4>
@@ -52,6 +52,8 @@ export function ToolPermissionList({ botId, overrides }: { botId?: Id; overrides
             {g.items.map((t) => {
               const Icon = toolIcon(t.name)
               const overridden = t.name in overrides
+              const limit = permissionLimit(preset, t.name)
+              const configured = overrides[t.name] ?? settings?.toolPermissions[t.name] ?? t.defaultPermission
               const mcp = parseMcpName(t.name)
               return (
                 <li key={t.name} className="px-3 py-2.5">
@@ -78,12 +80,13 @@ export function ToolPermissionList({ botId, overrides }: { botId?: Id; overrides
                         <RotateCcw size={12} />
                       </button>
                     )}
-                    <Segmented<PermissionMode> label={`${t.name} permission`} size="sm" value={t.effectivePermission} options={MODES} onChange={(m) => void set(t, m)} />
+                    <Segmented<PermissionMode> label={`${t.name} permission`} size="sm" value={configured} options={MODES} onChange={(m) => void set(t, m)} />
                   </div>
                   <p className="mt-1 pl-[22px] text-[12px] leading-snug text-fg-3">
                     {t.description}
                     {t.autoAllowedInWorkspace && <span className="text-fg-2"> Always inside its workspace.</span>}
-                    {!overridden && <span className="text-fg-4"> Default: {PERMISSION_LABELS[t.defaultPermission]}.</span>}
+                    {limit ? <span className="font-medium text-fg-2"> Effective permission in this mode · {PERMISSION_LABELS[t.effectivePermission]}.</span> :
+                      !overridden && <span className="text-fg-3"> Default · {PERMISSION_LABELS[configured]}.</span>}
                   </p>
                 </li>
               )

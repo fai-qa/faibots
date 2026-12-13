@@ -18,10 +18,12 @@ export type MarketplaceRequest =
   | { token: string; kind: 'complete'; name: string; botId: string }
 
 export interface MarketplaceInvoke {
+  'marketplace:list': { req: void; res: Array<{ id: string; name: string; description: string; label: string }> }
+  'marketplace:review': { req: { id: string }; res: void }
   /** Subscribe before this handshake; requests stay in main until explicitly dismissed. */
   'marketplace:pending': { req: void; res: MarketplaceRequest | null }
   'marketplace:dismiss': { req: { token: string }; res: void }
   'marketplace:import': { req: { token: string; options?: RecipeTransferOptions }; res: Bot }
 }
 
-export const MARKETPLACE_CHANNELS = ['marketplace:pending', 'marketplace:dismiss', 'marketplace:import'] as const
+export const MARKETPLACE_CHANNELS = ['marketplace:list', 'marketplace:review', 'marketplace:pending', 'marketplace:dismiss', 'marketplace:import'] as const

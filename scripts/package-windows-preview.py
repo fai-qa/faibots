@@ -1,9 +1,10 @@
-"""Assemble a portable Windows preview from this checkout and its electron-builder win-unpacked output."""
+"""Assemble a portable Windows app from this checkout and its electron-builder win-unpacked output."""
 import argparse
 import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import zipfile
@@ -11,14 +12,17 @@ import zipfile
 SOURCE = Path(__file__).resolve().parents[1]
 TOP = "faibots preview"
 NOTICES = json.loads((SOURCE / "scripts/windows-notices.json").read_text(encoding="utf-8"))
-GUIDE = """faibots desktop preview for Windows x64
-Build {commit}
+GUIDE = """faibots {version} for Windows x64 (portable)
+Source revision {commit}
 
-Extract the whole ZIP. Double-click Open faibots.cmd.
-Keep the app folder next to the launcher. This local preview is unsigned.
-See Capability guide.md for meetings, reviewed changes, recipes and local plugins.
+Extract the whole ZIP, then double-click Open faibots.cmd.
+Keep the app folder next to the launcher. This Windows download is unsigned.
+Open WORKSPACE.md for dashboards, reports, workflows, schedules and analytics.
+Open client-kit/README.md for a dashboard exercise with a CSV and an importable workflow.
+See Capability guide.md for meetings, reviewed changes, bots and local plugins.
 
-Open Settings > Models & providers and test a provider you already use.
+For bot tasks, open Settings > Models & providers. Choose Check account for
+Codex, or use the test action for your configured API provider.
 Choose its model in the profile for fai. For a trial with fictional quotes,
 create a project and give fai this job in chat.
 
@@ -31,10 +35,9 @@ Open the saved Page in the project's Space. Choose Ask fai, enter
 "Which supplier can meet my three-day deadline, and what is the extra cost?"
 and select Send to fai. The answer returns to your main chat.
 
-The launcher opens a separate preview profile. If you used the previous
-Windows preview on this computer, quit that version first. This build opens
-the same chats and retains the workspace folder saved in its settings.
-The app makes a checked backup before upgrading the preview database.
+The portable app stores chats and settings separately from the installed app.
+If you used an earlier portable version on this computer, quit it first.
+The launcher reuses your portable profile, including its saved workspace folder.
 """
 
 def assemble(app, target):
@@ -50,6 +53,7 @@ def assemble(app, target):
         if not source.is_file() or not source.stat().st_size:
             raise ValueError(f"Missing required package file: {source.name}")
 
+    version = json.loads((SOURCE / "package.json").read_text(encoding="utf-8"))["version"]
     commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=SOURCE, text=True).strip()
     trail = SOURCE / NOTICES["proComponent"]
     pro = trail.read_text(encoding="utf-8").splitlines()[0].removeprefix("// ")
@@ -59,9 +63,18 @@ def assemble(app, target):
     with tempfile.TemporaryDirectory(dir=target.parent) as staging:
         temporary = Path(staging) / "preview.zip"
         with zipfile.ZipFile(temporary, "x", zipfile.ZIP_DEFLATED, compresslevel=3) as archive:
-            guide = GUIDE.format(commit=commit).replace("\n", "\r\n")
+            guide = GUIDE.format(version=version, commit=commit).replace("\n", "\r\n")
             archive.writestr(f"{TOP}/Read me.txt", guide.encode("utf-8"))
-            archive.write(SOURCE / "docs/CAPABILITIES.md", f"{TOP}/Capability guide.md")
+            docs = SOURCE / "docs"
+            archive.write(docs / "CAPABILITIES.md", f"{TOP}/Capability guide.md")
+            archive.write(docs / "CONNECTIONS.md", f"{TOP}/CONNECTIONS.md")
+            archive.write(docs / "WORKSPACE.md", f"{TOP}/WORKSPACE.md")
+            for name in ("README.md", "quickstart-ar.md", "weekly-deliveries.csv", "delivery-review.faibots-workflow.json", "doha-delivery-review.html"):
+                archive.write(docs / "client-kit" / name, f"{TOP}/client-kit/{name}")
+            workspace_guide = (docs / "WORKSPACE.md").read_text(encoding="utf-8")
+            images = re.findall(r"!?\[[^\]\n]*\]\((media/[\w.-]+)\)", workspace_guide)
+            for image in sorted(set(images)):
+                archive.write(docs / image, f"{TOP}/{image}")
             archive.writestr(f"{TOP}/THIRD_PARTY_LICENSES/affectui-Pro.txt", (pro + "\n").encode("utf-8"))
             launcher_name = "Open faibots.cmd"
             launcher = (SOURCE / "scripts" / launcher_name).read_text(encoding="utf-8").replace("\n", "\r\n")

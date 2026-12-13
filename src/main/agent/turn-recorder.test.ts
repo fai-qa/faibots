@@ -42,10 +42,68 @@ function setup(budget: { left: number } | undefined, options: Partial<RecorderOp
   return { rec, entries, refused: () => refusedCalls, removeConversation: () => { conversationAlive = false } }
 }
 
+it('retains the difference between an explicit zero and a missing provider report for analytics', () => {
+  const { rec } = setup(undefined)
+  expect(rec.usageTotals.usageCoverage).toBe('none')
+  rec.addUsage({ inputTokens: 0, outputTokens: 0 })
+  expect(rec.usageTotals.usageCoverage).toBe('complete')
+  rec.addUsage(undefined)
+  rec.addUsage({ inputTokens: 5, outputTokens: 1 })
+  expect(rec.usageTotals).toMatchObject({ usageCoverage: 'incomplete', inputTokens: 5, outputTokens: 1 })
+})
+
 const messages = (entries: Entry[]) => entries.filter((e) => e.kind === 'message')
+
+it('sums measured USD across steps and retains partial coverage after a missing receipt', () => {
+  const { rec } = setup(undefined)
+  expect(rec.usageTotals.reportedCostUsdTicks).toBeUndefined()
+  rec.addUsage({ reportedCostUsdTicks: 0 })
+  expect(rec.usageTotals).toMatchObject({ reportedCostUsdTicks: 0, partialCost: false })
+  rec.addUsage(undefined)
+  rec.addUsage({ reportedCostUsdTicks: 4 })
+  rec.addUsage({ reportedCostUsdTicks: 6 })
+  expect(rec.usageTotals).toMatchObject({ reportedCostUsdTicks: 10, partialCost: true })
+})
 
 describe('HTML snapshot publication', () => {
   const source = { name: 'index.html', sourcePath: 'index.html', html: '<p>fake-secret</p>', sourceSha256: 'source-hash' }
+  it('keeps progress before a preview out of replies even when the snapshot is reused', () => {
+    const { rec, entries } = setup(undefined)
+    for (const text of ['Preparing', 'Checking again']) {
+      rec.textDelta(text)
+      expect(rec.htmlPreview(source)).toBe(true)
+      expect(rec.finalReply).toBeUndefined()
+    }
+    expect(entries.filter(entry => entry.toolCall?.htmlPreview)).toHaveLength(1)
+    rec.textDelta('Ready')
+    rec.finish(false)
+    expect(rec.finalReply?.text).toBe('Ready')
+  })
+
+  it('distinguishes a repeated native invocation from a replayed SDK event', () => {
+    const { rec, entries } = setup(undefined)
+    rec.toolStart('native', 'preview_html', 'Preview', {}, 'action')
+    rec.textDelta('Refreshing the preview')
+    rec.toolStart('native', 'preview_html', 'Preview', {}, 'action')
+    expect(rec.finalReply).toBeUndefined()
+    rec.toolStart('external', 'search', 'Searching', {})
+    rec.textDelta('The full ')
+    rec.toolStart('external', 'search', 'Searching', {})
+    rec.textDelta('answer')
+    rec.endText()
+    expect(rec.finalReply?.text).toBe('The full answer')
+    expect(entries.filter(entry => entry.toolCall)).toHaveLength(2)
+  })
+
+  it('redacts credentials in live labels and in the saved tool title', () => {
+    const { rec, entries } = setup(undefined, {}, text => text.replaceAll('fixture-credential', '[redacted]'))
+    rec.phase('tool', 'Looking up fixture-credential')
+    rec.toolStart('lookup', 'shell', 'Looking up fixture-credential', {})
+    expect(rec.currentPhase?.activity).toBe('Looking up [redacted]')
+    expect(entries[0]?.toolCall?.title).toBe('Looking up [redacted]')
+    expect(entries[0]?.text).toBe('Looking up [redacted]')
+  })
+
   it('redacts persisted content and refuses held, aborted or deleted conversations', () => {
     const { rec, entries, removeConversation } = setup(undefined, {}, text => text.replaceAll('fake-secret', '[redacted]'))
     expect(rec.htmlPreview(source)).toBe(true)
