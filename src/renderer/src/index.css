@@ -641,6 +641,12 @@ html.dark .ui-atrc__agent .ui-atrc__logo,
   }
   .stream-caret { animation: none; }
   .handoff-relay { animation: none; }
+  /* The approval component sets a 1ms transition on every descendant.
+     Even one stale frame can leave white text on a newly white chat surface. */
+  html .ui-apc,
+  html .ui-apc *,
+  html .ui-apc *::before,
+  html .ui-apc *::after { transition: none !important; }
 }
 
 /* Trail title wraps on word boundaries. The component's nowrap ellipsis cuts mid-word. */
