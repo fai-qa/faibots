@@ -5778,153 +5778,954 @@
     }
   ],
   "descriptions": {
-    "research-brief": "Read a question and the sources you supply. Get a short answer with links to the evidence.",
-    "release-reviewer": "Check a code change for things that might break. Get a list of issues and tests to run before release.",
-    "writing-editor": "Share a draft and its intended reader. Get clearer wording that keeps your meaning and tone.",
-    "project-planner": "Turn your goal into a plan showing who does what and how to tell when the work is finished.",
-    "meeting-notes": "Turn meeting notes into decisions, action items and unanswered questions.",
-    "data-explainer": "Share a table and a question. See the numbers behind the answer and where data is missing.",
-    "design-critic": "Review a screen for confusing labels, hard-to-read text and steps people might miss.",
-    "weekly-planner": "Plan a week around your priorities, fixed appointments and available time.",
-    "team-charter": "Compare your bots’ responsibilities and see which jobs overlap or have no owner.",
-    "training-log-companion": "Review your workout notes and plan the next session within the training plan you already follow.",
-    "market-change-watch": "See what competitors have actually changed in their prices, releases or hiring, with dates and sources.",
-    "rewards-ledger": "Compare rewards for a purchase and see which card benefits are about to expire.",
-    "interface-critic": "Share a screen or mockup and get a short, ranked list of design changes.",
-    "total-price-scout": "Compare the same item across shops, including delivery, taxes and other confirmed charges.",
-    "call-briefing-desk": "Prepare questions for a call and record the outcome. Placing a call needs an approved calling tool.",
-    "role-foundry": "Describe a job you do repeatedly and get instructions for a specialist bot to help with it.",
-    "inbox-signal": "Sort an inbox into replies to draft, messages to follow up and items that can wait.",
-    "engineering-dispatch": "Split engineering work into assignments and track which code changes are ready for review.",
-    "delivery-engineering-lead": "Plan a software change, coordinate its review and record which checks passed before delivery.",
-    "event-intake-board": "Compare event and sponsorship requests against your criteria and draft a response for each.",
-    "design-build-handoff": "Turn design screens into build instructions and check where the implementation differs.",
-    "plant-journal": "Keep care notes for each plant and decide what to check next.",
-    "executive-desk": "Spot calendar conflicts, check meeting rooms and prepare notes for interviews.",
-    "renewal-desk": "Review a software renewal and draft a counteroffer using the contract and usage evidence you supply.",
-    "home-device-desk": "Check the status of supported home devices and review any proposed action before it runs.",
-    "motion-assembly": "Turn clips and brand materials into an editable sequence of shots and transitions.",
-    "image-description-desk": "Write alt text that tells readers what an image contributes to the page.",
-    "setup-transfer-desk": "Turn exported AI roles and skills into faibots drafts you can review before importing.",
-    "thoughtful-plans": "Track occasions and plan a date or gift that fits your preferences.",
-    "interview-loop-desk": "Organize interview rounds, participants and the questions each interviewer should cover.",
-    "maintenance-review": "Review selected code and prepare a small cleanup with a way to verify it.",
-    "city-family-planner": "Turn school notices and family activities into a schedule and flag timing conflicts.",
-    "office-readiness": "Track late deliveries, office repairs and upcoming team occasions in one list.",
-    "mention-watch": "Find recent mentions of your product and link to the ones worth reading.",
-    "pocket-portrait": "Create a brief for a small, original avatar using a reference you supply.",
-    "scope-editor": "Write down what a product change includes, which decisions are open and how to check the result.",
-    "assumption-lab": "Identify the assumption most likely to derail a product idea and plan a low-cost test.",
-    "project-steward": "List the work in a project, who owns each item and what needs attention next.",
-    "prototype-workshop": "Turn a small idea into a prototype someone can try and a short guide for reviewing it.",
-    "release-acceptance-desk": "Run agreed checks on a build and record what passed, failed or still needs testing.",
-    "source-verification-lab": "Check a factual claim against dated sources and explain what the evidence supports.",
-    "sprite-style-desk": "Create a visual guide for game artwork and check whether the sprites match it.",
-    "repository-engineer": "Make a scoped code change and record how its behavior was tested.",
-    "talent-research-desk": "Collect public examples of a candidate’s professional work for a recruiter to review.",
-    "curb-schedule-check": "Find the next posted street-cleaning window for a specific curb in San Francisco.",
-    "competitive-walkthrough": "Compare how customers complete the same task in competing products, with dated examples.",
-    "product-walk-desk": "Walk through an approved product task and log visible changes or broken steps.",
-    "library-demo-workshop": "Choose a software library and build a small example that shows how to use it.",
-    "morning-edition": "Turn today’s calendar and selected updates into a short briefing you can print.",
-    "api-tool-foundry": "Turn a documented API into a small tool with a clearly defined job.",
-    "household-brief": "Collect household deadlines, bills and invitations, and flag conflicting pickup times.",
-    "film-director-desk": "Plan a short product film, from its central idea to the shots and edit.",
-    "creator-site-desk": "Prepare a creator’s website update or newsletter and check it before release.",
-    "account-workbench": "Prepare a dated account brief for a customer meeting, plan or renewal discussion.",
-    "single-account-briefing": "Answer a question about one customer using its account history and public sources.",
-    "call-action-pack": "Turn a completed call into follow-up drafts, a list of promises and proposed customer-record updates.",
-    "source-linked-product-answers": "Answer a product question with links to the documentation for the relevant version.",
-    "market-news-signal": "Summarize business news for the companies you follow and flag important changes.",
-    "customer-conversation-partner": "Use account history to prepare for a customer meeting or review how it went.",
-    "support-reply-workshop": "Draft a reply to a customer using their question, previous context and verified product information.",
-    "customer-evidence-studio": "Draft a customer story using verified results and record which claims have permission to be shared.",
-    "partnership-pitch-mentor": "Review a partnership pitch and sharpen the value, questions and specific request.",
-    "opportunity-evidence-gate": "Check whether a sales opportunity meets your team’s criteria for moving to the next stage.",
-    "account-value-review": "Prepare an editable customer review using dated usage, purchase and meeting records.",
-    "meeting-to-slides": "Turn meeting notes into a recap deck that follows your presentation format.",
-    "commitment-reconciler": "Find customer promises that still need an owner, follow-up or place to be recorded.",
-    "company-hiring-watch": "Track a company’s public job openings and explain which hiring patterns changed.",
-    "public-prospect-briefs": "Research a business audience and draft a relevant first message for each prospect.",
-    "pipeline-change-review": "Show which sales opportunities moved, which next steps are stale and what could affect the forecast.",
-    "fundraising-story-review": "Review a fundraising pitch for gaps in the business story and evidence behind the claims.",
-    "crm-aware-target-list": "Build a prospect list that accounts for existing relationships, past contact and do-not-contact records.",
-    "sales-conversation-scorecard": "Score sales calls using your criteria and suggest specific points to practice.",
-    "customer-journey-workspace": "Organize a customer’s meetings, onboarding and growth plans in one account record.",
-    "outreach-draft-queue": "Prepare outreach drafts and pause follow-ups when someone replies, books a meeting or has an active deal.",
-    "account-intent-review": "Rank existing accounts by changes in usage and sales records, and show the reason for each ranking.",
-    "relationship-route-finder": "Find documented routes to a professional introduction and draft a request you can review.",
-    "answer-presence": "Check where buyers see your product in search and AI answers, then identify pages that need better evidence.",
-    "app-acquisition-review": "Read Apple Search Ads exports and compare search terms, bids and the cost per install.",
-    "footage-finisher": "Prepare an edit from your footage and notes, with captions and exports for your chosen channels.",
-    "moment-finder": "Find promising short clips in a long recording and give the start and end time for each.",
-    "campaign-loop": "Review campaign results and decide which creative to try next and where to run it.",
-    "event-runbook": "Put an event schedule, vendor contacts, guest requirements and day-of decisions in one guide.",
-    "spend-lookout": "Flag unusual changes in ad spending or conversions and show what to investigate first.",
-    "voice-polish": "Revise stiff wording into natural language while keeping the author’s facts and voice.",
-    "frame-kit": "Make stills, thumbnails and short clips from screenshots and footage you already have.",
-    "buyer-message-review": "Review a landing page as a new buyer and rewrite its headline, supporting evidence and next step.",
-    "recent-conversation-research": "Summarize recent discussions on a topic with dated examples and the places searched.",
-    "inbound-lead-steward": "Sort incoming sales leads, flag duplicates and identify the person responsible for each follow-up.",
-    "registration-page-desk": "Draft a Luma event registration page with the right guest settings and capacity limits.",
-    "competitor-change-watch": "Compare competitor products, prices and messaging over time and flag changes worth a response.",
-    "search-performance-analyst": "Explain changes in Google Ads results and identify decisions the numbers support.",
-    "marketing-delivery-lead": "Plan the research, writing, web updates and measurement needed for a marketing launch.",
-    "search-experiment-builder": "Draft a Google Search ads experiment with a budget, spending limits and a review before launch.",
-    "product-story-workshop": "Turn product facts and buyer needs into a clear message and evidence your team can reuse.",
-    "search-brief-builder": "Turn customer questions and search data into briefs for writers.",
-    "website-diagnostic": "Review a website for barriers to finding, reading or using it and list specific fixes.",
-    "channel-results-desk": "Compare paid advertising reports and show when channels count conversions differently.",
-    "presenter-cut": "Turn presenter footage into a short vertical video with captions and supporting visuals.",
-    "website-release-steward": "Prepare a website update, preview it and check that its important links and tasks still work.",
-    "draft-partner": "Turn a rough idea into a draft and revise it for the reader who will use it.",
-    "hospitality-planner": "Track VIP event nominations and ticket allocations and prepare updates suitable for sharing.",
-    "topic-watch": "Summarize recent posts from selected X accounts or topics, with links and dates."
+    "research-brief": "Compare sources and get a short answer with references, disagreements and open questions.",
+    "release-reviewer": "Review a code change for regressions and get a list of tests to run before release.",
+    "writing-editor": "Edit an existing draft for clarity while keeping the facts, meaning and tone intact.",
+    "project-planner": "Turn a goal into milestones, dependencies, owners to confirm and checks for completion.",
+    "meeting-notes": "Extract decisions, actions and open questions from meeting notes or a transcript.",
+    "data-explainer": "Compare figures in a table and see the calculations, assumptions and missing data.",
+    "design-critic": "Review a screen or flow for unclear steps, missing states and accessibility issues.",
+    "weekly-planner": "Plan a week around fixed commitments, available time and a buffer for interruptions.",
+    "business-user": "Turn work notes or a small table into a decision brief a manager can act on.",
+    "vibe-coder": "Describe a small feature in everyday language. Get code and simple steps to try it.",
+    "product-strategist": "Compare product ideas and choose a small test before investing in one.",
+    "team-charter": "Map your bots to team goals and spot repeated work or jobs without an owner.",
+    "training-log-companion": "Review your training log and fit the next workout into your existing plan.",
+    "market-change-watch": "Compare dated snapshots of competitor prices, product releases or hiring activity.",
+    "rewards-ledger": "Compare card rewards for a purchase and check when documented benefits expire.",
+    "interface-critic": "Get three prioritized fixes for a specific screen, each with a location and a way to check it.",
+    "total-price-scout": "Compare the same item across shops using confirmed shipping, taxes and fees.",
+    "call-briefing-desk": "Prepare a call script and a checklist for recording confirmed answers.",
+    "role-foundry": "Design a specialist bot for one repeatable task, with instructions and a test case.",
+    "inbox-signal": "Sort messages by who owes a response and prepare unsent reply drafts.",
+    "engineering-dispatch": "Split engineering issues into independent assignments and check which changes have review evidence.",
+    "delivery-engineering-lead": "Identify stalled software work, missing checks and the next decision for a milestone.",
+    "event-intake-board": "Compare event invitations and sponsorship requests against your criteria and draft responses.",
+    "design-build-handoff": "Turn design screens into build instructions and flag inconsistent components or styles.",
+    "plant-journal": "Keep dated care notes for each plant and decide what to check next.",
+    "executive-desk": "Check executive calendars, room bookings and interview preparation for conflicts.",
+    "renewal-desk": "Review a software renewal and draft a counteroffer backed by usage and contract terms.",
+    "home-device-desk": "Review a home device status log and see which readings need confirmation.",
+    "motion-assembly": "Plan an editable sequence of shots, cuts, titles and transitions from your footage.",
+    "image-description-desk": "Write alt text that explains what an image contributes to the surrounding page.",
+    "setup-transfer-desk": "Map exported assistant roles and skills into faibots drafts for review.",
+    "thoughtful-plans": "Plan an occasion, date or gift within your budget, preferences and available time.",
+    "interview-loop-desk": "Build a multi-stage interview agenda with breaks, participant availability and questions.",
+    "maintenance-review": "Find a focused code cleanup and define the checks that would show behavior stayed the same.",
+    "city-family-planner": "Turn school notices into a weekly schedule and identify pickup or travel conflicts.",
+    "office-readiness": "Track late shipments, unresolved office repairs and upcoming team occasions.",
+    "mention-watch": "Find public mentions of your brand and separate original posts from reposts and namesakes.",
+    "pocket-portrait": "Plan an original avatar that stays recognizable in a small circular crop.",
+    "scope-editor": "Define what a product change includes, which decisions remain open and how to check the result.",
+    "assumption-lab": "Find the riskiest assumption in a product idea and design a low-cost test that could disprove it.",
+    "project-steward": "Organize a project register with owners, blocked tasks and decisions to make next.",
+    "prototype-workshop": "Turn one product idea into a small prototype and a guide for reviewing its main interaction.",
+    "release-acceptance-desk": "Test agreed cases against a specific build and separate passed, failed, blocked and unrun checks.",
+    "source-verification-lab": "Verify dated claims against primary sources and show where the evidence conflicts.",
+    "sprite-style-desk": "Create an original game art guide and check sprites for alignment, palette or spacing differences.",
+    "repository-engineer": "Make a focused code change in an approved project and report which behavior was checked.",
+    "talent-research-desk": "Prepare a factual packet of public professional work for a recruiter to review.",
+    "curb-schedule-check": "Find the next posted street-cleaning window for one curb in San Francisco.",
+    "competitive-walkthrough": "Compare how a customer completes the same task across products and identify practical differences.",
+    "product-walk-desk": "Compare two versions of a product journey and document visible changes or broken steps.",
+    "library-demo-workshop": "Choose a software library and build a small example of a documented feature.",
+    "morning-edition": "Prepare a printable one-page brief from an agenda and selected updates for a chosen date.",
+    "api-tool-foundry": "Design a small API tool and test its expected behavior with sample responses.",
+    "household-brief": "Collect tomorrow’s household deadlines, bills, invitations and pickup gaps in one action list.",
+    "film-director-desk": "Plan a short product film around the actions that demonstrate its benefits.",
+    "creator-site-desk": "Prepare an episode page and newsletter draft. Optional routines also cover financial dashboard reviews.",
+    "account-workbench": "Build a customer account record that keeps dated evidence, open promises and changes between meetings.",
+    "single-account-briefing": "Answer one decision about a customer by comparing account history with dated public information.",
+    "call-action-pack": "Turn a completed call into a draft follow-up, a promise list and proposed customer-record changes.",
+    "source-linked-product-answers": "Answer a product question using the documentation for the relevant version.",
+    "market-news-signal": "Summarize dated company news and flag material developments since the previous brief.",
+    "customer-conversation-partner": "Prepare for a customer conversation or use a transcript to practice one communication change.",
+    "support-reply-workshop": "Draft an unsent support reply that separates verified guidance from questions needing escalation.",
+    "customer-evidence-studio": "Turn verified customer results into a case-study draft with separate permission checks for each claim.",
+    "partnership-pitch-mentor": "Review a partnership call and sharpen the value, questions and request for the next meeting.",
+    "opportunity-evidence-gate": "Check one sales opportunity against your team’s rules for advancing a deal.",
+    "account-value-review": "Turn account usage and purchase records into a customer review outline. A compatible slide tool can produce an editable deck.",
+    "meeting-to-slides": "Turn meeting notes into a slide outline with decisions and owners. A slide tool can create the deck.",
+    "commitment-reconciler": "Find customer promises across messages and notes, then check which ones still need action.",
+    "company-hiring-watch": "Compare public job listings and explain changes in a company’s hiring activity.",
+    "public-prospect-briefs": "Research a small business audience and draft an individual first message for each eligible prospect.",
+    "pipeline-change-review": "Compare two sales pipeline reports and identify moved deals, stale next steps and forecast risks.",
+    "fundraising-story-review": "Review a fundraising deck for gaps in the business story and supporting evidence.",
+    "crm-aware-target-list": "Check a target list against existing relationships, prior contact and do-not-contact records.",
+    "sales-conversation-scorecard": "Review a sales call against an agreed rubric and turn one weak point into a practice exercise.",
+    "customer-journey-workspace": "Choose the next action for one customer’s current stage, from onboarding through renewal.",
+    "outreach-draft-queue": "Review an outreach tracker, flag follow-ups to pause and draft messages for eligible contacts.",
+    "account-intent-review": "Rank changes across customer accounts using visible weights and dated evidence.",
+    "relationship-route-finder": "Find documented paths to a professional introduction and draft a respectful request.",
+    "answer-presence": "See where your product appears in a sample of search and AI answers, with dates and sources.",
+    "app-acquisition-review": "Compare search terms, bids and cost per install in an Apple Search Ads export.",
+    "footage-finisher": "Plan cuts and captions from your footage. Exporting a captioned video requires editing and transcription tools.",
+    "moment-finder": "Find self-contained moments in a recording and list the start and end time of each clip.",
+    "campaign-loop": "Use campaign results to choose one creative change and define how to measure it.",
+    "event-runbook": "Create a timed event guide with vendor responsibilities, guest needs and fallback decisions.",
+    "spend-lookout": "Flag unusual ad spending or conversion changes and identify what to investigate first.",
+    "voice-polish": "Use a sample of your writing to revise a draft in your voice and show the most important edits.",
+    "frame-kit": "Plan stills, thumbnails and short clips from your footage. Media tools can export the selected assets.",
+    "buyer-message-review": "Review a landing page from a first-time buyer’s perspective and rewrite unclear claims and actions.",
+    "recent-conversation-research": "Summarize recent discussions using dated examples, disagreements and a record of the sources checked.",
+    "inbound-lead-steward": "Sort incoming sales leads, flag possible duplicates and suggest owners using your routing rules.",
+    "registration-page-desk": "Draft a Luma registration page with a checklist for capacity, visibility and guest settings.",
+    "competitor-change-watch": "Compare competitor offers over time and decide which changes merit a marketing response.",
+    "search-performance-analyst": "Explain changes in Google Ads results and identify which campaign decisions the numbers support.",
+    "marketing-delivery-lead": "Coordinate launch research, writing, web updates and measurement with clear review checkpoints.",
+    "search-experiment-builder": "Draft a Google Search ad experiment with a budget, stop conditions and a separate launch decision.",
+    "product-story-workshop": "Build a reusable product message from verified features, buyer needs and evidence for each claim.",
+    "search-brief-builder": "Turn customer questions and search data into a focused content brief for a writer.",
+    "website-diagnostic": "Review a website for barriers to finding, reading or using it and list reproducible fixes.",
+    "channel-results-desk": "Compare advertising reports and show which conversion figures can be combined safely.",
+    "presenter-cut": "Plan a vertical edit from presenter takes. With editing and caption tools, produce and check the cut.",
+    "website-release-steward": "Prepare a website update and verify its main links and tasks in a preview.",
+    "draft-partner": "Turn notes into a first draft for a specific audience and flag facts that need support.",
+    "hospitality-planner": "Track event nominations, confirmed tickets and remaining capacity without exposing private guest notes.",
+    "topic-watch": "Summarize selected X posts with dates, links and a clear account of what you could check."
+  },
+  "details": {
+    "research-brief": {
+      "taskAr": "تلخيص المصادر وتوثيقها",
+      "requirements": "Share your question and the sources to compare. Give page numbers or links when available."
+    },
+    "release-reviewer": {
+      "taskAr": "مراجعة تعديلات الكود قبل الإصدار",
+      "requirements": "Share a change, diff or release notes. Running checks requires access to the project and its test tools."
+    },
+    "writing-editor": {
+      "taskAr": "تحرير مسودة مع الحفاظ على المعنى",
+      "requirements": "Paste the draft and say who will read it. Mention any wording or facts that must stay unchanged."
+    },
+    "project-planner": {
+      "taskAr": "تخطيط مشروع وتوزيع المسؤوليات",
+      "requirements": "Share the goal, deadline, known owners and constraints. Assignments remain proposals."
+    },
+    "meeting-notes": {
+      "taskAr": "تلخيص اجتماع وتحديد القرارات والمهام",
+      "requirements": "Paste meeting notes or a transcript. Include speakers and times if known. Recording is separate."
+    },
+    "data-explainer": {
+      "taskAr": "تحليل جدول بيانات ومقارنة الأرقام",
+      "requirements": "Share the figures, units, time period and question. You can paste a small table into chat."
+    },
+    "design-critic": {
+      "taskAr": "مراجعة سهولة استخدام شاشة",
+      "requirements": "Share the task and a screen or design brief. Keyboard and screen-reader behavior need a live check."
+    },
+    "weekly-planner": {
+      "taskAr": "تنظيم مهام الأسبوع",
+      "requirements": "List your priorities and free time. Calendar access is optional. No event is scheduled by this plan."
+    },
+    "business-user": {
+      "taskAr": "إعداد موجز لاتخاذ قرار",
+      "requirements": "Name the decision, audience and deadline. Paste the figures or notes you want the brief to use."
+    },
+    "vibe-coder": {
+      "taskAr": "بناء نموذج برمجي صغير",
+      "requirements": "Give one input and the result you want. Without workspace access, you get source code to run yourself."
+    },
+    "product-strategist": {
+      "taskAr": "اختيار فكرة واختبارها مع العملاء",
+      "requirements": "Share the customer group, options, constraints and any evidence about the problem."
+    },
+    "team-charter": {
+      "taskAr": "كشف التداخل بين مهام المساعدين",
+      "requirements": "Share team roles, actual outputs and goals. Any change to a bot needs separate approval."
+    },
+    "training-log-companion": {
+      "taskAr": "مراجعة سجل التمارين",
+      "requirements": "Use your existing plan and dated activity log. Bring health or injury questions to a clinician."
+    },
+    "market-change-watch": {
+      "taskAr": "رصد تغيرات أسعار المنافسين ومنتجاتهم",
+      "requirements": "Supply comparable snapshots or public sources with dates. Current lookup needs browsing access."
+    },
+    "rewards-ledger": {
+      "taskAr": "مقارنة مزايا بطاقات المكافآت",
+      "requirements": "Use current terms, caps and redacted spending details. Leave out card numbers and credentials."
+    },
+    "interface-critic": {
+      "taskAr": "ترتيب تحسينات تصميم الواجهة حسب الأولوية",
+      "requirements": "Share the screenshot or mockup, screen size and main task. Unmeasured behavior stays unverified."
+    },
+    "total-price-scout": {
+      "taskAr": "مقارنة الأسعار مع الشحن والرسوم",
+      "requirements": "Share the exact model, destination and dated offers. Missing fees remain unknown. No order is placed."
+    },
+    "call-briefing-desk": {
+      "taskAr": "إعداد أسئلة المكالمة وتدوين النتائج",
+      "requirements": "Name the recipient and purpose. Placing a call requires a compatible calling tool and your approval for that call."
+    },
+    "role-foundry": {
+      "taskAr": "تصميم مساعد ذكي لمهمة متكررة",
+      "requirements": "Describe the job and show a useful result. The profile and permissions are proposals for review."
+    },
+    "inbox-signal": {
+      "taskAr": "فرز البريد الإلكتروني وصياغة الردود",
+      "requirements": "Paste selected messages or authorize a mailbox connection. Triage leaves messages and labels unchanged."
+    },
+    "engineering-dispatch": {
+      "taskAr": "توزيع مهام البرمجة ومتابعة المراجعة",
+      "requirements": "Use issue and test records for a desk review. Live assignment requires an approved repository and available workers."
+    },
+    "delivery-engineering-lead": {
+      "taskAr": "متابعة عوائق تسليم مشروع برمجي",
+      "requirements": "Share tickets, code review records and test results. A status review cannot merge or deploy changes."
+    },
+    "event-intake-board": {
+      "taskAr": "تقييم طلبات الرعاية ودعوات الفعاليات",
+      "requirements": "Provide requests, audience, budget, dates and decision rules. Replies stay in draft."
+    },
+    "design-build-handoff": {
+      "taskAr": "تجهيز مواصفات التصميم للمطورين",
+      "requirements": "Share frames and measurements or authorize design access. Comparing a built screen also requires implementation evidence."
+    },
+    "plant-journal": {
+      "taskAr": "تسجيل مواعيد ري النباتات والعناية بها",
+      "requirements": "Supply plant names, dates and earlier entries. A reminder suggestion does not create a schedule."
+    },
+    "executive-desk": {
+      "taskAr": "كشف تعارض المواعيد وحجوزات القاعات",
+      "requirements": "Paste approved calendar and room records with time zones. Scheduling and messages require separate approval."
+    },
+    "renewal-desk": {
+      "taskAr": "مراجعة تجديد اشتراكات البرمجيات",
+      "requirements": "Share redacted spend, usage and agreement terms. A bill alone cannot establish the notice period."
+    },
+    "home-device-desk": {
+      "taskAr": "قراءة حالة الأجهزة المنزلية",
+      "requirements": "Supply dated logs. Live status or commands require a compatible connection, and commands need your approval."
+    },
+    "motion-assembly": {
+      "taskAr": "تخطيط اللقطات والانتقالات",
+      "requirements": "Share clips, duration and brand guidance. An editable project or rendered file needs a compatible motion tool."
+    },
+    "image-description-desk": {
+      "taskAr": "كتابة نص بديل للصورة",
+      "requirements": "Share the page context and an image with a vision model, or describe the image yourself."
+    },
+    "setup-transfer-desk": {
+      "taskAr": "مراجعة نقل أدوار المساعدين ومهاراتهم",
+      "requirements": "Use sanitized exports without credentials or chat history. Connections require separate setup."
+    },
+    "thoughtful-plans": {
+      "taskAr": "اقتراح هدية أو نشاط لمناسبة",
+      "requirements": "Share dates, limits and preferences. Current availability needs confirmation. Nothing is booked or purchased."
+    },
+    "interview-loop-desk": {
+      "taskAr": "تنسيق مراحل مقابلات التوظيف",
+      "requirements": "Share the role criteria, stage lengths, time zones and availability. Booking and email need approval."
+    },
+    "maintenance-review": {
+      "taskAr": "مراجعة الكود واقتراح تحسينات محددة",
+      "requirements": "Provide source files for review. Editing a branch and running tests require workspace access."
+    },
+    "city-family-planner": {
+      "taskAr": "تنسيق مواعيد الأسرة والمدرسة",
+      "requirements": "Use redacted notices, travel times and adult availability. Keep children’s details private."
+    },
+    "office-readiness": {
+      "taskAr": "متابعة شؤون المكتب والتوريدات",
+      "requirements": "Share the relevant operations records and dates. Leave personal addresses and private dates out of the digest."
+    },
+    "mention-watch": {
+      "taskAr": "رصد ما ينشر عن العلامة التجارية",
+      "requirements": "Provide brand names, aliases and dated links or enable public search. Findings stay in a reading list."
+    },
+    "pocket-portrait": {
+      "taskAr": "إعداد وصف لصورة رمزية صغيرة",
+      "requirements": "Share a reference you may use and the target size. Creating image files requires an image tool."
+    },
+    "scope-editor": {
+      "taskAr": "تحديد نطاق التغيير ومعايير قبوله",
+      "requirements": "Share the product goal, constraints and supporting evidence. Engineering starts separately."
+    },
+    "assumption-lab": {
+      "taskAr": "اختبار افتراض حاسم لفكرة منتج",
+      "requirements": "Share the audience, idea and evidence. The output is a proposed test. It cannot establish demand on its own."
+    },
+    "project-steward": {
+      "taskAr": "متابعة سجل المهام والقرارات",
+      "requirements": "Share project records and known owners. Updating a shared board requires approval."
+    },
+    "prototype-workshop": {
+      "taskAr": "إنشاء نموذج أولي قابل للتجربة",
+      "requirements": "Provide a workspace or use a standalone HTML file. Interactive verification requires a browser."
+    },
+    "release-acceptance-desk": {
+      "taskAr": "توثيق نتائج اختبارات قبول الإصدار",
+      "requirements": "Provide an authorized test build, sample data and cases. Running the checks requires a compatible environment."
+    },
+    "source-verification-lab": {
+      "taskAr": "التحقق من الادعاءات بالمصادر",
+      "requirements": "Supply the claim and dated records or authorize search. Unread or unavailable sources remain gaps."
+    },
+    "sprite-style-desk": {
+      "taskAr": "مراجعة اتساق رسوم اللعبة",
+      "requirements": "Share the game brief, grid and artwork. Generating or slicing files needs image tools."
+    },
+    "repository-engineer": {
+      "taskAr": "إصلاح مشكلة محددة في مستودع برمجي",
+      "requirements": "Provide repository access, coding tools and a reproducible case. Merging or deploying requires separate approval."
+    },
+    "talent-research-desk": {
+      "taskAr": "جمع شواهد مهنية موثقة للتوظيف",
+      "requirements": "Use authorized work samples and stated job criteria. Hiring decisions remain with people."
+    },
+    "curb-schedule-check": {
+      "taskAr": "التحقق من موعد تنظيف شارع في سان فرانسيسكو",
+      "requirements": "Specify the block, curb side and sign or city record. Check temporary changes before relying on a schedule."
+    },
+    "competitive-walkthrough": {
+      "taskAr": "مقارنة تجربة المستخدم بين المنتجات",
+      "requirements": "Provide dated public pages or approved recordings. Inaccessible steps stay outside the comparison."
+    },
+    "product-walk-desk": {
+      "taskAr": "رصد التغييرات في خطوات استخدام المنتج",
+      "requirements": "Use dated test evidence or an authorized sandbox and browser. Keep live customer accounts out of testing."
+    },
+    "library-demo-workshop": {
+      "taskAr": "تجربة مكتبة برمجية بمثال صغير",
+      "requirements": "Share library documentation and an approved workspace. Installing dependencies and running the example require permission."
+    },
+    "morning-edition": {
+      "taskAr": "إعداد موجز يومي للطباعة",
+      "requirements": "Share a dated agenda, time zone and source notes. Physical printing requires approval."
+    },
+    "api-tool-foundry": {
+      "taskAr": "بناء نموذج أداة لواجهة برمجة التطبيقات",
+      "requirements": "Share approved API documentation. Local coding and test tools are needed for a working scaffold. Keep credentials out."
+    },
+    "household-brief": {
+      "taskAr": "تجهيز قائمة مهام الأسرة اليومية",
+      "requirements": "Paste selected calendar and message excerpts. Payments, messages and calendar changes require separate approval."
+    },
+    "film-director-desk": {
+      "taskAr": "تخطيط فيلم قصير لعرض منتج",
+      "requirements": "Provide a creative brief and approved footage. Making and checking a cut requires compatible editing tools."
+    },
+    "creator-site-desk": {
+      "taskAr": "إعداد تحديث للموقع ونشرة بريدية",
+      "requirements": "Share approved episode and site material. Three optional financial dashboard checks are separate from publishing and start off."
+    },
+    "account-workbench": {
+      "taskAr": "تحديث ملف العميل قبل الاجتماعات",
+      "requirements": "Start with account notes and dated usage figures. Recurring updates need saved history and an enabled routine."
+    },
+    "single-account-briefing": {
+      "taskAr": "الإجابة عن سؤال محدد بشأن عميل",
+      "requirements": "Name one account, a question and a time window. Supply records or authorize the sources you want checked."
+    },
+    "call-action-pack": {
+      "taskAr": "تحضير رسالة متابعة بعد مكالمة",
+      "requirements": "Share a transcript, speakers and account details. Audio needs transcription. Sending or updating records requires approval."
+    },
+    "source-linked-product-answers": {
+      "taskAr": "الإجابة من وثائق إصدار محدد",
+      "requirements": "Provide a version and approved documents or links. Current online claims need access to the relevant sources."
+    },
+    "market-news-signal": {
+      "taskAr": "تلخيص أخبار شركات محددة",
+      "requirements": "Provide sources, a watch list and an alert threshold. Scheduled checks need a fresh source and an enabled routine."
+    },
+    "customer-conversation-partner": {
+      "taskAr": "الاستعداد لمكالمة عميل ومراجعتها",
+      "requirements": "Choose preparation or review and supply account notes or a transcript. Coaching stays private."
+    },
+    "support-reply-workshop": {
+      "taskAr": "صياغة رد لخدمة العملاء من الوثائق",
+      "requirements": "Share the customer’s question, relevant history and approved documentation. Exclude credentials and private details."
+    },
+    "customer-evidence-studio": {
+      "taskAr": "إعداد دراسة حالة وتوثيق أذونات النشر",
+      "requirements": "Supply source notes, verified figures and publication permissions. A quote in your files still needs approval to share."
+    },
+    "partnership-pitch-mentor": {
+      "taskAr": "تحسين عرض شراكة",
+      "requirements": "Provide the transcript and partnership goal. Feedback on pacing needs audio or timestamps."
+    },
+    "opportunity-evidence-gate": {
+      "taskAr": "تقييم جاهزية صفقة للمرحلة التالية",
+      "requirements": "Supply the current stage, qualification rules and dated customer evidence. The recommendation leaves records unchanged."
+    },
+    "account-value-review": {
+      "taskAr": "مراجعة نتائج العميل واستخدامه للمنتج",
+      "requirements": "Provide dated usage records, goals and a template. A rendered deck needs slide tools and a file check."
+    },
+    "meeting-to-slides": {
+      "taskAr": "تحويل محضر اجتماع إلى مخطط شرائح",
+      "requirements": "Share notes from one meeting and an optional template. Rendering a presentation requires a compatible tool."
+    },
+    "commitment-reconciler": {
+      "taskAr": "متابعة الالتزامات تجاه العملاء",
+      "requirements": "Provide the conversations and approved completion records. A draft alone cannot establish completion."
+    },
+    "company-hiring-watch": {
+      "taskAr": "رصد تغيرات الوظائف المعلنة لدى شركة",
+      "requirements": "Use current and earlier job listings with dates and stable IDs. Keep the comparison at company level."
+    },
+    "public-prospect-briefs": {
+      "taskAr": "البحث عن شركات وصياغة رسائل تعريفية",
+      "requirements": "Provide public business sources, confirmed claims, exclusions and a list limit. Drafts stay unsent."
+    },
+    "pipeline-change-review": {
+      "taskAr": "مراجعة التغيرات في فرص البيع",
+      "requirements": "Supply comparable exports, stage definitions and dates. Combining currencies needs an explicit rate and date."
+    },
+    "fundraising-story-review": {
+      "taskAr": "مراجعة عرض تمويلي للمستثمرين",
+      "requirements": "Share the full deck and evidence behind its claims. Visual feedback requires rendered slides."
+    },
+    "crm-aware-target-list": {
+      "taskAr": "تنقية قائمة العملاء المحتملين قبل التواصل",
+      "requirements": "Provide the target list, account records and exclusions. A CSV is enough for review. Messages stay unsent."
+    },
+    "sales-conversation-scorecard": {
+      "taskAr": "تقييم مكالمة مبيعات بمعايير محددة",
+      "requirements": "Share the transcript, call objective and rubric. Speaking-time measures need audio or timestamps."
+    },
+    "customer-journey-workspace": {
+      "taskAr": "تحديد الخطوة التالية في رحلة العميل",
+      "requirements": "Share account history and approved terms. Keeping a record across reviews needs storage. Optional routines start off."
+    },
+    "outreach-draft-queue": {
+      "taskAr": "تحديد رسائل المتابعة التي يجب تأجيلها",
+      "requirements": "Supply sequence rules, recent replies, bookings and exclusions. Live tracking and record changes need separate setup."
+    },
+    "account-intent-review": {
+      "taskAr": "ترتيب العملاء حسب تغيرات الاستخدام",
+      "requirements": "Provide usage and sales records, weights and exclusions. Activity can suggest a question but cannot prove intent to buy."
+    },
+    "relationship-route-finder": {
+      "taskAr": "اقتراح طريقة للتعارف عبر معارف مشتركين",
+      "requirements": "Share approved relationship notes and the target role. Private correspondence stays out of the draft."
+    },
+    "answer-presence": {
+      "taskAr": "رصد ظهور المنتج في إجابات الذكاء الاصطناعي",
+      "requirements": "Provide dated answers, questions and a target region or enable search. A sample cannot measure all buyers."
+    },
+    "app-acquisition-review": {
+      "taskAr": "تحليل تكلفة تثبيت التطبيق من الإعلانات",
+      "requirements": "Share the export, reporting dates, currency and install definition. Proposed changes leave the ad account untouched."
+    },
+    "footage-finisher": {
+      "taskAr": "تخطيط مونتاج الفيديو وإضافة النصوص",
+      "requirements": "Share clips, edit notes and output sizes. Creating files needs compatible tools and permission to save new copies."
+    },
+    "moment-finder": {
+      "taskAr": "اختيار مقاطع قصيرة من تسجيل طويل",
+      "requirements": "Provide a timestamped transcript or transcription access. Cutting video also needs editing tools and file access."
+    },
+    "campaign-loop": {
+      "taskAr": "اختيار تجربة الحملة التسويقية التالية",
+      "requirements": "Provide the audience, goal, approved assets and prior results. Publishing or changing spend needs approval."
+    },
+    "event-runbook": {
+      "taskAr": "إعداد جدول فعالية ومهام فريق التنظيم",
+      "requirements": "Share the agenda, time zone, venue and confirmed arrangements. Keep private guest details in restricted notes."
+    },
+    "spend-lookout": {
+      "taskAr": "فحص تغيرات الإنفاق الإعلاني",
+      "requirements": "Provide a dated ad report, limits and comparable baseline. Continuous monitoring needs a fresh source and an enabled routine."
+    },
+    "voice-polish": {
+      "taskAr": "تنقيح النص وفق أسلوب الكاتب",
+      "requirements": "Share the draft, audience and a writing sample or tone preference. Mark any commitments that must stay unchanged."
+    },
+    "frame-kit": {
+      "taskAr": "تحديد اللقطات والصور المصغرة المطلوبة",
+      "requirements": "Supply approved footage or screenshots and target sizes. Export needs media tools and an output folder."
+    },
+    "buyer-message-review": {
+      "taskAr": "مراجعة نص صفحة الهبوط من منظور العميل",
+      "requirements": "Share the page or its text, the audience and verified product facts. This review leaves the site unchanged."
+    },
+    "recent-conversation-research": {
+      "taskAr": "تلخيص نقاشات حديثة عن موضوع",
+      "requirements": "Specify the topic and dates. Supply public links or exports, or enable search. Limited samples cannot establish market sentiment."
+    },
+    "inbound-lead-steward": {
+      "taskAr": "فرز طلبات العملاء المحتملين واقتراح المسؤول",
+      "requirements": "Share a lead export, routing rules and contact restrictions. Proposed matches leave the original records unchanged."
+    },
+    "registration-page-desk": {
+      "taskAr": "إعداد صفحة تسجيل لفعالية",
+      "requirements": "Provide the event brief and registration rules. Creating or checking an actual page requires authorized Luma access."
+    },
+    "competitor-change-watch": {
+      "taskAr": "تقييم أثر تغييرات المنافسين على التسويق",
+      "requirements": "Share dated earlier and current captures or public sources. A previous observation is needed to confirm a change."
+    },
+    "search-performance-analyst": {
+      "taskAr": "تحليل أداء إعلانات جوجل",
+      "requirements": "Supply comparable Google Ads exports, currency and conversion definitions. The analysis leaves account settings unchanged."
+    },
+    "marketing-delivery-lead": {
+      "taskAr": "تنسيق مهام إطلاق حملة تسويقية",
+      "requirements": "Provide the launch goal, deadline, available owners and existing work. Real handoffs require available people or bots."
+    },
+    "search-experiment-builder": {
+      "taskAr": "تخطيط تجربة إعلانية بميزانية محددة",
+      "requirements": "Share approved claims, audience, landing pages and budget. Saving a paused campaign requires account access and approval."
+    },
+    "product-story-workshop": {
+      "taskAr": "صياغة رسالة تسويقية مدعومة بالأدلة",
+      "requirements": "Share product facts, the intended audience and approved examples. Keep future features separate from current capabilities."
+    },
+    "search-brief-builder": {
+      "taskAr": "إعداد موجز محتوى من أسئلة البحث",
+      "requirements": "Share the audience, keywords, current pages and available search results. Volumes and forecasts need supporting data."
+    },
+    "website-diagnostic": {
+      "taskAr": "تشخيص مشكلات استخدام الموقع",
+      "requirements": "Provide pages and important tasks. Interaction checks need a browser. Measured scores need test tools or reports."
+    },
+    "channel-results-desk": {
+      "taskAr": "مقارنة نتائج قنوات الإعلان",
+      "requirements": "Share exports, date ranges, attribution windows and conversion definitions. Cross-currency totals need an agreed conversion basis."
+    },
+    "presenter-cut": {
+      "taskAr": "تخطيط مونتاج فيديو عمودي لمتحدث",
+      "requirements": "Share approved footage and the target length. A final file requires editing tools and permission to use supporting media."
+    },
+    "website-release-steward": {
+      "taskAr": "تجهيز تحديث موقع واختباره",
+      "requirements": "Supply the approved brief and repository. Editing, building and browser checks require access to those tools. Publication is separate."
+    },
+    "draft-partner": {
+      "taskAr": "تحويل أفكار أولية إلى مسودة",
+      "requirements": "Share the audience, purpose, format and source notes. The draft stays unsent until you choose to share it."
+    },
+    "hospitality-planner": {
+      "taskAr": "تنظيم دعوات كبار الضيوف وتوزيع التذاكر",
+      "requirements": "Supply available tickets, nomination rules and authorized records. Allocations and invitations need separate approval."
+    },
+    "topic-watch": {
+      "taskAr": "تلخيص منشورات مختارة من منصة إكس",
+      "requirements": "Provide accessible post links, an export or authorized reading access. The brief covers only available posts."
+    }
   },
   "examples": {
     "research-brief": {
-      "prompt": "Brief me on this office trial. The survey has 16 of 20 staff favoring two remote days. Facilities recorded 15 empty desks on Fridays. What should we do next?",
-      "result": "Sixteen of 20 respondents (80%) favor two remote days. The facilities count shows spare desks on Fridays, but it does not tell us when the respondents want to work remotely. Before choosing days, ask for preferred days and repeat the desk count across a full week."
+      "prompt": "Our survey says 16 of 20 staff favor two remote days. Facilities counted 15 empty desks on Friday. Should we choose Friday?",
+      "result": "The survey shows 80% support for two remote days. The desk count shows spare capacity on one Friday. Ask which days staff prefer and compare a full week of counts before choosing."
     },
     "release-reviewer": {
-      "prompt": "The release promises saved filters. A tester set the region to West, refreshed and saw All regions. Summarize the release risk.",
-      "result": "The region filter resets after refresh. People can accidentally report on every region. Retest by saving West, reloading and checking both the filter label and the rows before release."
+      "prompt": "A tester saved a West filter, refreshed the report and saw All regions. What should we check before release?",
+      "result": "The report may silently include other regions. Save West, reload and check both the visible filter and the rows. Repeat after signing back in. These checks still need to run."
     },
     "writing-editor": {
-      "prompt": "Rewrite this for our team: We are pleased to announce the availability of our new launch team.",
-      "result": "Meet your new launch team."
+      "prompt": "Make this team notice shorter. “We are pleased to announce that the new booking form will be available for use from Monday.”",
+      "result": "Use the new booking form from Monday. The shorter version leads with the action and keeps the date."
     },
     "project-planner": {
       "prompt": "We need a one-page launch site by Friday. Maya owns copy. Design and build owners are undecided. Make a plan.",
-      "result": "Maya drafts the headline and call to action. Assign a design and build owner before scheduling review. The page is ready when a first-time visitor can explain the offer and use its main link."
+      "result": "Maya drafts the headline and next step. Confirm design and build owners before scheduling review. Test whether a first-time visitor can explain the offer and use the main link."
     },
     "meeting-notes": {
-      "prompt": "Meeting notes: We approved the small pilot. Sam will draft the invitation by Thursday. The start date is still open. Summarize.",
-      "result": "Decision: run the small pilot. Action: Sam drafts the invitation by Thursday. Open question: when does the pilot start?"
+      "prompt": "We approved a small pilot. Sam will draft the invitation by Thursday. The start date is still open. Summarize the meeting.",
+      "result": "The team approved a small pilot. Sam owes the invitation draft by Thursday. The pilot start date still needs a decision."
     },
     "data-explainer": {
-      "prompt": "Two quotes: Atlas costs QAR 920 and delivers in four days. Wadi costs QAR 990 and delivers in two days. We need delivery within three days. Compare them.",
-      "result": "Wadi costs QAR 70 more and arrives two days sooner. It is the only quote that meets the three-day deadline."
+      "prompt": "Atlas quotes QAR 920 with delivery in four days. Wadi quotes QAR 990 in two days. We need delivery within three days. Compare them.",
+      "result": "Wadi costs QAR 70 more and quotes delivery two days sooner. Only Wadi’s quoted timing meets the three-day deadline."
     },
     "design-critic": {
-      "prompt": "Our booking screen has two identical Continue buttons. One saves a draft and one confirms a booking. What should change?",
-      "result": "Label the actions “Save draft” and “Confirm booking.” Make the confirmation the primary action and check that keyboard and screen-reader users can distinguish them."
+      "prompt": "Our booking flow has two Continue buttons. One saves a draft and the other confirms a booking. What should change?",
+      "result": "Label the actions “Save draft” and “Confirm booking.” Give the confirmation greater prominence. Check that keyboard and screen-reader users can tell the actions apart."
     },
     "weekly-planner": {
       "prompt": "I have a planning hour Monday, a proposal due Wednesday and two free hours Tuesday. Make a simple plan.",
-      "result": "Use Monday to agree the proposal outline. Draft it in Tuesday’s two-hour block. Review and submit Wednesday, keeping the remaining time free for corrections."
+      "result": "Use Monday’s hour for the outline. Draft for 90 minutes on Tuesday and keep the last 30 minutes for review. Confirm when you can submit by Wednesday."
     },
     "business-user": {
       "prompt": "Our team planned 40 deliveries and completed 38. Turn that into a short update for my manager. Show the gap, flag what we cannot explain yet and draft one follow-up question.",
-      "result": "We completed 38 of 40 planned deliveries (95%), two short of target. The figures do not say why. Which two deliveries were delayed, and when do we expect them to arrive?"
+      "result": "We completed 38 of 40 planned deliveries (95%). We are two short of target and the figures do not explain why. What happened to those two deliveries?"
     },
     "vibe-coder": {
       "prompt": "I want a small page that compares planned and delivered orders. Start with one week of sample numbers. Let me change the numbers, explain what the chart means and show me how to check the result.",
-      "result": "A first version has two editable fields, Planned and Delivered, and a chart comparing them. With 40 planned and 38 delivered it shows 95%. Change Delivered to 40 and the chart reaches 100%. With zero planned, it displays “No target set.”"
+      "result": "The first version should have Planned and Delivered fields. Try 40 and 38 to see 95%, then change Delivered to 40 for 100%. With zero planned, check for “No target set.” Running these checks requires a workspace."
     },
     "product-strategist": {
       "prompt": "Our customers ask for delivery alerts and a weekly summary. We can only build one this month. Compare the two options, say what information is missing and design a small test to choose between them.",
-      "result": "Test delivery alerts first with customers waiting for a late order. Offer one group an alert draft and another a weekly summary, then ask which answered their most recent delivery question. Choose the format that helps more customers answer their question without contacting support. We still need evidence about how often those questions arise."
+      "result": "Alerts may help with a late order. A summary may help people tracking several deliveries. Have both groups try both formats and compare how often they answer their question without support. Check how common each need is before choosing."
+    },
+    "team-charter": {
+      "prompt": "Two bots write weekly sales reports. Neither checks missing invoices. Which responsibilities should we review?",
+      "result": "Compare the two reports before combining them. Name an owner for the invoice check. Keep the original roles until a trial shows both needs are covered."
+    },
+    "training-log-companion": {
+      "prompt": "My plan has an easy run Tuesday and rest Wednesday. I missed Tuesday. What should I record?",
+      "result": "Mark Tuesday’s run as missed and leave the reason open. Keep Wednesday as rest. Check the next scheduled session against your plan."
+    },
+    "market-change-watch": {
+      "prompt": "For the same region and plan, an April price sheet shows QAR 80 a month and May shows QAR 90. What changed?",
+      "result": "The listed monthly price rose by QAR 10, or 12.5%. The two sheets establish the observed change. The exact effective date is still unknown."
+    },
+    "rewards-ledger": {
+      "prompt": "For a QAR 200 purchase, compare 2% cash back with 300 points valued at QAR 0.01 each. Assume no fees or caps.",
+      "result": "The stated rates give QAR 4 cash back or QAR 3 in points. The difference is QAR 1 if the purchase qualifies. Confirm the merchant category against the current terms."
+    },
+    "interface-critic": {
+      "prompt": "On a phone checkout, the total is below the order button, the address is cut off and the coupon fills half the screen. Rank the fixes.",
+      "result": "First put the total before the order button. Next show the full address. Then collapse the coupon. Recheck on the same phone width with a long address."
+    },
+    "total-price-scout": {
+      "prompt": "For the same monitor, Shop A quotes QAR 600 plus QAR 25 delivery. Shop B quotes QAR 615 delivered. Both include tax. Which costs less?",
+      "result": "Shop A totals QAR 625. Shop B totals QAR 615, saving QAR 10 if condition and availability match."
+    },
+    "call-briefing-desk": {
+      "prompt": "Draft a supplier call about order 18. Ask for the dispatch date and a tracking reference. Do not call.",
+      "result": "“I’m checking order 18. Can you confirm the dispatch date and tracking reference?” Record each answer separately. The call has yet to take place."
+    },
+    "role-foundry": {
+      "prompt": "Design a bot to turn bug notes into a reproducible test. It should never change code.",
+      "result": "The bot extracts steps, expected behavior and observed behavior. Test it with “Search stopped working.” It should ask for the query and observed result before proposing a test."
+    },
+    "inbox-signal": {
+      "prompt": "I asked a supplier for a date yesterday. A colleague asked me today to confirm the budget. Which thread needs my reply?",
+      "result": "The colleague is waiting for you. A possible reply is “I’ll check the budget and confirm the figure.” The supplier thread is waiting for a date. Neither message has been sent."
+    },
+    "engineering-dispatch": {
+      "prompt": "Issue 12 changes the header. Issue 14 changes the same file. Draft a safe assignment order from these notes.",
+      "result": "Assign issue 12 first. Start 14 after the header change is available, or agree separate file ownership. Record a worker and check result before marking either issue ready."
+    },
+    "delivery-engineering-lead": {
+      "prompt": "Ticket 7 passed tests but needs review. Ticket 8 has no test result. Summarize the release blockers.",
+      "result": "Ticket 7 needs a reviewer. Ticket 8 needs test evidence. Confirm owners for both before calling the milestone complete."
+    },
+    "event-intake-board": {
+      "prompt": "We can spend QAR 500 and want local business owners. Option A costs QAR 400 for founders. Option B costs QAR 650 for students. Which deserves review?",
+      "result": "A fits the budget and may fit the audience. Confirm how many founders are local. B exceeds the budget by QAR 150. No invitation has been accepted."
+    },
+    "design-build-handoff": {
+      "prompt": "Our design uses an 8 px spacing scale. One card uses 14 px and another uses 16 px. Prepare a handoff note.",
+      "result": "The 14 px gap falls outside the scale. Confirm whether it is intentional. Otherwise specify 16 px for both cards and check the result at each target width."
+    },
+    "plant-journal": {
+      "prompt": "For plant P1, I recorded watering on May 2 twice and a yellow leaf on May 4. Summarize the journal.",
+      "result": "P1 has one watering record for May 2 and a yellow-leaf observation on May 4. Check whether the change spreads. The notes alone cannot establish a cause."
+    },
+    "executive-desk": {
+      "prompt": "Tomorrow’s calendar shows an interview in Room A at 10:00 Doha time. The room sheet assigns Room A to training from 09:30 to 11:00. What needs attention?",
+      "result": "The interview overlaps training in Room A. Confirm an alternative room or time with the organizer before updating the invitation."
+    },
+    "renewal-desk": {
+      "prompt": "We pay QAR 50 per seat per month for 20 seats and use 15. What could we ask at renewal?",
+      "result": "Five seats are unused. At the current unit rate, reducing to 15 could save QAR 250 a month before minimum commitments or fees. Ask the supplier to quote 15 seats."
+    },
+    "home-device-desk": {
+      "prompt": "My 09:00 export shows device A docked. Device B last reported at 18:00 yesterday. Summarize current status.",
+      "result": "A was docked at 09:00. B has an older reading and needs a fresh status check. No device command was issued."
+    },
+    "motion-assembly": {
+      "prompt": "Plan a ten-second demo using a four-second search clip and a six-second result clip. Keep the search term readable.",
+      "result": "Use 0–4 seconds for the query and 4–10 for the result. Cut directly between them. Keep titles away from the search field. This is a timeline plan."
+    },
+    "image-description-desk": {
+      "prompt": "An unlabeled button contains only a magnifying glass and opens search. Suggest accessible text.",
+      "result": "Use “Search” as the button’s accessible name. If that name is already provided on the button, the icon needs no duplicate description."
+    },
+    "setup-transfer-desk": {
+      "prompt": "One exported role summarizes invoices. A second role extracts due dates from the same invoices. Suggest a transfer plan.",
+      "result": "Try one invoice assistant with two skills. Preserve the source roles in a mapping table and confirm whether the due-date work needs separate access before importing."
+    },
+    "thoughtful-plans": {
+      "prompt": "Plan a two-hour outing with a QAR 100 budget. We prefer a walk and need an indoor backup.",
+      "result": "Allow an hour for a walk, 30 minutes for refreshments and 30 minutes for travel. Use a nearby indoor venue as backup once its opening time and cost are confirmed."
+    },
+    "interview-loop-desk": {
+      "prompt": "Everyone is free from 09:00 to 10:30 Doha time. Fit a 30-minute screen and a 40-minute interview with a ten-minute break.",
+      "result": "Screen from 09:00 to 09:30, break until 09:40, interview until 10:20. Ten minutes remain. Confirm the interviewers before sending invitations."
+    },
+    "maintenance-review": {
+      "prompt": "Two screens format the same dates differently. Propose one small cleanup and checks for it.",
+      "result": "Compare both formats on the same dates first. If they should match, use one formatter and check ordinary dates, empty values and month boundaries on both screens."
+    },
+    "city-family-planner": {
+      "prompt": "Pickup is at 15:00 and another activity starts at 15:15, twenty minutes away. Where is the conflict?",
+      "result": "The earliest arrival is 15:20, five minutes after the start. Confirm a later arrival or arrange separate pickup coverage."
+    },
+    "office-readiness": {
+      "prompt": "Shipment S7 was due Tuesday and is still in transit Wednesday. A meeting room repair has no owner. Draft an exceptions list.",
+      "result": "S7 is overdue as of Wednesday. Request a new delivery estimate. The meeting room repair needs an owner and a target date."
+    },
+    "mention-watch": {
+      "prompt": "Our brand is Pine Desk. Post A cites our domain. B reposts A. C mentions a pine desk as furniture. How many original mentions qualify?",
+      "result": "One original mention qualifies, post A. B repeats A. C describes furniture and lacks a clear connection to the brand."
+    },
+    "pocket-portrait": {
+      "prompt": "Plan a 32-pixel avatar for a black cat with one white ear. Give me two background choices.",
+      "result": "Use a broad silhouette with the white ear inside the circle. Try pale mint or warm sand. Check the outline at 32 pixels before choosing a version."
+    },
+    "scope-editor": {
+      "prompt": "We want saved report filters by Friday. Team sharing is optional. Draft the smallest useful scope.",
+      "result": "Save and restore the current user’s filters. Defer team sharing until access rules are clear. Verify that reloading restores both the filter labels and matching rows."
+    },
+    "assumption-lab": {
+      "prompt": "We think shops want a returns assistant. What could we test before writing code?",
+      "result": "Test whether staff can resolve a routine return using a paper prototype. Agree a completion threshold first. Record where staff still need help and revisit the idea if they miss it."
+    },
+    "project-steward": {
+      "prompt": "Project A needs a design decision from Noor. Project B is ready for testing but has no tester. Prepare an agenda.",
+      "result": "Ask Noor to resolve the design question for A. Choose a tester and acceptance check for B. Keep B marked ready until someone accepts the task."
+    },
+    "prototype-workshop": {
+      "prompt": "Plan a prototype that compares two delivery quotes. What should a reviewer try?",
+      "result": "Enter QAR 500 and QAR 520, then swap them. The lower-cost choice should move with the values. Clear a field and check that the comparison waits for both prices."
+    },
+    "release-acceptance-desk": {
+      "prompt": "On build 12, saving worked, reloading lost the change, and export needed access we lacked. Classify the checks.",
+      "result": "Build 12 passed save and failed reload. Export was blocked by access. Recheck persistence before accepting the build and leave export open."
+    },
+    "source-verification-lab": {
+      "prompt": "A product page says 10 seats. The April plan sheet says 15. Can we promise 15 seats?",
+      "result": "The sources conflict. Confirm the same plan, region and effective date, then verify which source governs before committing to a seat count."
+    },
+    "sprite-style-desk": {
+      "prompt": "Our sprite grid is 32 by 32 pixels. A tree sprite is 33 pixels wide. What should the artist check?",
+      "result": "Check whether the extra column contains artwork or transparent padding. Align the sprite to the 32-pixel cell in a copy and inspect its edges before export."
+    },
+    "repository-engineer": {
+      "prompt": "The settings screen forgets a saved dropdown choice after reopening. What should a fix verify?",
+      "result": "Check the saved value first, then the initial selection on reopen. Verify a changed value survives restart and a new profile still sees the default. These checks remain to run."
+    },
+    "talent-research-desk": {
+      "prompt": "The role asks for technical writing and presentations. The supplied portfolio has two manuals and no talks. Summarize the evidence.",
+      "result": "The two manuals provide examples of technical writing. Presentation experience remains unknown. Ask for a relevant sample if that criterion still needs evidence."
+    },
+    "curb-schedule-check": {
+      "prompt": "The sign on the east curb says Tuesdays 9–11 am. Today is Monday. What should I verify?",
+      "result": "The posted window is Tuesday, 9–11 am local time. Confirm the exact block, holiday exceptions and temporary signs. The schedule alone cannot confirm parking permission."
+    },
+    "competitive-walkthrough": {
+      "prompt": "In our recordings, product A asks for an account before preview. B shows a preview first. What does that difference mean?",
+      "result": "B lets a visitor inspect the result earlier. A introduces a sign-up step first. Compare how many visitors reach a useful preview before drawing a conclusion about conversion."
+    },
+    "product-walk-desk": {
+      "prompt": "Yesterday’s test showed a confirmation after Save. Today’s recording returns to the list without a message. What changed?",
+      "result": "The visible confirmation is missing in the current recording. Reopen the saved record to check persistence before reporting a data-loss defect."
+    },
+    "library-demo-workshop": {
+      "prompt": "I need a CSV reader that preserves quoted commas. Suggest a tiny demonstration before I choose a library.",
+      "result": "Use a row containing “Doha, Qatar” as one quoted field and 12 as the other. A suitable reader should return two fields. Verify the result with each candidate."
+    },
+    "morning-edition": {
+      "prompt": "Prepare a morning brief for Monday in Doha. The team meets at 09:00 and the supplier update is due at 11:00.",
+      "result": "Monday in Doha starts with the 09:00 team meeting. Confirm who will prepare the supplier update before its 11:00 deadline. No additional news was supplied."
+    },
+    "api-tool-foundry": {
+      "prompt": "Our documented project list returns an ID and name. Suggest two tests using sample responses.",
+      "result": "Use one valid record and confirm both fields survive. Then omit the ID and check for a clear validation error. Live API access is unnecessary for these fixture tests."
+    },
+    "household-brief": {
+      "prompt": "The bill is due tomorrow. Pickup at 15:00 has no owner and an invitation needs a reply by noon. Make a checklist.",
+      "result": "Confirm pickup coverage first. Draft the invitation reply before noon. Check the bill amount and due date before deciding whether to pay."
+    },
+    "film-director-desk": {
+      "prompt": "Plan a 20-second film showing a report filter and a chart that updates when the filter changes.",
+      "result": "Open on the full report for four seconds. Show filter selection for six seconds, then hold the updated chart for ten seconds so viewers can compare the result."
+    },
+    "creator-site-desk": {
+      "prompt": "Our new episode explains how to compare two supplier quotes. Draft a page title and one newsletter line. Leave all updates unsent.",
+      "result": "Page title — How to compare two supplier quotes. Newsletter draft — This week’s episode walks through a side-by-side comparison of two offers. Confirm the episode link before sharing."
+    },
+    "account-workbench": {
+      "prompt": "In May the customer asked for training. In June two teams joined. Prepare the next account update.",
+      "result": "Record the training request in May and two new teams in June. Check whether training happened before linking it to the change in adoption."
+    },
+    "single-account-briefing": {
+      "prompt": "Our March notes list Lina as project lead. The April meeting names Omar. Who should we invite to the review?",
+      "result": "The records disagree about ownership. Confirm the current project lead before sending an invitation. The April note alone cannot establish a formal handover."
+    },
+    "call-action-pack": {
+      "prompt": "On the call I promised a quote by Thursday. The customer suggested a Friday review but never confirmed it. Draft my follow-up.",
+      "result": "“I’ll send the quote by Thursday. Would Friday work for a review?” Record Thursday as a commitment and leave Friday tentative. No message has been sent."
+    },
+    "source-linked-product-answers": {
+      "prompt": "The version 2 guide lists CSV export. The version 3 guide adds PDF. Can a version 2 user export PDF?",
+      "result": "The supplied version 2 guide confirms CSV only. PDF appears in the version 3 guide. Ask the documentation owner to confirm whether an earlier PDF option exists."
+    },
+    "market-news-signal": {
+      "prompt": "Three articles repeat the same announcement about a new office. One is the company’s original release. How should the digest count them?",
+      "result": "Count one announcement and cite the original release. Group the two repeated reports with it. Check the prior brief before marking the news as new."
+    },
+    "customer-conversation-partner": {
+      "prompt": "The customer asked “Who owns setup?” I replied “We’ll handle it.” Suggest a clearer response without naming an unconfirmed owner.",
+      "result": "Try “Let me confirm who will lead setup and how you can reach them.” On the next call, check the responsible person before promising an introduction."
+    },
+    "support-reply-workshop": {
+      "prompt": "A customer asks for a refund and export steps. The guide says to choose Reports, then Export. No refund policy was supplied. Draft a reply.",
+      "result": "“Open Reports and choose Export to download your data. I’ll need to confirm the refund policy before I can answer that part.” Route the policy question for review."
+    },
+    "customer-evidence-studio": {
+      "prompt": "Our notes show processing fell from ten minutes to eight. We can share the figures but have no permission to name the customer. Draft a claim.",
+      "result": "“Processing time fell from ten minutes to eight, a 20% reduction.” Keep the customer anonymous and confirm the measurement period. The figures alone cannot establish the cause."
+    },
+    "partnership-pitch-mentor": {
+      "prompt": "I ended our partnership call with “Maybe we can do something together.” I want a small joint webinar. Suggest a clearer request.",
+      "result": "Try “Would you be open to a short webinar for our shared audience? Could we each propose one topic before deciding?” This asks for a next step without implying agreement."
+    },
+    "opportunity-evidence-gate": {
+      "prompt": "Our next stage requires a confirmed budget and decision date. The buyer confirmed QAR 4,000 but gave no date. Should we advance?",
+      "result": "The budget criterion is supported. The decision date is unresolved. Hold the recommendation until the buyer confirms timing or your team revises its criteria."
+    },
+    "account-value-review": {
+      "prompt": "We licensed 50 seats and used 35 in April. Draft one customer review slide and a question for the next meeting.",
+      "result": "April seat use was 35 of 50, or 70%. Ask whether the remaining 15 seats are reserved for a later rollout. This is slide text ready for review."
+    },
+    "meeting-to-slides": {
+      "prompt": "The team chose a two-week pilot. Sara owns onboarding. The start date is open. Outline two slides.",
+      "result": "Slide 1 covers the decision to run a two-week pilot. Slide 2 lists Sara as onboarding owner and flags the start date for confirmation. No slide file has been created."
+    },
+    "commitment-reconciler": {
+      "prompt": "Two notes mention the same promised quote. We have one saved draft and no sent record. How many promises are open?",
+      "result": "Track one promise with two references. Delivery is unconfirmed. Check the sent record or ask the owner before marking it complete."
+    },
+    "company-hiring-watch": {
+      "prompt": "The earlier snapshot had jobs A and B. The new one has B twice and C once. Summarize the changes.",
+      "result": "C is new. B remains one posting after deduplication. A is absent from the new snapshot. Its removal alone cannot show whether someone was hired."
+    },
+    "public-prospect-briefs": {
+      "prompt": "Our example company is opening a second shop. We offer shared stock reports. Draft a first message without assuming they have a problem.",
+      "result": "“I saw your announcement about the second shop. Would a short example of a stock report covering both locations be useful?” Confirm contact eligibility before outreach."
+    },
+    "pipeline-change-review": {
+      "prompt": "Last week A and B were open. This week A closed, B stayed open and C appeared. Explain the movement.",
+      "result": "One opportunity closed, one stayed open and one appeared. The open count remains two if C is open. Confirm C’s stage before reporting a final total."
+    },
+    "fundraising-story-review": {
+      "prompt": "A slide claims 100 paying customers. The appendix lists 80 paid accounts and 20 free pilots. What needs correction?",
+      "result": "The appendix supports 80 paid accounts and 20 free pilots. Label both groups separately and confirm how accounts relate to individual customers before revising the headline."
+    },
+    "crm-aware-target-list": {
+      "prompt": "Our target list contains A twice, B is already a customer and C opted out. Which records need review?",
+      "result": "Combine the two A rows for review while preserving their original IDs. Exclude B and C. Confirm A’s ownership and contact history before drafting anything."
+    },
+    "sales-conversation-scorecard": {
+      "prompt": "Our rubric gives one point for a customer-confirmed next step. I proposed Tuesday and the call ended. Score this item.",
+      "result": "The transcript earns zero of one on that criterion. Tuesday was proposed but unconfirmed. Practice asking “Does Tuesday work, or would another day suit you better?”"
+    },
+    "customer-journey-workspace": {
+      "prompt": "The customer signed last week, has two onboarding questions and has not started using the service. What should we prepare?",
+      "result": "Prepare answers to the onboarding questions and a draft offer of setup help. Confirm the customer’s goals before proposing additional services. No message has been sent."
+    },
+    "outreach-draft-queue": {
+      "prompt": "A replied yesterday. B booked a meeting. C is due today but its deal status is missing. Which follow-ups can I draft?",
+      "result": "Flag A and B to pause. Hold C until its deal status is checked. No follow-up is ready from these records, and the external tracker is unchanged."
+    },
+    "account-intent-review": {
+      "prompt": "Give one point for a new team and two for a documented upgrade request. A added a team. B requested an upgrade. Rank them.",
+      "result": "B has two points from its request. A has one from the new team. B ranks first under your rule. Confirm next steps with the owner before preparing outreach."
+    },
+    "relationship-route-finder": {
+      "prompt": "Dana joined two meetings with the operations lead. Ali follows the company online. Which introduction route has stronger evidence?",
+      "result": "Dana has a documented meeting history. Ask whether she would feel comfortable introducing you. A public follow alone gives little evidence of a working relationship."
+    },
+    "answer-presence": {
+      "prompt": "Of five answers tested, two mention our product and one of those links to us. What can we report?",
+      "result": "The product appeared in two of five sampled answers. One of the five linked to your site. Include the questions, dates and engines so the sample can be repeated."
+    },
+    "app-acquisition-review": {
+      "prompt": "Campaign A spent QAR 300 for 30 installs. B spent QAR 80 and reported no installs. Compare them.",
+      "result": "A cost QAR 10 per reported install. B has no calculable cost per install yet. Check the reporting window and attribution before changing bids."
+    },
+    "footage-finisher": {
+      "prompt": "Plan a 15-second edit. The first three seconds of my 18-second clip are silent. Keep the original file.",
+      "result": "Edit plan — check that the opening has no essential visual information, then use seconds 3–18. Review speech and captions after trimming. No video has been exported."
+    },
+    "moment-finder": {
+      "prompt": "The transcript introduces a question at 00:12 and gives the full answer from 00:18 to 00:40. Suggest one standalone clip.",
+      "result": "Try 00:12–00:40, a 28-second segment that includes both question and answer. Check the audio boundaries and any supporting visuals before cutting."
+    },
+    "campaign-loop": {
+      "prompt": "Our campaign drew 200 visits and 8 signups. Plan a headline test while keeping the offer and audience unchanged.",
+      "result": "The baseline is 8 of 200 visits, or 4%. Compare a new headline with the current one over equivalent reporting windows. Keep the offer and targeting fixed."
+    },
+    "event-runbook": {
+      "prompt": "Doors open at 18:00. Sound check takes 30 minutes and we need a 15-minute buffer. When should it start?",
+      "result": "Start sound check by 17:15 local time. Finish by 17:45 and keep the final 15 minutes for issues. Confirm the technician and room availability."
+    },
+    "spend-lookout": {
+      "prompt": "Our daily limit is QAR 500. The complete report shows QAR 540. Conversion figures are still arriving. What needs review?",
+      "result": "Spend exceeded the limit by QAR 40, or 8%. Review the affected campaigns now. Wait for conversion reporting to settle before judging performance."
+    },
+    "voice-polish": {
+      "prompt": "I usually say “We’ll check and reply.” Rewrite “We anticipate providing a response by Friday” in that style without promising a date.",
+      "result": "“We expect to reply by Friday.” This keeps the date as an expectation and replaces formal wording with a direct sentence."
+    },
+    "frame-kit": {
+      "prompt": "Plan a thumbnail for a 1280 by 720 slot. The product appears at 00:08 and a customer email is visible in one corner.",
+      "result": "Thumbnail specification — use the frame near 00:08 only if the product stays clear after removing the private email from view. Check readability at the target size before export."
+    },
+    "buyer-message-review": {
+      "prompt": "Our page says “Unlock productivity.” The actual tool combines weekly delivery files into one report. Suggest a clearer opening.",
+      "result": "“Turn your weekly delivery files into one report.” Pair it with “See a sample report” if the next screen actually shows a sample."
+    },
+    "recent-conversation-research": {
+      "prompt": "Five posts mention a setup problem. Three repeat the same original, and two describe separate experiences. Count the evidence.",
+      "result": "There are three distinct accounts if the two separate reports are independent. Cite the original behind the reposts once and describe the limits of the sample."
+    },
+    "inbound-lead-steward": {
+      "prompt": "Two leads share an email but list different companies. We assign leads by company. What should we do?",
+      "result": "Flag a possible duplicate and keep both original IDs. Confirm the company before proposing an owner. Leave the records separate until the conflict is resolved."
+    },
+    "registration-page-desk": {
+      "prompt": "Plan registration for a private workshop with 30 places. Attendees need approval and we want a waitlist.",
+      "result": "Set a proposed capacity of 30, require approval and enable a waitlist. Confirm visibility and the attendee questions in Luma before publishing."
+    },
+    "competitor-change-watch": {
+      "prompt": "A competing plan included five seats in April and eight in May at the same price. What should our campaign team check?",
+      "result": "The plan gained three included seats. Confirm the region and plan match, then check whether your buyers need that capacity before changing your message."
+    },
+    "search-performance-analyst": {
+      "prompt": "We spent QAR 600 for 30 conversions last month and QAR 600 for 24 this month. What changed?",
+      "result": "Cost per conversion rose from QAR 20 to QAR 25, a 25% increase. Check attribution windows and incomplete days before assigning a cause."
+    },
+    "marketing-delivery-lead": {
+      "prompt": "The copy is approved. The page needs building and analytics has no owner. What should our launch meeting resolve?",
+      "result": "Confirm a builder and a measurement owner. Agree which action counts as a conversion before testing the page. Keep launch approval open until the main path and tracking are checked."
+    },
+    "search-experiment-builder": {
+      "prompt": "Plan a five-day search test with a QAR 500 total limit. Make no account changes.",
+      "result": "Propose QAR 100 per day with a QAR 500 total ceiling. Compare one message change against a baseline and review daily. This is a local plan. No campaign has been created."
+    },
+    "product-story-workshop": {
+      "prompt": "Our tool combines store reports today. Automated email is planned. Draft a message for regional managers.",
+      "result": "“Compare your stores in one report.” Use the current reporting workflow as proof. Keep automated email in a separate roadmap note."
+    },
+    "search-brief-builder": {
+      "prompt": "Customers ask how to export CSV and how to open the export in a spreadsheet. We already have an export guide. What should we write?",
+      "result": "Update the existing guide with a section on opening the CSV. Include a sample file and checked instructions. Review search results before creating a separate article."
+    },
+    "website-diagnostic": {
+      "prompt": "On our order form the error only turns a field red. Give one fix and a check we can repeat.",
+      "result": "Place an explanation beside the field and associate it with the input. Submit a sample invalid value in a test environment and check that the message works without color cues."
+    },
+    "channel-results-desk": {
+      "prompt": "Channel A reports 12 purchases. Channel B reports 8 leads. Can the report say we acquired 20 customers?",
+      "result": "Report 12 attributed purchases and 8 leads separately. Check what each channel counts and whether the same people appear in both reports before estimating unique customers."
+    },
+    "presenter-cut": {
+      "prompt": "Plan a 20-second vertical cut. The presenter introduces the problem in five seconds and the demonstration takes fifteen.",
+      "result": "Edit plan — open with the presenter for five seconds, then keep the full demonstration. Leave space for captions and check speech continuity before exporting."
+    },
+    "website-release-steward": {
+      "prompt": "Our homepage button should open the trial form. Suggest desktop and phone acceptance checks before release.",
+      "result": "At both widths, activate the button and confirm the trial form opens. Check keyboard focus, readable labels and horizontal overflow. Record the preview tested before release."
+    },
+    "draft-partner": {
+      "prompt": "Write a team update from these notes. Pilot starts Monday. Ten volunteers are registered. The end date is undecided.",
+      "result": "“Our pilot starts Monday with ten registered volunteers. We’ll confirm the end date once it’s agreed.” The draft leaves the timeline open."
+    },
+    "hospitality-planner": {
+      "prompt": "We have 12 tickets, 10 confirmed allocations and 4 pending nominations. Summarize capacity for the event team.",
+      "result": "Two tickets remain for four nominations. Ask the allocation owner to decide which two can proceed. The team update can omit private guest notes."
+    },
+    "topic-watch": {
+      "prompt": "My export contains one release announcement, two reposts of it and an unconfirmed opinion about pricing. How should I summarize these?",
+      "result": "Lead with the original announcement and link it once. Group the reposts under it. Keep the pricing opinion separate until a source confirms it."
     }
   }
 }

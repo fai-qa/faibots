@@ -12,13 +12,28 @@ export interface MarketplaceEntrySummary extends MarketplaceIdentity {
   creator: string
 }
 
+/** Display data only. Review by ID to obtain the verified recipe and import token. */
+export interface MarketplaceListing {
+  id: string
+  name: string
+  description: string
+  label: string
+  category: string
+  featured: boolean
+  taskAr: string
+  requirements: string
+  version: string
+  example?: RecipePreview['example']
+  skillNames: string[]
+}
+
 export type MarketplaceRequest =
   | { token: string; kind: 'recipe'; entry: MarketplaceEntrySummary; preview: RecipePreview }
   | { token: string; kind: 'error'; message: string }
   | { token: string; kind: 'complete'; name: string; botId: string }
 
 export interface MarketplaceInvoke {
-  'marketplace:list': { req: void; res: Array<{ id: string; name: string; description: string; label: string }> }
+  'marketplace:list': { req: void; res: MarketplaceListing[] }
   'marketplace:review': { req: { id: string }; res: void }
   /** Subscribe before this handshake; requests stay in main until explicitly dismissed. */
   'marketplace:pending': { req: void; res: MarketplaceRequest | null }

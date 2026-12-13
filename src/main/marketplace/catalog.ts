@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import bundledCatalog from '@shared/marketplace-catalog.json'
 import type { BotRecipe } from '@shared/domain'
-import type { MarketplaceIdentity, MarketplaceEntrySummary } from '@shared/marketplace'
+import type { MarketplaceIdentity, MarketplaceEntrySummary, MarketplaceListing } from '@shared/marketplace'
 import type { RecipePreview } from '@shared/recipes'
 
 export const MAX_MARKETPLACE_URL_LENGTH = 512
@@ -27,22 +27,63 @@ export function parseMarketplaceUrl(raw: unknown): MarketplaceIdentity {
   return { id, version: requestedVersion, sha256 }
 }
 
-export interface CatalogEntry extends MarketplaceEntrySummary { recipe: BotRecipe }
+export interface CatalogEntry extends MarketplaceEntrySummary {
+  recipe: BotRecipe
+  category?: string
+  featured?: boolean
+  summary?: string
+  taskAr?: string
+  requirements?: string
+  starterPrompt?: string
+  deliverable?: string
+}
 
 // Browse copy can evolve without changing the bot file addressed by published app links.
 const descriptions: Readonly<Record<string, string>> = bundledCatalog.descriptions
+const details: Readonly<Record<string, { taskAr: string; requirements: string }>> = bundledCatalog.details
 const examples: Readonly<Record<string, { prompt: string; result: string }>> = bundledCatalog.examples
 const namedEntries = new Map(bundledCatalog.entries.map(entry => [entry.recipe.profile.name, entry]))
+
+const text = (value: unknown) => typeof value === 'string' ? value.trim() : ''
+
+function matchesBundle(entry: CatalogEntry): boolean {
+  const published = namedEntries.get(entry.recipe.profile.name)
+  return published?.id === entry.id && published.version === entry.version && published.sha256 === entry.sha256
+}
+
+function exampleFor(entry: Pick<CatalogEntry, 'id' | 'starterPrompt' | 'deliverable'>, bundled: boolean): RecipePreview['example'] {
+  const curated = bundled && Object.hasOwn(examples, entry.id) ? examples[entry.id] : undefined
+  if (curated) return { prompt: curated.prompt, result: curated.result }
+  const prompt = text(entry.starterPrompt), deliverable = text(entry.deliverable)
+  if (prompt && deliverable) return { prompt, deliverable }
+}
 
 export function marketplaceExample(input: unknown, name: string): RecipePreview['example'] {
   const entry = namedEntries.get(name)
   if (!entry || createHash('sha256').update(JSON.stringify(input)).digest('hex') !== entry.sha256) return
-  const curated = examples[entry.id]
-  if (curated) return { ...curated }
-  if (entry.starterPrompt && entry.deliverable) return { prompt: entry.starterPrompt, deliverable: entry.deliverable }
+  return exampleFor(entry, true)
 }
+
 export function marketplaceDescription(entry: CatalogEntry): string {
-  return (Object.hasOwn(descriptions, entry.id) && descriptions[entry.id]) || entry.recipe.profile.description || ''
+  const description = matchesBundle(entry) && Object.hasOwn(descriptions, entry.id) ? descriptions[entry.id] : undefined
+  return text(description) || text(entry.summary) || text(entry.recipe.profile.description)
+}
+
+/** Only expose the fields used by discovery. Keep skill bodies and local setup out of the list. */
+export function marketplaceListing(entry: CatalogEntry): MarketplaceListing {
+  const bundled = matchesBundle(entry)
+  const info = bundled && Object.hasOwn(details, entry.id) ? details[entry.id] : undefined
+  const label = text(entry.recipe.profile.label)
+  const example = exampleFor(entry, bundled)
+  return {
+    id: entry.id, name: entry.name, version: entry.version, label,
+    description: marketplaceDescription(entry),
+    category: text(entry.category) || label || 'Other', featured: entry.featured === true,
+    taskAr: text(info?.taskAr) || text(entry.taskAr),
+    requirements: text(info?.requirements) || text(entry.requirements),
+    skillNames: Array.isArray(entry.recipe.skills) ? entry.recipe.skills.map(skill => text(skill?.name)).filter(Boolean) : [],
+    ...(example && { example })
+  }
 }
 
 /** The only recipe source for protocol links is this app's bundled, verified catalog. */
