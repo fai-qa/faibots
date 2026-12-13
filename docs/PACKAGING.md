@@ -6,12 +6,15 @@ Build the Windows x64 installer and portable ZIP from the same reviewed source r
 
 - Windows x64 and Node.js 24.20.0, matching the Windows workflows.
 - Dependencies installed from the checkout's lockfile with `npm ci`.
+- For building the voice engine, Visual Studio 2022 or 2026 with Desktop development with C++, CMake and the Windows SDK. The build needs network access to fetch pinned, hash-verified whisper.cpp sources. Installed users need none of these tools.
 - Python 3.12 or later for the portable ZIP assembler.
 - A clean, reviewed source revision with the intended package version. Use a new version when the distributed application changes; do not overwrite an existing release's tag or binaries.
 
 `npm run prestart` and the development/distribution pre-scripts obtain the locked Electron runtime. The native checks below use an existing executable and disposable data. They do not need a model account or a paid API key.
 
 ## Check the production build
+
+`npm run dist` builds the two static x64 CPU helpers automatically. For local development run `npm run build:whisper` once before testing voice. The installer and portable app include both helpers and their notice in `resources/voice`, outside the Electron archive. The model download happens on first enablement. See [Voice verification](VOICE.md#developer-verification) for the foreground speech test.
 
 Run from the repository root:
 

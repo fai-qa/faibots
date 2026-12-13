@@ -101,7 +101,12 @@ function runDesktop() {
           ] })
           const dark = theme === 'dark' || (theme === 'system' && system === 'dark')
           await until(() => evaluate(`document.documentElement.classList.contains('dark')===${dark}`), theme + '/' + system)
-          await delay(80)
+          // A fixed sleep can hide the first frame of unreadable approval text.
+          // Reduced motion must switch the prompt and its background together.
+          assert.equal(await evaluate(`['.ui-apc__title', '.ui-apc__desc', '[aria-label="Command"]'].every(selector => {
+            const style = getComputedStyle(document.querySelector(selector))
+            return style.transitionProperty === 'none' || style.transitionDuration === '0s'
+          })`), true, 'Approval text does not transition in reduced motion mode')
           const colors = await evaluate(`(${measure.toString()})(${JSON.stringify(targets)})`)
           const label = `${receipt.cases.length + 1}-${theme}-system-${system}`
           const filename = `${label}.png`

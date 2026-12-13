@@ -30,6 +30,7 @@ interface SecretsFile {
 
 const providerKeyId = (providerId: Id) => `provider:${providerId}`
 const connectorAuthId = (serverId: Id) => `connector:${serverId}`
+const VOICE_KEY = 'voice:openai'
 
 function toInfo(r: Row): SecretInfo {
   const botId = optStr(r['bot_id'])
@@ -189,6 +190,7 @@ export function createSecretVault(opts: {
     },
 
     delete(id) {
+      if (id === VOICE_KEY) throw new Error('Remove the transcription key in Voice settings.')
       transaction(db, () => {
         db.prepare('delete from secrets where id = ?').run(id)
         if (load().has(id)) setValue(id, null)
@@ -203,6 +205,12 @@ export function createSecretVault(opts: {
         if (value !== undefined) env[str(row['name'])] = value
       }
       return env
+    },
+
+    getVoiceKey: () => load().get(VOICE_KEY),
+    setVoiceKey(key) {
+      if (key && !canStore()) throw storeUnavailableError()
+      if (key || load().has(VOICE_KEY)) setValue(VOICE_KEY, key)
     },
 
     getProviderKey: (providerId) => load().get(providerKeyId(providerId)),
@@ -259,7 +267,9 @@ export function createSecretVault(opts: {
       const known = names()
       const providers = new Set(db.prepare('select id from providers').all().map((r) => providerKeyId(str(r['id']))))
       const connectors = new Set(db.prepare('select id from mcp_servers').all().map((r) => connectorAuthId(str(r['id']))))
-      const orphans = [...load().keys()].filter((id) => (id.startsWith('provider:') ? !providers.has(id) : id.startsWith('connector:') ? !connectors.has(id) : !known.has(id)))
+      const orphans = [...load().keys()].filter(id => id !== VOICE_KEY && (
+        id.startsWith('provider:') ? !providers.has(id) : id.startsWith('connector:') ? !connectors.has(id) : !known.has(id)
+      ))
       if (orphans.length === 0) return
       const next = new Map(load())
       for (const id of orphans) next.delete(id)

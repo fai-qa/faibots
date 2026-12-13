@@ -2,6 +2,7 @@
 // files attach through the native picker. Drafts are kept per conversation.
 
 import { ContextCapture } from './ContextCapture'
+import { VoiceControl } from '../voice/VoiceControl'
 import clsx from 'clsx'
 import { ArrowUp, AtSign, CornerUpLeft, FileText, Paperclip, Scan, Square, X } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
@@ -43,6 +44,9 @@ export function Composer({ draftKey, placeholder, members, allowEveryone, busy, 
   const [mention, setMention] = useState<{ query: string; start: number } | null>(null)
   const [active, setActive] = useState(0)
   const [capturing, setCapturing] = useState(false)
+  const [voiceHost, setVoiceHost] = useState<HTMLDivElement | null>(null)
+  const voice = conversationId && directBot?.isPrimary && directBot.name === 'fai' && typeof window !== 'undefined'
+    ? window.faiVoice : undefined
   const options = mention ? mentionOptions(mention.query, members, allowEveryone) : []
 
   const replyTarget = useData((s) => (draft.replyToId && conversationId ? s.entries[conversationId]?.find((e) => e.id === draft.replyToId) : undefined))
@@ -137,8 +141,10 @@ export function Composer({ draftKey, placeholder, members, allowEveryone, busy, 
           <ModelSetupPrompt key={directBot.id} bot={directBot} issue={setup} />
         </div>
       )}
+      {voice && <div className="peer/voice" ref={setVoiceHost} />}
       <div
         className={clsx(
+          'peer-has-[[data-voice-review]]/voice:hidden',
           'relative rounded-card border border-line-strong bg-pane shadow-[0_1px_2px_rgb(0_0_0/0.04)] transition-[border-color,box-shadow] duration-150 focus-within:border-fg-4 focus-within:shadow-[0_2px_10px_-4px_rgb(0_0_0/0.12)]',
           disabled && 'opacity-60'
         )}
@@ -241,6 +247,12 @@ export function Composer({ draftKey, placeholder, members, allowEveryone, busy, 
             <ToolbarButton label="Mention a bot" onClick={insertAt} disabled={disabled}>
               <AtSign size={16} />
             </ToolbarButton>
+          )}
+          {voice && conversationId && (
+            <VoiceControl key={conversationId} api={voice} host={voiceHost} conversationId={conversationId}
+              blocked={setup ? 'Connect a model to fai before using voice.' :
+                disabled || capturing || busy ? 'Wait until fai is ready, then try again.' :
+                canSend || draft.replyToId ? 'Send or clear your draft before using voice.' : ''} />
           )}
           <span className="flex-1" />
           {!setup && <span className="mr-2 hidden text-2xs text-fg-4 lg:inline">Enter to send, Shift+Enter for a new line</span>}

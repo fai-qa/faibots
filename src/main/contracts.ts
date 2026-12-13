@@ -261,6 +261,10 @@ export interface SecretVault {
   envForBot(botId: Id): Record<string, string>
   getProviderKey(providerId: Id): string | undefined
   setProviderKey(providerId: Id, key: string | null): void
+  /** Dedicated transcription credential, never a bot environment variable or chat provider. */
+  canStoreSecrets?(): boolean
+  getVoiceKey?(): string | undefined
+  setVoiceKey?(key: string | null): void
   /** Internal connector authorization records; never expose through renderer IPC or recipe exports. */
   getConnectorAuth?(serverId: Id): string | undefined
   setConnectorAuth?(serverId: Id, value: string | null): void
@@ -513,8 +517,8 @@ export interface AutomatedRunResult {
 }
 
 export interface Runtime {
-  /** Store the user's message, then schedule the bot turns it triggers. Returns the stored entry. */
-  send(req: SendMessageRequest): Promise<Entry>
+  /** Return the stored entry. An optional observer follows only a newly scheduled direct turn, including Stop. */
+  send(req: SendMessageRequest, onDirectTurnEnd?: (cancelled: boolean) => void): Promise<Entry>
   /**
    * Post `text` in the bot's dm as an automatic run (author 'system', with `trigger`) and wait for
    * the bot's turn. Counts against the bot's daily run limit. Mission runs pass the selected

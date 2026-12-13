@@ -69,9 +69,9 @@ jobs:
             Write-Output $_
             Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value $_
           }
-      - name: Qualify install, upgrade from 1.0.0, and uninstall
+      - name: Qualify install, upgrade from 1.0.0, installed offline speech and uninstall
         shell: pwsh
-        timeout-minutes: 15
+        timeout-minutes: 20
         run: |
           $ErrorActionPreference = 'Stop'
           $previousInstaller = Join-Path $env:RUNNER_TEMP 'faibots-Setup-1.0.0.exe'
@@ -94,7 +94,7 @@ jobs:
             CurrentAsarSha256 = (Get-FileHash -LiteralPath 'dist/win-unpacked/resources/app.asar').Hash
           }
           # The guarded disposable-VM harness writes its JSON qualification receipt to the run log.
-          & .\tests\windows-installer-lifecycle.ps1 @arguments
+          & .\tests\windows-installer-lifecycle.ps1 @arguments -CheckInstalledVoice
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.12'

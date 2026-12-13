@@ -25,6 +25,12 @@ files:
 extraResources:
   - from: build/icon.png
     to: fai-icon.png
+  - from: node_modules/.cache/faibots-whisper/runtime
+    to: voice
+    filter:
+      - faibots-whisper.exe
+      - faibots-whisper-avx2.exe
+      - LICENSE-whisper.txt
 
 afterPack: scripts/windows-notices.cjs
 

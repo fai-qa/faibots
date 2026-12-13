@@ -75,6 +75,10 @@ For an eligible failed routine run, choose **Retry**, review **Retry this record
 
 Retry is blocked when an action's outcome is unresolved or a required action receipt is missing. Inspect the related chat and resolve that uncertainty before starting another attempt; failure is not proof that the prior action had no effect.
 
+## Talk to fai on Windows
+
+In your direct chat with fai, select the microphone and choose **Enable voice**. Local Whisper downloads a multilingual model once, then transcribes on your device. Optional OpenAI transcription sends audio on release using your own API key. Hold **Ctrl+Space** while you speak, then release to review the text. **Esc** cancels recording or stops readout. Sent text follows your normal chat settings. [Voice controls, privacy and troubleshooting](VOICE.md)
+
 ## Record and review meetings
 
 1. Open **Meetings**, enter a title, and choose microphone, computer audio or both. Confirm that everyone has agreed to recording, then choose **Start recording**. Computer audio also requires a fresh capture confirmation.

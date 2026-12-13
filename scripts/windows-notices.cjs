@@ -16,6 +16,7 @@ function contents(file) {
 
 function expectedNotices() {
   const notices = new Map()
+  notices.set(join('resources', 'voice', 'LICENSE-whisper.txt'), contents(join(source, 'native/whisper/LICENSE-whisper.txt')))
   for (const [name, file] of Object.entries(manifest.files)) {
     notices.set(join('licenses', name), contents(join(source, file)))
   }
@@ -38,7 +39,7 @@ module.exports = function afterPack({ appOutDir, electronPlatformName }) {
   if (electronPlatformName !== 'win32') return
   const notices = expectedNotices()
   for (const [name, bytes] of notices) {
-    // electron-builder already copies unpdf's licenses through asarUnpack.
+    // electron-builder copies the voice and PDF notices with their respective runtimes.
     if (!name.startsWith('licenses')) continue
     const file = join(appOutDir, name)
     mkdirSync(dirname(file), { recursive: true })
