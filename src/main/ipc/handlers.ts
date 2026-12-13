@@ -31,6 +31,7 @@ import { startOfLocalDay } from '../store/turns'
 import type { PlatformStore } from '../store'
 import { exchangeActivityHandlers } from './exchange-activity'
 import { htmlPreviews } from '../platform/html-preview'
+import { printDocument } from '../platform/export-pdf'
 
 type Handler<C extends InvokeChannel> = (req: InvokeMap[C]['req']) => Promise<InvokeMap[C]['res']> | InvokeMap[C]['res']
 type HandlerTable = { [C in InvokeChannel]: Handler<C> }
@@ -379,6 +380,7 @@ export function buildHandlers(s: Services, getWindow: () => BrowserWindow | null
       return s.missions.runs(projectId, limit)
     },
 
+    'export:pdf': printDocument,
     'dialog:open-files': (req) => pickFiles(getWindow(), req)
   }
 }

@@ -7,6 +7,7 @@ import { useAsync, useDebounced } from '../../lib/hooks'
 import { confirmDialog, toast } from '../../store/ui'
 import { Button } from '../ui/Button'
 import { Dialog } from '../ui/Dialog'
+import { ExportButtons } from '../ui/ExportButtons'
 import { Field, TextArea, TextInput } from '../ui/Field'
 import { reportHtml } from './report-html'
 
@@ -38,7 +39,8 @@ export function PublishedReportDialog({ id, onClose }: { id: string; onClose: ()
     footer={<><Button size="sm" disabled={!report || removing} onClick={() => void remove()}>Remove from Library</Button>
       <Button variant="primary" size="sm" icon={Download} disabled={!report} onClick={download}>Download HTML</Button></>}>
     {result.error ? <div role="alert">{result.error} <Button size="sm" onClick={result.reload}>Retry</Button></div>
-      : report ? <ReportPreview report={report} /> : <p role="status">Opening report…</p>}
+      : report ? <div className="space-y-4"><ExportButtons disabled={removing} source={() => report} />
+        <ReportPreview report={report} /></div> : <p role="status">Opening report…</p>}
   </Dialog>
 }
 
@@ -76,7 +78,10 @@ export function PublishReportDialog({ cards, onClose, onPublished }: {
           <input type="checkbox" checked={selected.includes(card.id)} disabled={!selected.includes(card.id) && included.length >= 24}
             onChange={e => setSelected(e.target.checked ? [...selected,card.id] : selected.filter(id => id !== card.id))} />
           <span className="min-w-0 break-words">{card.title}</span></label>)}</div></fieldset>
-      {included.length > 0 && <ReportPreview report={preview} />}
+      {included.length > 0 && <>
+        <ExportButtons source={() => draftPreview} disabled={busy} />
+        <ReportPreview report={preview} />
+      </>}
       {error && <p role="alert" className="text-ui text-danger-fg">{error}</p>}
     </div>
   </Dialog>

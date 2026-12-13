@@ -1,15 +1,12 @@
 import { DatabaseSync, type SQLOutputValue } from 'node:sqlite'
-import { existsSync } from 'node:fs'
 import { MIGRATIONS } from './schema'
-import { createVerifiedBackup, restoreVerifiedBackup } from './backup'
+import { createVerifiedBackup, prepareDatabasePath, restoreVerifiedBackup } from './backup'
 
 export type Db = DatabaseSync
 export type Row = Record<string, SQLOutputValue>
 
-/** Open (or create) the database, switch to WAL and bring the schema up to date. */
-export function openDatabase(path: string, migrations: string[] = MIGRATIONS): Db {
-  // Whether the file existed before we opened it: a fresh database has nothing to lose.
-  const preExisting = path !== ':memory:' && existsSync(path)
+/** Open SQLite and let it recover committed WAL entries before checking the version. */
+function connect(path: string): Db {
   const db = new DatabaseSync(path)
   try {
     // Opening a second process can contend while enabling WAL, before migration.
@@ -22,28 +19,36 @@ export function openDatabase(path: string, migrations: string[] = MIGRATIONS): D
       db.exec(`pragma synchronous = ${testSynchronous}`)
     }
     db.exec('pragma foreign_keys = on')
-    if (!preExisting || schemaVersion(db) >= migrations.length) {
-      migrate(db, migrations)
-    } else {
-      // Pending migrations on an existing database: make a verified backup first, and restore
-      // it if migrating fails, so the database is never left partway through an upgrade.
-      const backup = createVerifiedBackup(db, path)
-      try {
-        migrate(db, migrations)
-      } catch (error) {
-        // Never replace live files if the connection could still be writing to them.
-        db.close()
-        restoreVerifiedBackup(backup)
-        throw error
-      }
-    }
     return db
   } catch (error) {
-    try {
-      db.close()
-    } catch {
-      // the restore path already closed it
+    db.close()
+    throw error
+  }
+}
+
+/** Never run upgrade SQL against a populated live database. Before publication
+ * a crash leaves the old version authoritative. After it, startup opens the new one. */
+export function openDatabase(path: string, migrations: string[] = MIGRATIONS): Db {
+  const existing = path !== ':memory:' && prepareDatabasePath(path)
+  const db = connect(path)
+  try {
+    if (!existing) {
+      transaction(db, () => migrate(db, migrations))
+      return db
     }
+    if (schemaVersion(db) >= migrations.length) {
+      migrate(db, migrations)
+      return db
+    }
+    const backup = createVerifiedBackup(db, path)
+    db.close()
+    restoreVerifiedBackup(backup, staged => {
+      migrate(staged, migrations)
+      if (schemaVersion(staged) !== migrations.length) throw new Error('Database upgrade did not complete.')
+    })
+    return connect(path)
+  } catch (error) {
+    if (db.isOpen) db.close()
     throw error
   }
 }
@@ -77,8 +82,12 @@ export function transaction<T>(db: Db, fn: () => T): T {
     db.exec(`release ${name}`)
     return result
   } catch (err) {
-    db.exec(`rollback to ${name}`)
-    db.exec(`release ${name}`)
+    // SQLITE_FULL and some I/O errors roll back the entire transaction.
+    // Do not hide the original error behind a missing savepoint.
+    if (db.isTransaction) {
+      db.exec(`rollback to ${name}`)
+      db.exec(`release ${name}`)
+    }
     throw err
   }
 }

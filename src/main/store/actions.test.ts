@@ -42,12 +42,17 @@ describe('action persistence compatibility', () => {
     const path = join(dir, 'test.db'); const old = new DatabaseSync(path)
     try {
       transaction(old, () => migrate(old, MIGRATIONS.slice(0, -1)))
-      old.exec('pragma foreign_keys = off')
+      old.exec(`insert into bots(id,name,handle,avatar,model,created_at,updated_at)
+        values ('b','Test','test','{}','{}',1,1);
+        insert into conversations(id,kind,bot_ids,last_entry_at,created_at,updated_at)
+        values ('c','dm','["b"]',1,1,1)`)
       old.prepare("insert into bot_context(conversation_id,bot_id,last_seen_seq,summary,summarized_up_to_seq,engine_session_id) values ('c','b',7,'sum',3,'sess-old')").run()
+      expect(old.prepare('pragma foreign_key_check').all()).toEqual([])
     } finally { old.close() }
     const store = openStore(path, { homeDir: dir })
     try {
       expect(schemaVersion(store.db)).toBe(MIGRATIONS.length)
+      expect(store.db.prepare('pragma foreign_key_check').all()).toEqual([])
       expect(store.botContext.get('c', 'b')).toEqual({
         conversationId: 'c', botId: 'b', lastSeenSeq: 7, summary: 'sum', summarizedUpToSeq: 3, engineSessionId: 'sess-old'
       })

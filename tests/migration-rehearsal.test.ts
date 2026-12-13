@@ -563,14 +563,13 @@ describe('migration rehearsal (disposable data)', { timeout: DISK_TIMEOUT }, () 
     } finally {
       close.mockRestore()
     }
-    // The first upgrade committed. Replacing it with the version 1 backup
-    // while SQLite still owned the files would be unsafe.
+    // Upgrade SQL must not run until the live connection is safely closed.
     const check = track(new DatabaseSync(path, { readOnly: true }))
-    expect(schemaVersion(check)).toBe(2)
+    expect(schemaVersion(check)).toBe(1)
     assertClean(check)
   })
 
-  it('restores the verified backup when a migration fails, leaving the database byte-for-byte untouched', () => {
+  it('keeps the live file byte-for-byte untouched when a later staged migration fails', () => {
     const path = join(dir, 'failing.db')
     const db = build(path, LATEST - 1)
     const before = snapshot(db, LATEST - 1)

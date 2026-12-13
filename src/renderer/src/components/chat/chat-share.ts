@@ -45,13 +45,72 @@ export async function readShareSnapshot(conversationId: string, read: PageReader
   throw new Error('This chat is too large for one share draft. Copy the messages you need from the conversation instead.')
 }
 
+const credentialName = /(?:api[_ -]?key|access[_ -]?token|refresh[_ -]?token|client[_ -]?secret|password)/
+const credentialLabel = new RegExp('^' + credentialName.source + '[=:]?$', 'i')
+const assignment = new RegExp(
+  String.raw`\b(_*${credentialName.source}[*_~\x60"']*\s*[=:](?:[*_~\x60]+(?=\s))?\s*)(?:\[credential removed\]|"[^"]+"|'[^']+'|\x60[^\x60\n]+\x60|[^\s,;]+)`, 'gi'
+)
+
+const maskAssignments = (text: string) => text.replace(assignment, '$1[credential removed]')
+const divider = /^\|?\s*:?-+:?(?:\s*\|\s*:?-+:?)*\s*\|?$/
+
+// Keep the Markdown grid editable. Handle both "Field | Value" rows and named
+// columns, where the separator immediately below the header identifies a table.
+function maskCredentialCells(text: string): string {
+  if (!text.includes('|')) return maskAssignments(text)
+  const lines = text.split('\n')
+  const output: string[] = []
+  const columns = new Set<number>()
+  let inTable = false
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!
+    if (!line.includes('|')) {
+      columns.clear()
+      inTable = false
+      // Preserve assignments that wrap onto the next line outside a grid.
+      const start = i
+      while (i + 1 < lines.length && !lines[i + 1]!.includes('|')) i++
+      output.push(maskAssignments(lines.slice(start, i + 1).join('\n')))
+      continue
+    }
+    // Dashes in the body are data or another divider. They cannot turn the
+    // preceding row into a new header and clear the protected columns.
+    const next = lines[i + 1] ?? ''
+    const header = !inTable && next.includes('|') && divider.test(next.trim())
+    if (header) inTable = true
+    const cells = line.split(/(?<!\\)\|/)
+    const start = cells[0]!.trim() ? 0 : 1
+    const end = cells.at(-1)!.trim() ? cells.length : cells.length - 1
+    let maskNext = false
+    for (let j = start; j < end; j++) {
+      const cell = cells[j]!
+      const value = cell.trim()
+      const label = credentialLabel.test(value.replace(/[*_~\x60"']/g, ''))
+      if (header) {
+        if (label) columns.add(j - start)
+      } else if (value && (maskNext || columns.has(j - start))) {
+        cells[j] = cell.replace(value, '[credential removed]')
+      }
+      maskNext = label
+    }
+    // An unquoted assignment can contain a literal pipe in ordinary prose.
+    // Only split it at cell boundaries inside a table or explicit grid row.
+    output.push(inTable || (start === 1 && end < cells.length && end > 1)
+      ? cells.map(maskAssignments).join('|')
+      : maskAssignments(cells.join('|')))
+    if (header) output.push(lines[++i]!) // Leave the separator row untouched.
+  }
+  return output.join('\n')
+}
+
 /** Best-effort masking, never a promise that arbitrary private text is safe to share. */
 export function maskShareCredentials(text: string): string {
-  return text
+  // Remove whole blocks before a table replacement can hide their delimiters.
+  const masked = text
     .replace(/-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----[\s\S]*?-----END (?:[A-Z]+ )?PRIVATE KEY-----/g, '[private key removed]')
     .replace(/\b(?:sk-(?:proj-|ant-)?[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|AIza[A-Za-z0-9_-]{30,}|xox[baprs]-[A-Za-z0-9-]{16,})\b/g, '[credential removed]')
     .replace(/\bBearer\s+[A-Za-z0-9._~+\/-]{8,}={0,2}/gi, 'Bearer [credential removed]')
-    .replace(/\b((?:api[_ -]?key|access[_ -]?token|refresh[_ -]?token|client[_ -]?secret|password)["']?\s*[=:]\s*)(?:\[credential removed\]|"[^"]+"|'[^']+'|[^\s,;]+)/gi, '$1[credential removed]')
+  return maskCredentialCells(masked)
 }
 
 const oneLine = (text: string) => text.replace(/[\r\n]+/g, ' ').trim()
@@ -75,7 +134,7 @@ export function summarySendRequest(conv: Conversation, responder: Bot, messages:
 }
 
 export function shareFileName(title: string): string {
-  return `faibots-${title.replace(/[^\p{L}\p{N}\s_-]/gu, '').trim().replace(/\s+/g, '-').slice(0, 80) || 'conversation'}.md`
+  return `faibots-${maskShareCredentials(title).replace(/[^\p{L}\p{N}\s_-]/gu, '').trim().replace(/\s+/g, '-').slice(0, 80) || 'conversation'}.md`
 }
 
 export function saveShareMarkdown(title: string, text: string): void {
