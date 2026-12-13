@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import type { WindowMenuBridge } from '../shared/window-menu'
+import type { VoiceBridge } from '../shared/voice'
 import {
   EVENT_CHANNELS,
   INVOKE_CHANNELS,
@@ -27,6 +28,13 @@ const bridge: FaiBotsBridge = {
 // Generated-page frames never receive the privileged bridge, even if frame preferences change.
 if (process.isMainFrame) contextBridge.exposeInMainWorld('faibots', bridge)
 if (process.isMainFrame && process.platform==='win32') {
+  const voice: VoiceBridge = {
+    languages: () => ipcRenderer.invoke('voice:languages'),
+    transcribe: (samples, locale) => ipcRenderer.invoke('voice:transcribe', samples, locale),
+    send: message => ipcRenderer.invoke('voice:send', message),
+    cancel: () => ipcRenderer.invoke('voice:cancel')
+  }
+  contextBridge.exposeInMainWorld('faiVoice', voice)
   const menu:WindowMenuBridge = {
     open: (menu,x,y)=>ipcRenderer.invoke('titlebar:menu',menu,x,y),
     onCommand: listener=>{

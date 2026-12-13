@@ -1,0 +1,171 @@
+import { act } from 'react'
+import type { Root } from 'react-dom/client'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import type { VoiceBridge } from '@shared/voice'
+import { installTestDom } from '../chat/test-dom'
+import { VoiceControl } from './VoiceControl'
+import { openMicrophone, playReply } from './audio'
+
+vi.mock('./audio', () => ({ openMicrophone: vi.fn(), playReply: vi.fn() }))
+const api = { languages: vi.fn(), transcribe: vi.fn(), send: vi.fn(), cancel: vi.fn() } satisfies VoiceBridge
+const finish = vi.fn()
+let host: HTMLElement, root: Root
+let focused: boolean
+const listeners = new Map<string, (event: object) => void>()
+
+function render(blocked = '') {
+  return act(async () => root.render(<VoiceControl api={api} host={host} conversationId="chat" blocked={blocked} />))
+}
+function press(name: string, extra = {}) {
+  return act(async () => listeners.get(name)?.({
+    code: 'Space', ctrlKey: true, isTrusted: true, preventDefault() {}, stopPropagation() {}, ...extra
+  }))
+}
+function button(label: string) {
+  return [...document.body.querySelectorAll('button')].find(node =>
+    node.getAttribute('aria-label') === label || node.textContent === label)!
+}
+function click(label: string) {
+  return act(async () => { button(label).dispatchEvent(new MouseEvent('click', { bubbles: true })) })
+}
+async function enable(autoSend = false) {
+  await click('Talk to fai')
+  if (autoSend) await click('Send on release')
+  await click('Enable voice')
+}
+
+beforeEach(async () => {
+  vi.resetAllMocks()
+  const doc = installTestDom()
+  const create = doc.createElement.bind(doc)
+  vi.spyOn(doc, 'createElement').mockImplementation(tag => {
+    const node = create(tag)
+    if (tag === 'select') Object.defineProperty(node, 'options', { get: () => node.querySelectorAll('option') })
+    return node
+  })
+  focused = true
+  Object.assign(document, { hasFocus: () => focused })
+  vi.stubGlobal('localStorage', { getItem: () => null, setItem: vi.fn(), removeItem: vi.fn() })
+  Object.assign(window, {
+    addEventListener: (name: string, callback: (event: object) => void) => listeners.set(name, callback),
+    removeEventListener: (name: string) => listeners.delete(name)
+  })
+  api.languages.mockResolvedValue([{ locale: 'en-US', label: 'English', canSpeak: true }])
+  api.send.mockResolvedValue({ kind: 'audio', samples: new ArrayBuffer(8) })
+  api.cancel.mockResolvedValue(undefined)
+  api.transcribe.mockResolvedValue({ text: 'Good morning', confidence: 0.95 })
+  vi.mocked(openMicrophone).mockResolvedValue({ finish })
+  finish.mockResolvedValue(new ArrayBuffer(20000))
+  host = document.createElement('div')
+  document.body.appendChild(host)
+  const { createRoot } = await import('react-dom/client')
+  root = createRoot(host)
+  await render()
+})
+
+afterEach(async () => {
+  await act(async () => root.unmount())
+  host.parentNode?.removeChild(host)
+  listeners.clear()
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+  vi.useRealTimers()
+})
+
+it('starts off, ignores repeated presses and waits for review before sending a spoken message', async () => {
+  await press('keydown')
+  expect(openMicrophone).not.toHaveBeenCalled()
+  expect(api.languages).not.toHaveBeenCalled()
+  await enable()
+  await press('keydown')
+  await press('keydown', { repeat: true })
+  expect(openMicrophone).toHaveBeenCalledOnce()
+  expect(host.textContent).toContain('Release to review')
+  await press('keyup', { code: 'ControlLeft', key: 'Control' })
+  await press('keyup')
+  expect(finish).toHaveBeenCalledOnce()
+  expect(api.send).not.toHaveBeenCalled()
+  expect(host.textContent).toContain('Review your message')
+  await click('Send to fai')
+  expect(api.send).toHaveBeenCalledExactlyOnceWith({
+    conversationId: 'chat', text: 'Good morning', locale: 'en-US', readAloud: true
+  })
+  expect(playReply).toHaveBeenCalledOnce()
+  await click('Voice settings')
+  await click('Turn off voice')
+  await press('keydown')
+  expect(openMicrophone).toHaveBeenCalledOnce()
+})
+
+it('only auto-sends confident speech with explicit opt-in, and can interrupt the answer', async () => {
+  await enable(true)
+  vi.mocked(playReply).mockImplementationOnce((_samples, signal) =>
+    new Promise<void>(resolve => signal.addEventListener('abort', () => resolve())))
+  await press('keydown')
+  expect(host.textContent).toContain('Release to send')
+  await press('keyup')
+  expect(api.send).toHaveBeenCalledOnce()
+  expect(host.textContent).toContain('speaking')
+  await press('keydown')
+  expect(vi.mocked(playReply).mock.calls[0]![1].aborted).toBe(true)
+  api.transcribe.mockResolvedValueOnce({ text: 'Maybe', confidence: 0.3 })
+  await press('keyup')
+  expect(host.textContent).toContain('Check the message')
+  expect(api.send).toHaveBeenCalledOnce()
+})
+
+it('does not capture in a hidden window, from synthetic input, or over a typed draft', async () => {
+  await enable(true)
+  focused = false
+  await press('keydown')
+  await press('keyup')
+  focused = true
+  await press('keydown', { isTrusted: false })
+  await render('Clear your draft')
+  await press('keydown')
+  await press('keyup')
+  expect(openMicrophone).not.toHaveBeenCalled()
+  expect(host.textContent).toContain('Clear your draft')
+})
+
+it('cancels the microphone on blur, Escape and timeout without sending', async () => {
+  await enable(true)
+  vi.useFakeTimers()
+  await press('keydown')
+  await press('blur')
+  expect(vi.mocked(openMicrophone).mock.calls[0]![0].aborted).toBe(true)
+  await press('keydown')
+  await press('keydown', { key: 'Escape', code: 'Escape' })
+  expect(vi.mocked(openMicrophone).mock.calls[1]![0].aborted).toBe(true)
+  await press('keyup')
+  await press('keydown')
+  await act(async () => { vi.advanceTimersByTime(30_000) })
+  expect(host.textContent).toContain('cancelled')
+  expect(vi.mocked(openMicrophone).mock.calls[2]![0].aborted).toBe(true)
+  await press('keyup')
+  expect(api.transcribe).not.toHaveBeenCalled()
+  expect(api.send).not.toHaveBeenCalled()
+})
+
+it('drops a late transcript after navigation and a denied microphone offers help', async () => {
+  await enable(true)
+  vi.mocked(openMicrophone).mockRejectedValueOnce(new DOMException('', 'NotAllowedError'))
+  await press('keydown')
+  await press('keyup')
+  expect(host.textContent).toContain('Windows Settings')
+  let complete!: (reply: object) => void
+  api.transcribe.mockImplementationOnce(() => new Promise(resolve => { complete = resolve }))
+  await press('keydown')
+  await press('keyup')
+  await act(async () => root.render(null))
+  await act(async () => { complete({ text: 'Delayed transcript', confidence: 1 }) })
+  expect(api.send).not.toHaveBeenCalled()
+})
+
+it('never starts capture or enables the shortcut without a desktop recognizer', async () => {
+  api.languages.mockResolvedValueOnce([])
+  await click('Talk to fai')
+  expect(button('Enable voice').hasAttribute('disabled')).toBe(true)
+  expect(document.body.textContent).toContain('No desktop speech')
+  expect(openMicrophone).not.toHaveBeenCalled()
+})

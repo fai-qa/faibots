@@ -19,6 +19,7 @@ import { knowledgeProposalTool } from './knowledge/tool'
 import { createContextCapture } from './platform/context-capture'
 import { createSkillReviewService } from './skills/review'
 import { installMeetingCapture } from './platform/meeting-capture'
+import { installVoice } from './voice/window'
 import { createPluginService } from './plugins/service'
 import { createMeetingService } from './meetings/service'
 import { createMarketplaceHandoff } from './marketplace/service'
@@ -27,6 +28,7 @@ import { installMarketplaceProtocol } from './marketplace/protocol'
 import { registerHtmlPreviewScheme, installHtmlPreviewProtocol, installHtmlPreviewWindow } from './platform/html-preview'
 
 let mainWindow: BrowserWindow | null = null
+let voice: ReturnType<typeof installVoice> | undefined
 let services: Services | undefined
 let onBusEvent: EventBus['emit'] | undefined
 let tray: TrayController | undefined
@@ -83,6 +85,7 @@ function createWindow(): BrowserWindow {
   })
 
   installMeetingCapture(win)
+  if (process.platform === 'win32' && services) voice = installVoice(win, services)
   if (process.platform === 'win32') installWindowsTitleBar(win,windowTheme,quitApp)
   installHtmlPreviewWindow(win)
   win.webContents.on('did-start-loading', () => marketplace.rendererUnavailable())
@@ -237,6 +240,7 @@ function startServices(): Services {
     }
   })
   onBusEvent = (channel, payload) => {
+    voice?.onEvent(channel, payload)
     notifier.onEvent(channel, payload)
     companion?.onEvent(channel, payload)
     if (channel === 'settings:changed') applyBackgroundSettings(all, (payload as { settings: AppSettings }).settings)
@@ -266,6 +270,8 @@ async function shutdown(): Promise<void> {
   const s = services
   if (!s) return
   services = undefined
+  voice?.cancel()
+  voice = undefined
   companion?.dispose(); companion = undefined
   app.once('will-quit', () => {
     try {
