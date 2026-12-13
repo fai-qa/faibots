@@ -14,7 +14,11 @@ const root = resolve(__dirname, '..')
 const modelId = 'business-ui-fixture'
 const summaryText = 'Fixture summary: approve the launch checklist; Maya owns the next review.'
 const userText = 'Review the fictional launch checklist. Maya owns the next review.'
-const privateFields = '**API key**: SYNTHETIC_ONLY\n\n| Field | Value |\n| --- | --- |\n|password|SYNTHETIC_ONLY|'
+const privateFields = [
+  '**API key**: SYNTHETIC_ONLY', '', '| Field | Value |', '| --- | --- |', '|password|SYNTHETIC_ONLY|',
+  '|**API key**:SYNTHETIC_ONLY|Retained|', '', '|Team|Password|', '|---|---|',
+  '|East|SYNTHETIC_ONLY|', '|-|-|', '|West|SYNTHETIC_ONLY|'
+].join('\n')
 const replyText = 'The fictional checklist is ready for review. api_key=fixture-private-value\n\n' + privateFields
 const draftText = 'UNSENT_DRAFT_KEEP_ME: ask about the launch date.'
 const storageKey = 'faibots.ui.v1'
@@ -222,7 +226,7 @@ function runDesktop() {
           await fill(replySelector, '# Team review\n\nEdited agenda. api_key=fixture-private-value\n\n~~Reject budget~~ Approve budget\n\n| Region | Orders |\n| --- | --- |\n| Doha | 57 |\n\n' + privateFields)
           await require('./fixtures/office-export.cjs').verifyFiles({
             view, evaluate, dir: profile, click: name => click(name, shareDialog)
-          }, 'offline-reply', ['Edited agenda', 'Doha', '57', 'credential removed', '[deleted Reject budget]', 'Approve budget'],
+          }, 'offline-reply', ['Edited agenda', 'Doha', '57', 'credential removed', '[deleted Reject budget]', 'Approve budget', 'Retained', 'West'],
           /INTERNAL_TOOL_ONLY|SYSTEM_EVENT_ONLY|HIDDEN_METADATA_ONLY|ATTACHMENT_ONLY|fixture-private-value|UNSENT_DRAFT_KEEP_ME|fictional checklist|SYNTHETIC_ONLY/)
           assert.equal(await requestCount(), 0, 'Export must work before connecting a provider')
           await closeShare()

@@ -51,20 +51,36 @@ const assignment = new RegExp(
   String.raw`\b(_*${credentialName.source}[*_~\x60"']*\s*[=:](?:[*_~\x60]+(?=\s))?\s*)(?:\[credential removed\]|"[^"]+"|'[^']+'|\x60[^\x60\n]+\x60|[^\s,;]+)`, 'gi'
 )
 
+const maskAssignments = (text: string) => text.replace(assignment, '$1[credential removed]')
+const divider = /^\|?\s*:?-+:?(?:\s*\|\s*:?-+:?)*\s*\|?$/
+
 // Keep the Markdown grid editable. Handle both "Field | Value" rows and named
 // columns, where the separator immediately below the header identifies a table.
 function maskCredentialCells(text: string): string {
-  if (!text.includes('|')) return text
+  if (!text.includes('|')) return maskAssignments(text)
   const lines = text.split('\n')
+  const output: string[] = []
   const columns = new Set<number>()
+  let inTable = false
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!
-    if (!line.includes('|')) { columns.clear(); continue }
+    if (!line.includes('|')) {
+      columns.clear()
+      inTable = false
+      // Preserve assignments that wrap onto the next line outside a grid.
+      const start = i
+      while (i + 1 < lines.length && !lines[i + 1]!.includes('|')) i++
+      output.push(maskAssignments(lines.slice(start, i + 1).join('\n')))
+      continue
+    }
+    // Dashes in the body are data or another divider. They cannot turn the
+    // preceding row into a new header and clear the protected columns.
+    const next = lines[i + 1] ?? ''
+    const header = !inTable && next.includes('|') && divider.test(next.trim())
+    if (header) inTable = true
     const cells = line.split(/(?<!\\)\|/)
     const start = cells[0]!.trim() ? 0 : 1
     const end = cells.at(-1)!.trim() ? cells.length : cells.length - 1
-    const header = /^\|?\s*:?-+:?(?:\s*\|\s*:?-+:?)+\s*\|?$/.test(lines[i + 1]?.trim() ?? '')
-    if (header) columns.clear()
     let maskNext = false
     for (let j = start; j < end; j++) {
       const cell = cells[j]!
@@ -77,10 +93,14 @@ function maskCredentialCells(text: string): string {
       }
       maskNext = label
     }
-    lines[i] = cells.join('|')
-    if (header) i++ // Leave the separator row untouched.
+    // An unquoted assignment can contain a literal pipe in ordinary prose.
+    // Only split it at cell boundaries inside a table or explicit grid row.
+    output.push(inTable || (start === 1 && end < cells.length && end > 1)
+      ? cells.map(maskAssignments).join('|')
+      : maskAssignments(cells.join('|')))
+    if (header) output.push(lines[++i]!) // Leave the separator row untouched.
   }
-  return lines.join('\n')
+  return output.join('\n')
 }
 
 /** Best-effort masking, never a promise that arbitrary private text is safe to share. */
@@ -90,7 +110,7 @@ export function maskShareCredentials(text: string): string {
     .replace(/-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----[\s\S]*?-----END (?:[A-Z]+ )?PRIVATE KEY-----/g, '[private key removed]')
     .replace(/\b(?:sk-(?:proj-|ant-)?[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|AIza[A-Za-z0-9_-]{30,}|xox[baprs]-[A-Za-z0-9-]{16,})\b/g, '[credential removed]')
     .replace(/\bBearer\s+[A-Za-z0-9._~+\/-]{8,}={0,2}/gi, 'Bearer [credential removed]')
-  return maskCredentialCells(masked).replace(assignment, '$1[credential removed]')
+  return maskCredentialCells(masked)
 }
 
 const oneLine = (text: string) => text.replace(/[\r\n]+/g, ' ').trim()

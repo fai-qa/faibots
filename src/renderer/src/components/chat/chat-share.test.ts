@@ -105,6 +105,20 @@ describe('reviewable chat shares', () => {
     expect(shareFileName('**API key**: SYNTHETIC_ONLY')).not.toContain('SYNTHETIC_ONLY')
   })
 
+  it('keeps sensitive columns masked across repeated dividers and preserves nearby data', () => {
+    const text = [
+      '|Team|Password|Count|', '|---|---|---|', '|Team A|FIRST_ONLY|1|', '|-|-|-|',
+      '|Team B|SECOND_ONLY|2|', '|---|---|---|', '|Team C|THIRD_ONLY|3|',
+      '', 'Field|Count', '---|---', '**API key**:VALUE_ONLY|27', '__password__=WORD_ONLY|42',
+      '', '|**API key**:TEST_ONLY|45|', '', 'password=TOKEN_ONLY|TAIL_ONLY',
+      '', 'API key:', 'WRAPPED_ONLY'
+    ].join('\n')
+    const masked = maskShareCredentials(text)
+    expect(masked).not.toContain('_ONLY')
+    for (const n of [1, 2, 3, 27, 42, 45]) expect(masked).toContain('[credential removed]|' + n)
+    expect(maskShareCredentials(masked)).toBe(masked)
+  })
+
   it('builds a user-reviewed summary prompt from only the chosen messages', () => {
     const prompt = summaryPrompt([{ id: 'selected', seq: 2, speaker: 'fai', text: 'Two open decisions' }])
     expect(prompt).toContain('Two open decisions')

@@ -68,7 +68,9 @@ describe('offline review exports', () => {
   it('retains deletion meaning and masks Markdown credentials in the print model and all Office packages', async () => {
     const doc = fromMarkdown([
       '# Decision', '', '**API key**: SYNTHETIC_ONLY', '', '~~Reject budget~~ Approve budget',
-      '', '| Field | Value |', '| --- | --- |', '|password|SYNTHETIC_ONLY|'
+      '', '| Field | Value |', '| --- | --- |', '|password|SYNTHETIC_ONLY|',
+      '|**API key**:SYNTHETIC_ONLY|Retained|', '', '|Place|Password|', '|---|---|',
+      '|East|SYNTHETIC_ONLY|', '|-|-|', '|West|SYNTHETIC_ONLY|'
     ].join('\n'))
     const contents = [JSON.stringify(doc)]
     for (const file of [await createWord(doc), createWorkbook(doc), await createSlides(doc)]) {
@@ -77,6 +79,7 @@ describe('offline review exports', () => {
     }
     for (const text of contents) {
       expect(text).not.toContain('SYNTHETIC_ONLY')
+      expect(text).toContain('Retained')
       expect(text).toContain('[deleted Reject budget]')
       expect(text).toContain('Approve budget')
       expect(text.match(/\[credential removed\]/g)?.length).toBeGreaterThanOrEqual(2)
