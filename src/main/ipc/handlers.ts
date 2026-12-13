@@ -38,6 +38,9 @@ type HandlerTable = { [C in InvokeChannel]: Handler<C> }
 
 export function buildHandlers(s: Services, getWindow: () => BrowserWindow | null): HandlerTable {
   const emitBots = () => s.bus.emit('bots:changed', { bots: s.store.bots.list() })
+  // An omitted selection from any renderer must never mean "all connections".
+  const reviewed = (options: InvokeMap['bots:import-recipe']['req']['options']) =>
+    ({ ...options, connectorNames: options?.connectorNames ?? [] })
   const pendingModelChanges = new Map<string, symbol>()
   let defaultModelChange = 0
 
@@ -69,7 +72,11 @@ export function buildHandlers(s: Services, getWindow: () => BrowserWindow | null
     'marketplace:review': ({ id }) => s.marketplace!.reviewRecipe(id),
     'marketplace:pending': () => s.marketplace!.pending(),
     'marketplace:dismiss': ({ token }) => s.marketplace!.dismiss(token),
-    'marketplace:import': ({ token, options }) => s.marketplace!.importRecipe(token, options),
+    'marketplace:import': ({ token, options }) => {
+      const bot = s.marketplace!.importRecipe(token, reviewed(options))
+      if (options?.includeRoutines) s.bus.emit('routines:changed', { botId: bot.id })
+      return bot
+    },
     'knowledge:list': ({ botId }) => s.knowledge!.list(botId),
     'knowledge:propose': ({ botId, change }) => s.knowledge!.propose(botId, change),
     'knowledge:decide': req => s.knowledge!.decide(req),
@@ -164,8 +171,9 @@ export function buildHandlers(s: Services, getWindow: () => BrowserWindow | null
     'bots:preview-recipe': ({ recipe }) => s.recipes.previewRecipe(recipe),
     'bots:export-recipe': ({ id, options }) => s.recipes.exportRecipe(id, options),
     'bots:import-recipe': ({ recipe, options }) => {
-      const bot = s.recipes.importRecipe(recipe, options)
+      const bot = s.recipes.importRecipe(recipe, reviewed(options))
       emitBots()
+      if (options?.includeRoutines) s.bus.emit('routines:changed', { botId: bot.id })
       return bot
     },
 

@@ -71,6 +71,70 @@ it('leaves routines out by default and sends the choice only after explicit sele
   expect(mocks.invoke).toHaveBeenLastCalledWith('marketplace:import', { token: request.token, options: { connectorNames: [], includeRoutines: true } })
 })
 
+it('reviews a local connection again without silently selecting its replacement', async () => {
+  const preview = { ...request.preview, connectors: [{ name: 'Reports', status: 'available' as const, review: 'first-review' }] }
+  const refreshed = { ...preview, connectors: [{ ...preview.connectors[0]!, review: 'second-review' }] }
+  const close = vi.fn()
+  mocks.invoke.mockResolvedValueOnce(preview).mockRejectedValueOnce(new Error('Refresh connections and choose again.'))
+    .mockResolvedValueOnce(refreshed)
+  await act(async () => root.render(<RecipeImportDialog onClose={close} />))
+  const fileInput = [...document.body.querySelectorAll('input')].find(node => node.type === 'file')!
+  const file = { size: 10, text: async () => JSON.stringify(preview.recipe) }
+  Object.defineProperty(fileInput, 'files', { value: [file] })
+  await act(async () => fileInput.dispatchEvent(new Event('change', { bubbles: true })))
+  const connection = () => [...document.body.querySelectorAll('label')].find(label => label.textContent?.includes('Reports'))!.querySelector('input')!
+  expect(connection().checked).toBe(false)
+  await act(async () => { const input = connection(); input.checked = true; input.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
+  expect(connection().checked).toBe(true)
+  await selectRoutines()
+  await click('Create bot')
+  expect(mocks.invoke).toHaveBeenLastCalledWith('bots:import-recipe', { recipe: preview.recipe,
+    options: { connectorNames: ['Reports'], connectorReviews: ['first-review'], includeRoutines: true } })
+  expect(close).not.toHaveBeenCalled()
+  expect(mocks.openBot).not.toHaveBeenCalled()
+  expect(document.body.textContent).toContain('Refresh connections and choose again.')
+  await click('Refresh connections')
+  expect(mocks.invoke).toHaveBeenLastCalledWith('bots:preview-recipe', { recipe: preview.recipe })
+  expect(connection().checked).toBe(false)
+  expect(routineChoice().checked).toBe(true)
+  expect(document.body.textContent).not.toMatch(/first-review|second-review/)
+  await act(async () => { const input = connection(); input.checked = true; input.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
+  await click('Create bot')
+  expect(mocks.invoke).toHaveBeenLastCalledWith('bots:import-recipe', { recipe: preview.recipe,
+    options: { connectorNames: ['Reports'], connectorReviews: ['second-review'], includeRoutines: true } })
+  expect(close).toHaveBeenCalledOnce()
+})
+
+it('sends only the selected marketplace connection reviews', async () => {
+  const preview = { ...request.preview, connectors: [
+    { name: 'Reports', status: 'available' as const, review: 'reports-review' },
+    { name: 'Calendar', status: 'available' as const, review: 'calendar-review' },
+    { name: 'Off', status: 'disabled' as const }
+  ] }
+  await act(async () => root.render(<RecipeImportDialog marketplace={{ ...request, preview }} onClose={() => {}} />))
+  const reports = [...document.body.querySelectorAll('label')].find(label => label.textContent?.includes('Reports'))!.querySelector('input')!
+  const calendar = [...document.body.querySelectorAll('label')].find(label => label.textContent?.includes('Calendar'))!.querySelector('input')!
+  expect(reports.checked).toBe(false)
+  expect(calendar.checked).toBe(false)
+  await act(async () => { calendar.checked = true; calendar.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
+  await click('Create bot')
+  expect(mocks.invoke).toHaveBeenLastCalledWith('marketplace:import', { token: request.token,
+    options: { connectorNames: ['Calendar'], connectorReviews: ['calendar-review'] } })
+})
+
+it('can refresh again after all local connections disappear, without silently granting new access', async () => {
+  const preview = { ...request.preview, connectors: [{ name: 'Reports', status: 'available' as const, review: 'previous' }] }
+  mocks.invoke.mockResolvedValueOnce({ ...preview, connectors: [] })
+    .mockResolvedValueOnce({ ...preview, connectors: [{ name: 'Notes', status: 'available', review: 'new' }] })
+  await act(async () => root.render(<RecipeImportDialog marketplace={{ ...request, preview }} onClose={() => {}} />))
+  await click('Refresh connections')
+  expect(document.body.textContent).toContain('No connectors selected.')
+  await click('Refresh connections')
+  expect(document.body.textContent).toContain('Notes')
+  await click('Create bot')
+  expect(mocks.invoke).toHaveBeenLastCalledWith('marketplace:import', { token: request.token, options: { connectorNames: [] } })
+})
+
 it('exports routine definitions only after selection and re-previews a changed choice', async () => {
   const bot = { id: 'fictional-bot', name: 'Fictional bot', handle: 'fictional' } as Bot
   await act(async () => root.render(<RecipeExportDialog bot={bot} onClose={() => {}} />))

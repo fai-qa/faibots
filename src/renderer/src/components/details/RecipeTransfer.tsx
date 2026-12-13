@@ -98,11 +98,11 @@ export function RecipeImportDialog({ onClose, onImported, marketplace, closing, 
   closing?: boolean; externalError?: string
 }) {
   const [preview, setPreview] = useState<RecipePreview | undefined>(marketplace?.preview)
-  const [options, setOptions] = useState<RecipeTransferOptions>(() => marketplace
-    ? { connectorNames: marketplace.preview.connectors.filter(c => c.status === 'available').map(c => c.name) } : {})
+  const [options, setOptions] = useState<RecipeTransferOptions>({ connectorNames: [] })
   const [working, setBusy] = useState(false)
   const busy = working || !!closing
   const [error, setError] = useState('')
+  const [connectionsRefreshed, setConnectionsRefreshed] = useState(false)
   const generation = useRef(0)
   const pending = useRef(false)
   const close = () => { if (!pending.current) { generation.current++; onClose() } }
@@ -110,25 +110,48 @@ export function RecipeImportDialog({ onClose, onImported, marketplace, closing, 
     if (!file || pending.current) return
     pending.current = true
     const request = ++generation.current
-    setBusy(true); setError(''); setPreview(undefined); setOptions({})
+    setBusy(true); setError(''); setPreview(undefined); setOptions({}); setConnectionsRefreshed(false)
     try {
       if (file.size > MAX_RECIPE_BYTES) throw new Error('Bot files must be 5 MB or smaller.')
       const input: unknown = JSON.parse(await file.text())
       const next = await invoke('bots:preview-recipe', { recipe: input })
       if (request !== generation.current) return
       setPreview(next)
-      setOptions({ connectorNames: next.connectors.filter(c => c.status === 'available').map(c => c.name) })
+      setOptions({ connectorNames: [] })
     } catch (err) { if (request === generation.current) setError(errorMessage(err)) }
     finally { if (request === generation.current) { pending.current = false; setBusy(false) } }
+  }
+  const refreshConnections = async () => {
+    if (!preview || pending.current || closing) return
+    pending.current = true
+    setBusy(true); setError(''); setConnectionsRefreshed(false)
+    try {
+      const next = await invoke('bots:preview-recipe', { recipe: preview.recipe })
+      setPreview({ ...next, example: preview.example })
+      const choices: RecipeTransferOptions = { ...options, connectorNames: [] }
+      if (options.permissionOverrides) {
+        choices.permissionOverrides = { ...options.permissionOverrides }
+        for (const p of next.permissions) if (p.locked) choices.permissionOverrides[p.toolName] = 'never'
+      }
+      setOptions(choices)
+      setConnectionsRefreshed(true)
+    } catch (err) { setError(errorMessage(err)) }
+    finally { pending.current = false; setBusy(false) }
   }
   const importRecipe = async (withExample = false) => {
     if (!preview || pending.current || closing) return
     pending.current = true
     setBusy(true); setError('')
     try {
+      const reviews = options.connectorNames?.map(name => {
+        const connector = preview.connectors.find(c => c.name === name)
+        if (!connector?.review) throw new Error('Refresh connections and select the ones this bot can use.')
+        return connector.review
+      })
+      const choices = reviews?.length ? { ...options, connectorReviews: reviews } : options
       const bot = marketplace
-        ? await invoke('marketplace:import', { token: marketplace.token, options })
-        : await invoke('bots:import-recipe', { recipe: preview.recipe, options })
+        ? await invoke('marketplace:import', { token: marketplace.token, options: choices })
+        : await invoke('bots:import-recipe', { recipe: preview.recipe, options: choices })
       toast(`Added ${bot.name} to your workspace.`, 'success')
       onImported?.(bot); onClose()
       if (withExample && preview.example) void openBot(bot.id, preview.example.prompt)
@@ -159,6 +182,11 @@ export function RecipeImportDialog({ onClose, onImported, marketplace, closing, 
           {preview.connectors.map(c => <label key={c.name} className="flex items-center gap-2"><input type="checkbox" disabled={c.status !== 'available'} checked={options.connectorNames?.includes(c.name) ?? false}
             onChange={e => setOptions({ ...options, connectorNames: e.target.checked ? [...(options.connectorNames ?? []), c.name] : options.connectorNames?.filter(name => name !== c.name) })} />
             <span className="min-w-0 break-words">{c.name} · {c.status}</span></label>)}
+          {(preview.connectors.length > 0 || preview.recipe.connectorScope !== 'selected') &&
+            <Button size="sm" disabled={busy} onClick={() => void refreshConnections()}>Refresh connections</Button>}
+          {connectionsRefreshed && <p role="status" className="text-fg-3">{preview.connectors.length
+            ? 'Connections refreshed. Check changes in Settings before selecting the connections you trust.'
+            : 'No local connections found. You can create this bot without access.'}</p>}
         </fieldset>
         <fieldset disabled={busy} className="space-y-2 rounded-lg border border-line-soft p-3 text-[12.5px]"><legend className="px-1 font-medium">Permission changes</legend>
           {!preview.permissions.length && <p className="text-fg-3">This bot uses your workspace’s tool permissions.</p>}

@@ -30,6 +30,27 @@ function testWindow(): BrowserWindow {
 }
 
 describe('IPC handlers', () => {
+  it('never grants unselected recipe connections and refreshes imported routines', async () => {
+    const store = openStore(':memory:', { homeDir: tmpdir() })
+    try {
+      const bot = store.bots.create({ name: 'Test importer' })
+      const emit = vi.fn()
+      const importRecipe = vi.fn(() => bot)
+      const api = buildHandlers({ store, bus: { emit }, recipes: { importRecipe }, marketplace: { importRecipe } } as unknown as Services, () => null)
+      await api['bots:import-recipe']({ recipe: {} })
+      expect(importRecipe).toHaveBeenCalledWith({}, { connectorNames: [] })
+      for (const action of [
+        () => api['bots:import-recipe']({ recipe: {}, options: { includeRoutines: true } }),
+        () => api['marketplace:import']({ token: 'reviewed', options: { includeRoutines: true } })
+      ]) {
+        emit.mockClear()
+        await action()
+        expect(importRecipe).toHaveBeenLastCalledWith(expect.anything(), { includeRoutines: true, connectorNames: [] })
+        expect(emit).toHaveBeenCalledWith('routines:changed', { botId: bot.id })
+      }
+    } finally { store.close() }
+  })
+
   it('preserves the newest model choice when an older catalog check finishes later', async () => {
     const store = openStore(':memory:', { homeDir: tmpdir() })
     try {

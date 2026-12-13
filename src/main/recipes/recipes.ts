@@ -1,4 +1,5 @@
 // Recipes contain portable instructions, never provider credentials or connector configuration.
+import { createHash, createHmac, randomBytes } from 'node:crypto'
 import { z } from 'zod'
 import { marketplaceExample } from '../marketplace/catalog'
 import { AVATAR_SHAPES, BOT_COLORS, MAX_SKILL_CHARS, MAX_SKILLS_PER_BOT, MAX_ROUTINES_PER_BOT, MAX_ROUTINE_PROMPT_CHARS, MIN_ROUTINE_INTERVAL_MINUTES, type BotRecipe, type Id } from '@shared/domain'
@@ -10,6 +11,7 @@ import { MAX_SKILL_DESCRIPTION, slugifySkillName, uniqueName } from '../skills/n
 import type { PlatformSkillService } from '../skills/skills'
 
 const MAX_PROFILE_CHARS = 20_000
+const REVIEW_CONNECTIONS = 'A selected connection changed or needs review. Refresh connections and choose only available connectors you trust.'
 const LOCAL_TIME = /^([01]?\d|2[0-3]):([0-5]\d)$/
 // This scheduler uses the receiving computer's local wall clock. Reject timezone fields
 // rather than silently importing a time in a different zone. Strip outer runtime metadata.
@@ -57,6 +59,7 @@ const recipeSchema = z.object({
 const optionsSchema = z.object({
   includeProfileMemory: z.boolean().optional(), includeLogMemory: z.boolean().optional(), includeRoutines: z.boolean().optional(),
   connectorNames: z.array(z.string().min(1).max(200)).max(250).optional(),
+  connectorReviews: z.array(z.string().regex(/^[a-f0-9]{64}$/)).max(250).optional(),
   permissionOverrides: z.record(z.string().min(1).max(250), z.enum(['ask', 'never'])).optional()
 }).strict()
 
@@ -73,18 +76,30 @@ export function createRecipeService(deps: {
   store: Pick<Store, 'bots' | 'settings' | 'routines'>; memory: PlatformMemoryService; skills: PlatformSkillService; mcp: Pick<McpHost, 'list'>
 }): RecipeService {
   const { store, memory, skills, mcp } = deps
-  const previewRecipe = (input: unknown): RecipePreview => {
+  // Keep the key in this service. Neither connector IDs nor a guessable digest
+  // of private settings should cross the preview boundary.
+  const reviewKey = randomBytes(32)
+  const inspect = (input: unknown) => {
     const recipe = parseRecipe(input)
     const example = marketplaceExample(input, recipe.profile.name)
     const servers = mcp.list().map(s => s.server)
     const defaults = store.settings.get().toolPermissions
     const all = recipe.connectorScope === 'all' || (recipe.connectorScope === undefined && !recipe.mcpServers.length)
     const names = [...new Set((all ? servers : recipe.mcpServers).map(s => s.name))]
+    const recipeDigest = names.length ? createHash('sha256').update(JSON.stringify(recipe)).digest('hex') : ''
+    const available = new Map<string, { id: Id; review: string }>()
     const connectors: RecipePreview['connectors'] = names.map(name => {
       const matches = servers.filter(s => s.name.toLowerCase() === name.toLowerCase())
-      return { name, status: matches.length > 1 ? 'ambiguous' : !matches.length ? 'missing' : matches[0]!.enabled ? 'available' : 'disabled' }
+      if (matches.length > 1) return { name, status: 'ambiguous' }
+      const server = matches[0]
+      if (!server) return { name, status: 'missing' }
+      if (!server.enabled) return { name, status: 'disabled' }
+      // Include the local ID and configuration, even when two edits share a timestamp.
+      const review = createHmac('sha256', reviewKey).update(JSON.stringify([recipeDigest, name, server])).digest('hex')
+      available.set(name, { id: server.id, review })
+      return { name, status: 'available', review }
     })
-    return {
+    const preview: RecipePreview = {
       recipe, connectors, ...(example && { example }),
       memory: { profile: recipe.memory.filter(m => m.tier === 'profile').length, log: recipe.memory.filter(m => m.tier === 'log').length },
       permissions: Object.entries(recipe.toolPermissions ?? {}).map(([toolName, requested]) => ({ toolName, requested,
@@ -100,10 +115,11 @@ export function createRecipeService(deps: {
           'Times use this computer’s local time. Review every task for personal information, absolute file paths and commands that depend on another machine. Tokens, run history and prior acceptance evidence are excluded.'] : [])
       ]
     }
+    return { preview, available }
   }
 
   return {
-    previewRecipe,
+    previewRecipe: input => inspect(input).preview,
     exportRecipe(botId: Id, inputOptions?: RecipeTransferOptions) {
       const options = optionsSchema.parse(inputOptions ?? {})
       const bot = store.bots.get(botId)
@@ -130,11 +146,18 @@ export function createRecipeService(deps: {
     },
     importRecipe(input: unknown, inputOptions?: RecipeTransferOptions) {
       const options = optionsSchema.parse(inputOptions ?? {})
-      const preview = previewRecipe(input), recipe = preview.recipe
-      const available = preview.connectors.filter(c => c.status === 'available')
-      const selected = options.connectorNames ?? available.map(c => c.name)
-      if (selected.some(name => !available.some(c => c.name === name))) throw new Error('Choose only available connectors for this bot.')
-      const byName = new Map(mcp.list().map(s => [s.server.name.toLowerCase(), s.server.id]))
+      const { preview, available } = inspect(input)
+      const recipe = preview.recipe
+      const selected = options.connectorNames ?? [...available.keys()]
+      if (options.connectorReviews && options.connectorReviews.length !== options.connectorNames?.length) throw new Error(REVIEW_CONNECTIONS)
+      // Direct imports without an explicit selection retain their snapshot default.
+      // Reviewed imports must bind every checked name to this exact local server.
+      const ids = new Set<Id>()
+      for (const [index, name] of selected.entries()) {
+        const grant = available.get(name)
+        if (!grant || (options.connectorNames && grant.review !== options.connectorReviews?.[index])) throw new Error(REVIEW_CONNECTIONS)
+        ids.add(grant.id)
+      }
       const permissions = Object.fromEntries(preview.permissions.map(p => [p.toolName, p.effective]))
       for (const [name, mode] of Object.entries(options.permissionOverrides ?? {})) {
         if (!Object.hasOwn(permissions, name)) throw new Error('Only permissions requested by the bot can be changed during import.')
@@ -144,7 +167,7 @@ export function createRecipeService(deps: {
       const bot = store.bots.create({
         name: recipe.profile.name, label: recipe.profile.label, description: recipe.profile.description, soul: recipe.soul,
         avatar: { color: recipe.profile.avatarColor, shape: recipe.profile.avatarShape }, isPrimary: false,
-        mcpServerIds: [...new Set(selected.map(n => byName.get(n.toLowerCase())!))], toolPermissions: permissions
+        mcpServerIds: [...ids], toolPermissions: permissions
       })
       try {
         const profile = options.includeProfileMemory ? recipe.memory.filter(m => m.tier === 'profile').map(m => m.content.trim()).filter(Boolean).join('\n\n') : ''
