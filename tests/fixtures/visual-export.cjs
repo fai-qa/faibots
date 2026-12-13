@@ -5,6 +5,51 @@ const { join } = require('node:path')
 const { unzipSync } = require('fflate')
 const { until } = require('./windows-renderer.cjs')
 
+// Run in the renderer so the reference and download use identical fonts and antialiasing.
+// Force the negative control through a small canvas first: scaling an SVG directly may
+// preserve vectors in some Chromium versions, whereas scaling a bitmap cannot.
+async function comparePixels(svg, png) {
+  const load = async url => {
+    const image = new Image()
+    image.src = url
+    await image.decode()
+    return image
+  }
+  const surface = (width, height) => {
+    const canvas = document.createElement('canvas')
+    canvas.width = width
+    canvas.height = height
+    return canvas.getContext('2d')
+  }
+  const root = new DOMParser().parseFromString(svg, 'image/svg+xml').documentElement
+  root.setAttribute('width', '3200')
+  root.setAttribute('height', '1800')
+  const full = await load('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(root)))
+  const preview = surface(1600, 900)
+  preview.drawImage(document.querySelector('[role=dialog] img'), 0, 0)
+  const output = surface(3200, 1800)
+  const read = image => {
+    output.drawImage(image, 0, 0, 3200, 1800)
+    // Title glyphs and the final, unoccluded part of the chart's 3-unit baseline.
+    const line = root.querySelector('line[stroke-width="3"]')
+    return {
+      text: output.getImageData(112, 104, 1720, 192).data,
+      line: output.getImageData(Number(line.getAttribute('x2')) * 2 - 24, Number(line.getAttribute('y2')) * 2 - 6, 20, 12).data
+    }
+  }
+  const reference = read(full)
+  const stretched = read(preview.canvas)
+  const actual = read(await load('data:image/png;base64,' + png))
+  function difference(a, b) {
+    let error = 0
+    for (let i = 0; i < a.length; i++) error += Math.abs(a[i] - b[i])
+    return error
+  }
+  return ['text', 'line'].map(region => ({
+    region, exported: difference(reference[region], actual[region]), stretched: difference(reference[region], stretched[region])
+  }))
+}
+
 async function verifyVisualExport({ view, profile, chartTitle, click, fill, evaluate, invoke, screenshot }) {
   const { BrowserWindow, nativeImage } = require('electron')
   async function download(button, file) {
@@ -42,6 +87,12 @@ async function verifyVisualExport({ view, profile, chartTitle, click, fill, eval
   const bitmap = nativeImage.createFromBuffer(png)
   assert.deepEqual(bitmap.getSize(), { width: 3200, height: 1800 })
   assert(bitmap.toBitmap().includes(Buffer.from([179, 101, 23, 255])), 'Blue plot must appear in the rendered pixels')
+  const pixels = await evaluate(`(${comparePixels})(${JSON.stringify(svg)}, ${JSON.stringify(png.toString('base64'))})`)
+  console.log('Visual PNG pixel differences from a full-resolution SVG render', pixels)
+  for (const { region, exported, stretched } of pixels) {
+    assert(stretched > 1000, region + ' pixels must distinguish an enlarged preview')
+    assert(exported < stretched / 20, region + ' must match native resolution, got ' + exported + ' vs ' + stretched)
+  }
   const word = unzipSync(await download('Word', 'chart-export.docx'))
   assert(Object.entries(word).some(([name, bytes]) => name.startsWith('word/media/') && png.equals(bytes)), 'Word embeds the exported PNG')
   assert(Buffer.from(word['word/document.xml']).toString().includes('Delivered 58'))

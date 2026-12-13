@@ -5,10 +5,12 @@ export type DiagramStyle = 'process' | 'timeline'
 type Visual = { title: string; caption: string } & (
   { chart: ChartCard } | { diagram: DiagramStyle; steps: DiagramStep[] }
 )
-export interface Artwork { svg: string; title: string; description: string; warning: string }
+export interface Artwork { svg: string; pngSvg: string; title: string; description: string; warning: string }
 
 export const visualWidth = 1600
 export const visualHeight = 900
+export const pngWidth = visualWidth * 2
+export const pngHeight = visualHeight * 2
 const ink = '#17293D', muted = '#485E72', pale = '#EDF3F7', rule = '#D5DFE7'
 const colors = ['#1765B3', '#007B70', '#B85012', '#77429D', '#C23D65', '#597520', '#8B623A', '#53657B']
 const dashes = ['', '18 8', '5 7', '22 7 5 7']
@@ -237,6 +239,12 @@ export function renderVisual(visual: Visual): Artwork {
   }
 
   const description = [title, caption, unit, ...data].filter(Boolean).join('. ')
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${visualWidth}" height="${visualHeight}" viewBox="0 0 ${visualWidth} ${visualHeight}" role="img" font-family="Arial, sans-serif"><title>${xml(title)}</title><desc>${xml(description)}</desc>${fig.parts.join('')}</svg>`
-  return { svg, title, description, warning: [...fig.warnings].join(' ') }
+  // Keep one vector layout. Give the rasterizer its final viewport before it paints text and strokes.
+  const content = `<title>${xml(title)}</title><desc>${xml(description)}</desc>${fig.parts.join('')}`
+  const svgAt = (width: number, height: number) =>
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${visualWidth} ${visualHeight}" role="img" font-family="Arial, sans-serif">${content}</svg>`
+  return {
+    svg: svgAt(visualWidth, visualHeight), pngSvg: svgAt(pngWidth, pngHeight),
+    title, description, warning: [...fig.warnings].join(' ')
+  }
 }
