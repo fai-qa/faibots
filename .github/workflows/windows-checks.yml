@@ -55,6 +55,8 @@ jobs:
         run: |
           node tests/windows-delegation-restart.cjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node tests/windows-bot-availability.cjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Check project instructions after reopening
         timeout-minutes: 4
         shell: pwsh
