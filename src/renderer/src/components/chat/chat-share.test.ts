@@ -119,6 +119,50 @@ describe('reviewable chat shares', () => {
     expect(maskShareCredentials(masked)).toBe(masked)
   })
 
+  it.each([
+    ['password =\nFIRST_ONLY | Keep', 'password =\n[credential removed] | Keep'],
+    ['password =\nFIRST_ONLY|SECOND_ONLY', 'password =\n[credential removed]'],
+    ['password =\nsk-12345678901234567890|SECOND_ONLY', 'password =\n[credential removed]'],
+    ['**API key:**\r\n  "FIRST_ONLY | SECOND_ONLY" | Keep', '**API key:**\r\n  [credential removed] | Keep'],
+    ['client_secret="FIRST_ONLY\nSECOND_ONLY|THIRD_ONLY" | Keep', 'client_secret=[credential removed] | Keep'],
+    ['| Password = | FIRST_ONLY | Keep |', '| Password = | [credential removed] | Keep |'],
+    ['access_token:\n| FIRST_ONLY | Keep |', 'access_token:\n| [credential removed] | Keep |'],
+    ['password =\n| FIRST_ONLY | Keep', 'password =\n| [credential removed] | Keep'],
+    ['| password =\nFIRST_ONLY|Keep|', '| password =\n[credential removed]|Keep|'],
+    ['| refresh token = |\n| FIRST_ONLY | Keep |', '| refresh token = |\n| [credential removed] | Keep |'],
+    ['|Key|Data|\n|---|---|\n|password =\nFIRST_ONLY|Keep|', '|Key|Data|\n|---|---|\n|password =\n[credential removed]|Keep|'],
+    ['|Team|Data|\n|---|---|\n| East | password = |\n| West | FIRST_ONLY |',
+      '|Team|Data|\n|---|---|\n| East | password = |\n| West | [credential removed] |'],
+    ['| Field | Value |\n| --- | --- |\n| Service | password =\n| api | TEST_ONLY |',
+      '| Field | Value |\n| --- | --- |\n| Service | password =\n| api | [credential removed] |'],
+    ['| Password = | "FIRST_ONLY|SECOND_ONLY" | Keep |', '| Password = | [credential removed] | Keep |'],
+    ['| Team | Password |\n|---|---|\n| East | "FIRST_ONLY|SECOND_ONLY" |',
+      '| Team | Password |\n|---|---|\n| East | [credential removed] |'],
+    ['| Header | Value |\n|---|---|\n| password | | FIRST_ONLY | Keep |',
+      '| Header | Value |\n|---|---|\n| password | | [credential removed] | Keep |'],
+    ["| Team | Password | Owner |\n|---|---|---|\n| O'Neil | 'FIRST_ONLY|SECOND_ONLY' | D'Arcy |",
+      "| Team | Password | Owner |\n|---|---|---|\n| O'Neil | [credential removed] | D'Arcy |"],
+    ['| password="FIRST_ONLY\\"|SECOND_ONLY" | Keep |', '| password=[credential removed] | Keep |'],
+    ['Key|Data\n---|---\nAPI key =\nFIRST_ONLY|42', 'Key|Data\n---|---\nAPI key =\n[credential removed]|42']
+  ])('keeps wrapped credentials out of shares and prompts for %j', (text, expected) => {
+    const masked = maskShareCredentials(text)
+    expect(masked).toBe(expected)
+    expect(maskShareCredentials(masked)).toBe(masked)
+    const messages = [{ id: 'selected', seq: 1, speaker: 'fai', text }]
+    for (const draft of [shareMarkdown('Review', messages), summaryPrompt(messages)]) {
+      expect(draft).not.toContain('_ONLY')
+      expect(draft).toContain(expected)
+    }
+  })
+
+  it('keeps short credential rows private and preserves the next column and following section', () => {
+    const input = ['Password|Count', '---|---', 'FIRST_ONLY', 'password|15', '- | -', 'SECOND_ONLY|23', '# Notes', 'Review pending']
+    expect(maskShareCredentials(input.join('\n'))).toBe([
+      'Password|Count', '---|---', '[credential removed]', '[credential removed]|15', '[credential removed] | -',
+      '[credential removed]|23', '# Notes', 'Review pending'
+    ].join('\n'))
+  })
+
   it('builds a user-reviewed summary prompt from only the chosen messages', () => {
     const prompt = summaryPrompt([{ id: 'selected', seq: 2, speaker: 'fai', text: 'Two open decisions' }])
     expect(prompt).toContain('Two open decisions')

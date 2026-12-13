@@ -70,7 +70,10 @@ describe('offline review exports', () => {
       '# Decision', '', '**API key**: SYNTHETIC_ONLY', '', '~~Reject budget~~ Approve budget',
       '', '| Field | Value |', '| --- | --- |', '|password|SYNTHETIC_ONLY|',
       '|**API key**:SYNTHETIC_ONLY|Retained|', '', '|Place|Password|', '|---|---|',
-      '|East|SYNTHETIC_ONLY|', '|-|-|', '|West|SYNTHETIC_ONLY|'
+      '|East|SYNTHETIC_ONLY|', '|-|-|', '|West|SYNTHETIC_ONLY|',
+      '', 'password =', 'SYNTHETIC_ONLY|WRAPPED_ONLY | KeepProse',
+      '', 'Field|Result', '---|---', '**API key** =', 'WRAPPED_ONLY|KeepCell',
+      '| Service | password =', '| PublicLabel | "WRAPPED_ONLY|QUOTED_ONLY" |'
     ].join('\n'))
     const contents = [JSON.stringify(doc)]
     for (const file of [await createWord(doc), createWorkbook(doc), await createSlides(doc)]) {
@@ -79,6 +82,11 @@ describe('offline review exports', () => {
     }
     for (const text of contents) {
       expect(text).not.toContain('SYNTHETIC_ONLY')
+      expect(text).not.toContain('WRAPPED_ONLY')
+      expect(text).not.toContain('QUOTED_ONLY')
+      expect(text).toContain('PublicLabel')
+      expect(text).toContain('KeepProse')
+      expect(text).toContain('KeepCell')
       expect(text).toContain('Retained')
       expect(text).toContain('[deleted Reject budget]')
       expect(text).toContain('Approve budget')
