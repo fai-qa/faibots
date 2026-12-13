@@ -88,9 +88,12 @@ async function exercise(win, stage, dir) {
     await choose(learned, 'Learn Spelling')
     await expectMarks([])
     await until(() => js('return localStorage.getItem("faibots.ui.v1")?.includes("Zorvella")'), 'saved draft')
+    // On a compact desktop, focusing the composer dismisses the floating
+    // details panel. Open it explicitly before testing its separate editor.
+    await js(`document.querySelector('button[aria-label^="Toggle details"][aria-expanded="false"]')?.click()`)
     selector = 'textarea[aria-label=Soul]'
     await until(() => js('return !!el'), 'bot instruction editor')
-    await js('el.focus(); el.select()')
+    await js('el.focus(); el.select(); el.scrollIntoView({block: "center"})')
     await view.insertText('speling')
     await expectMarks(['speling'])
     await choose('speling', 'spelling')
