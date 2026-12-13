@@ -29,4 +29,4 @@ Split the draft or select fewer messages or cards. A chat draft supports up to 1
 
 ## Verify a development build
 
-After the [production build](PACKAGING.md#check-the-production-build), run `node tests/windows-business-ui.cjs` and `node tests/windows-dashboard-reports.cjs` with the locked Electron runtime. The first check downloads all four formats from a reviewed reply before configuring its local model fixture. The second saves a filtered report with a chart. Both use temporary profiles and reopen the saved files to check their contents.
+From the source checkout, build the app as described in `docs/PACKAGING.md`. Run `node tests/windows-business-ui.cjs` and `node tests/windows-dashboard-reports.cjs` with the locked Electron runtime. The first check downloads all four formats from a reviewed reply before configuring its local model fixture. The second saves a filtered report with a chart. Both use temporary profiles and reopen the saved files to check their contents.

@@ -67,6 +67,7 @@ def assemble(app, target):
             archive.writestr(f"{TOP}/Read me.txt", guide.encode("utf-8"))
             docs = SOURCE / "docs"
             archive.write(docs / "CAPABILITIES.md", f"{TOP}/Capability guide.md")
+            archive.write(docs / "OFFICE-EXPORT.md", f"{TOP}/OFFICE-EXPORT.md")
             archive.write(docs / "CONNECTIONS.md", f"{TOP}/CONNECTIONS.md")
             archive.write(docs / "WORKSPACE.md", f"{TOP}/WORKSPACE.md")
             for name in ("README.md", "quickstart-ar.md", "weekly-deliveries.csv", "delivery-review.faibots-workflow.json", "doha-delivery-review.html"):
