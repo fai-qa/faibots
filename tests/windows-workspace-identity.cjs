@@ -8,7 +8,11 @@ const journey = require('./fixtures/windows-journey.cjs')
 
 const file = 'work-check.txt'
 const marker = 'original-specialist-private-note'
-const lastUser = request => request.messages.findLast(m => m.role === 'user').content.split('[Sample owner] ').at(-1)
+const lastUser = request => {
+  const content = request.messages.findLast(m => m.role === 'user').content
+  assert.match(content, /\[User\] /, 'The file exercise uses an anonymous sender')
+  return content.split('[User] ').at(-1)
+}
 const output = request => request.messages.at(-1).role === 'tool' ? request.messages.at(-1).content : undefined
 
 journey(__filename, {
@@ -41,7 +45,7 @@ journey(__filename, {
       await wait(text, async () => (await invoke('conv:entries', { conversationId })).entries.some(e => !e.isStreaming && e.text === 'Finished ' + text))
     }
     if (stage === 'seed') {
-      await invoke('settings:update', { userName: 'Sample owner' })
+      await invoke('settings:update', { userName: '' })
       const provider = await invoke('providers:save', { kind: 'openai-compatible', label: 'Workspace proof', baseUrl,
         enabled: true, defaultModelId: 'test-workspace' })
       const model = { providerId: provider.id, modelId: 'test-workspace' }
@@ -62,6 +66,13 @@ journey(__filename, {
       await task(first.id, 'Save original')
       assert.equal(dirname(folder), root)
       assert.equal(readFileSync(join(folder, file), 'utf8'), marker)
+      const dm = await invoke('conv:open-dm', { botId: first.id })
+      const local = (await invoke('conv:entries', { conversationId: dm.id })).entries
+        .find(entry => entry.toolCall?.toolName === 'write_file')
+      assert(local.toolCall.resultText.includes(join(folder, file)), 'The local card must still show the exact destination')
+      const library = (await invoke('library:files', { query: file })).items
+      assert(library.some(item => item.id === local.id && item.name === file))
+      assert.equal((await invoke('library:read-file', { id: local.id })).body, marker)
       await invoke('bots:update', { id: first.id, patch: { handle: 'renamed' + handle } })
       const second = await invoke('bots:create', { name: 'Replacement', handle, model })
       assert.equal(second.handle, first.handle)
@@ -79,6 +90,10 @@ journey(__filename, {
     const { first, second, folder, replacement } = JSON.parse(readFileSync(proofPath, 'utf8'))
     await task(first.id, 'Read after restart')
     await task(second.id, 'Read second after restart')
+    const copies = (await invoke('library:files', { query: file })).items
+    assert.equal(copies.length, 2)
+    const snapshots = await Promise.all(copies.map(item => invoke('library:read-file', { id: item.id })))
+    assert.deepEqual(snapshots.map(row => row.body).sort(), [marker, 'replacement only'].sort())
     await button('Settings')
     await button('Workspace', 'nav[aria-label="Settings sections"]')
     async function choose(bot, expected) {
@@ -114,6 +129,9 @@ journey(__filename, {
   verify(calls) {
     const results = new Map(calls.filter(r => output(r) !== undefined).map(r => [lastUser(r), output(r)]))
     assert.equal(results.size, 9)
+    for (const result of results.values()) {
+      assert(!result.includes('faibots-journey-'), 'A relative file request exposed the absolute workspace folder in the result')
+    }
     const read = name => { assert(results.has(name)); return results.get(name) }
     assert(!read('Read as replacement').includes(marker), 'a reused handle exposed the original private file without approval')
     for (const task of ['Read as original', 'Read after restart', 'Read at original root']) assert(read(task).includes(marker), task)

@@ -328,7 +328,12 @@ export interface ToolResult {
   /** The tool refused before doing anything (nothing was dispatched), so no outcome is unknown. */
   refusedBeforeRun?: boolean
   /** Optional data for the UI card (e.g. exchangeConversationId for send_to_agent). */
-  display?: { title?: string; exchangeConversationId?: Id }
+  display?: {
+    title?: string
+    exchangeConversationId?: Id
+    /** The local card can show the resolved destination. Models receive content only. */
+    fileReceipt?: string
+  }
 }
 
 export interface ToolContext {

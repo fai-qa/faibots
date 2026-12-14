@@ -77,6 +77,53 @@ describe('file tools', () => {
     expect(snapshots).toBe(1)
   })
 
+  it('keeps resolved destinations local while reporting the requested labels to the model', async () => {
+    const path = 'notes/check.txt'
+    const target = join(ctx.workspaceDir, path)
+    const input = { path, content: 'expected row' }
+    const write = await tools.write_file!.execute(input, ctx)
+    expect(text(write)).toBe('Wrote 1 lines (12 bytes) to notes/check.txt.')
+    expect(write.display?.fileReceipt).toContain(target)
+    expect(tools.write_file!.summarize!(input, ctx)).toContain(target)
+    const read = await tools.read_file!.execute({ path }, ctx)
+    expect(text(read)).toBe('notes/check.txt (1 lines)\nexpected row')
+    const edit = await tools.edit_file!.execute({ path, old_text: 'row', new_text: 'value' }, ctx)
+    expect(text(edit)).toBe('Replaced 1 occurrence in notes/check.txt.')
+    expect(edit.display?.fileReceipt).toContain(target)
+    expect(readFileSync(target, 'utf8')).toBe('expected value')
+    expect(text(await tools.list_dir!.execute({ path: '.' }, ctx))).toBe('.\nnotes/')
+    const image = 'sample.png'
+    writeFileSync(join(ctx.workspaceDir, image), Buffer.from([137, 80, 78, 71]))
+    const results = await Promise.all([
+      tools.read_file!.execute({ path: image }, ctx),
+      tools.read_file!.execute({ path, offset: 90 }, ctx),
+      tools.read_file!.execute({ path: '~/missing.txt' }, ctx),
+      tools.read_file!.execute({ path: 'notes' }, ctx),
+      tools.list_dir!.execute({ path }, ctx),
+      tools.write_file!.execute({ path: 'notes', content: 'stop' }, ctx),
+      tools.edit_file!.execute({ path, old_text: 'missing', new_text: 'other' }, ctx),
+      tools.preview_html!.execute({ path: 'absent.html' }, { ...ctx, publishHtmlPreview: () => true })
+    ])
+    expect(text(results[0]!)).toContain('Image sample.png')
+    expect(text(results[2]!)).toContain('~/missing.txt')
+    for (const result of results) expect(text(result)).not.toContain(dir)
+    for (const result of results.slice(1)) expect(result.isError).toBe(true)
+  })
+
+  it('protects local project paths on success and denial without changing selected text', async () => {
+    const path = 'note.txt'
+    writeFileSync(join(dir, path), 'unrelated')
+    const source = 'A deliberate reference to ' + dir
+    const virtual = await tools.read_file!.execute({ path }, { ...ctx, readProjectNote: () => source })
+    expect(text(virtual)).toBe('note.txt (1 lines)\n' + source)
+    mkdirSync(ctx.workspaceDir, { recursive: true })
+    writeFileSync(join(ctx.workspaceDir, path), 'never fall back to this')
+    const denied = await tools.read_file!.execute({ path }, { ...ctx, readProjectNote: () => { throw new Error('bad snapshot at ' + dir) } })
+    expect(denied.outcome).toBe('denied')
+    expect(text(denied)).not.toContain(dir)
+    expect(text(denied)).not.toContain('never fall back')
+  })
+
   it('writes, reads with offset/limit, lists and edits', async () => {
     const lines = Array.from({ length: 10 }, (_, i) => `line ${i + 1}`).join('\n')
     expect(text(await tools.write_file!.execute({ path: 'docs/a.txt', content: lines }, ctx))).toContain('Wrote 10 lines')

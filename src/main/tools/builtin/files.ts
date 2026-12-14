@@ -41,11 +41,38 @@ function looksBinary(path: string): boolean {
 
 const countLines = (text: string) => (text === '' ? 0 : text.split(/\r?\n/).length)
 
+// Expand paths only for local work and review. A relative request or ~ should
+// never introduce the owner's account or network folder into a model response.
+const labelFor = (input: { path: string }) => input.path.trim() || '.'
+
+function fileFailure(error: unknown): string {
+  const code = error instanceof Error && 'code' in error ? error.code : undefined
+  switch (code) {
+    case 'ENOENT': return 'The file or folder no longer exists.'
+    case 'ENOTDIR': return 'A folder in the requested path is a file.'
+    case 'EACCES': case 'EPERM': return 'Access to this file or folder was denied.'
+    case 'EBUSY': return 'Another application is using the file. Close it and check again.'
+    case 'ENOSPC': return 'The drive has no space left. Free up space and check the file.'
+    default: return 'The file operation failed. Check the location and access permissions.'
+  }
+}
+
+function fileTool<S extends z.ZodType>(spec: Parameters<typeof defineTool<S>>[0]) {
+  return defineTool<S>({
+    ...spec,
+    async execute(input, ctx) {
+      try { return await spec.execute(input, ctx) }
+      // Keep a thrown error for the action journal. A failed write may have had an effect.
+      catch (error) { throw new Error(fileFailure(error)) }
+    }
+  })
+}
+
 export function fileTools(deps: FileToolDeps) {
   const readable = (path: string, ctx: ToolContext) =>
     inWorkspace(path, ctx) || deps.skillDirsForBot(ctx.bot.id).some((dir) => isReallyInside(path, dir))
 
-  const readFile = defineTool({
+  const readFile = fileTool({
     name: 'read_file',
     description:
       'Read a text file (or an image) from the user\'s computer. Relative paths start at your workspace. ' +
@@ -77,11 +104,11 @@ export function fileTools(deps: FileToolDeps) {
       const path = where(input.path, ctx, deps.homeDir)
       try {
         const virtual = ctx.readProjectNote?.(relative(ctx.workspaceDir, path).split(sep).join('/'))
-        if (virtual !== undefined) return showText(path, virtual, input.offset, input.limit)
-      } catch (error) {
-        return { ...errorResult(error instanceof Error ? error.message : 'The project source could not be read.'), outcome: 'denied' }
+        if (virtual !== undefined) return showText(labelFor(input), virtual, input.offset, input.limit)
+      } catch {
+        return { ...errorResult('The project source could not be read. Check the source and your access.'), outcome: 'denied' }
       }
-      return readContent(path, path, input)
+      return readContent(path, labelFor(input), input)
     }
   })
 
@@ -119,7 +146,7 @@ export function fileTools(deps: FileToolDeps) {
     return textResult(`${header}\n${slice.join('\n')}`)
   }
 
-  const listDir = defineTool({
+  const listDir = fileTool({
     name: 'list_dir',
     description: 'List the files and folders in a folder. Relative paths start at your workspace; "." is the workspace itself.',
     schema: z.object({ path: z.string().min(1).describe('Folder path') }),
@@ -132,8 +159,9 @@ export function fileTools(deps: FileToolDeps) {
     async execute(input, ctx) {
       const path = where(input.path, ctx, deps.homeDir)
       if (path === ctx.workspaceDir) mkdirSync(path, { recursive: true })
-      if (!existsSync(path)) return errorResult(`${path} does not exist.`)
-      if (!statSync(path).isDirectory()) return errorResult(`${path} is a file; use read_file.`)
+      const label = labelFor(input)
+      if (!existsSync(path)) return errorResult(`${label} does not exist.`)
+      if (!statSync(path).isDirectory()) return errorResult(`${label} is a file. Use read_file.`)
       const entries = readdirSync(path, { withFileTypes: true })
         .map((e) => {
           if (e.isDirectory()) return { name: `${e.name}/`, dir: true }
@@ -146,14 +174,14 @@ export function fileTools(deps: FileToolDeps) {
           return { name: `${e.name}${size}`, dir: false }
         })
         .sort((a, b) => Number(b.dir) - Number(a.dir) || a.name.localeCompare(b.name))
-      if (entries.length === 0) return textResult(`${path} is empty.`)
+      if (entries.length === 0) return textResult(`${label} is empty.`)
       const shown = entries.slice(0, MAX_DIR_ENTRIES).map((e) => e.name)
       const more = entries.length > MAX_DIR_ENTRIES ? `\n… and ${entries.length - MAX_DIR_ENTRIES} more` : ''
-      return textResult(`${path}\n${shown.join('\n')}${more}`)
+      return textResult(`${label}\n${shown.join('\n')}${more}`)
     }
   })
 
-  const writeFile = defineTool({
+  const writeFile = fileTool({
     name: 'write_file',
     description: 'Create or overwrite a text file with the given content. Missing folders are created. Relative paths start at your workspace.',
     schema: z.object({
@@ -171,14 +199,15 @@ export function fileTools(deps: FileToolDeps) {
     autoAllow: (input, ctx) => inWorkspace(where(input.path, ctx, deps.homeDir), ctx),
     async execute(input, ctx) {
       const path = where(input.path, ctx, deps.homeDir)
-      if (existsSync(path) && statSync(path).isDirectory()) return errorResult(`${path} is a folder.`)
+      if (existsSync(path) && statSync(path).isDirectory()) return errorResult(`${labelFor(input)} is a folder.`)
       mkdirSync(dirname(path), { recursive: true })
       writeFileSync(path, input.content, 'utf8')
-      return textResult(`Wrote ${countLines(input.content)} lines (${Buffer.byteLength(input.content)} bytes) to ${path}.`)
+      const receipt = `Wrote ${countLines(input.content)} lines (${Buffer.byteLength(input.content)} bytes) to`
+      return textResult(`${receipt} ${labelFor(input)}.`, { fileReceipt: `${receipt} ${path}.` })
     }
   })
 
-  const editFile = defineTool({
+  const editFile = fileTool({
     name: 'edit_file',
     description:
       'Replace exact text in a file. old_text must match the file exactly (including spaces) and be unique, ' +
@@ -201,7 +230,8 @@ export function fileTools(deps: FileToolDeps) {
     autoAllow: (input, ctx) => inWorkspace(where(input.path, ctx, deps.homeDir), ctx),
     async execute(input, ctx) {
       const path = where(input.path, ctx, deps.homeDir)
-      if (!existsSync(path) || statSync(path).isDirectory()) return errorResult(`${path} is not a file.`)
+      const label = labelFor(input)
+      if (!existsSync(path) || statSync(path).isDirectory()) return errorResult(`${label} is not a file.`)
       if (input.old_text === input.new_text) return errorResult('old_text and new_text are the same.')
       const original = readFileSync(path, 'utf8')
 
@@ -213,17 +243,18 @@ export function fileTools(deps: FileToolDeps) {
         newText = newText.replace(/\r?\n/g, '\r\n')
       }
       const count = original.split(oldText).length - 1
-      if (count === 0) return errorResult(`old_text was not found in ${path}. Read the file and copy the text exactly.`)
+      if (count === 0) return errorResult(`old_text was not found in ${label}. Read the file and copy the text exactly.`)
       if (count > 1 && !input.replace_all) {
-        return errorResult(`old_text appears ${count} times in ${path}. Include more surrounding text, or set replace_all.`)
+        return errorResult(`old_text appears ${count} times in ${label}. Include more surrounding text, or set replace_all.`)
       }
       const updated = input.replace_all ? original.split(oldText).join(newText) : original.replace(oldText, () => newText)
       writeFileSync(path, updated, 'utf8')
-      return textResult(`Replaced ${input.replace_all ? count : 1} occurrence${count > 1 && input.replace_all ? 's' : ''} in ${path}.`)
+      const receipt = `Replaced ${input.replace_all ? count : 1} occurrence${count > 1 && input.replace_all ? 's' : ''} in`
+      return textResult(`${receipt} ${label}.`, { fileReceipt: `${receipt} ${path}.` })
     }
   })
 
-  const previewHtml = defineTool({
+  const previewHtml = fileTool({
     name: 'preview_html',
     description: 'Publish an immutable visual preview of an HTML file in your workspace. Call after writing a self-contained page. Inline CSS and JavaScript work offline; external assets and APIs are blocked. Later edits require a new preview.',
     schema: z.object({ path: z.string().min(1).describe('HTML file inside your workspace') }),
@@ -234,11 +265,14 @@ export function fileTools(deps: FileToolDeps) {
     autoAllow: (input, ctx) => inWorkspace(where(input.path, ctx, deps.homeDir), ctx),
     async execute(input, ctx) {
       if (ctx.signal.aborted || !ctx.publishHtmlPreview) return errorResult('A preview cannot be published in this turn.')
+      let snapshot
       try {
-        const snapshot = readHtmlArtifact(where(input.path, ctx, deps.homeDir), ctx.workspaceDir)
-        if (!ctx.publishHtmlPreview(snapshot)) return errorResult('The preview was not published. This turn is no longer available.')
-        return textResult(`Published an offline preview of ${snapshot.sourcePath}. The owner can open Preview HTML in this conversation. This is a saved snapshot, not a deployment.`)
-      } catch (error) { return errorResult(error instanceof Error ? error.message : 'The HTML file could not be previewed.') }
+        snapshot = readHtmlArtifact(where(input.path, ctx, deps.homeDir), ctx.workspaceDir)
+      } catch (error) {
+        return errorResult(error instanceof Error && !('code' in error) ? error.message : fileFailure(error))
+      }
+      if (!ctx.publishHtmlPreview(snapshot)) return errorResult('The preview was not published. This turn is no longer available.')
+      return textResult(`Published an offline preview of ${snapshot.sourcePath}. The owner can open Preview HTML in this conversation. This preview is a saved snapshot.`)
     }
   })
   // A fresh explicit preview always reads current bytes; do not replay an old action receipt.

@@ -168,10 +168,14 @@ describe('durable native actions', () => {
   })
 
   it('saves no raw input and only redacted text receipts, including display metadata', async () => {
-    const registry = makeRegistry(); registry.register(definition({ execute: async () => textResult('secret-password', { title: 'secret-password' }) }))
+    const registry = makeRegistry()
+    registry.register(definition({ execute: async () => textResult('secret-password', {
+      title: 'secret-password', fileReceipt: 'Saved to secret-password'
+    }) }))
     await registry.execute('effect', { password: 'secret-password' }, context)
     const record = JSON.stringify(store.actions.get('action-1'))
     expect(record).not.toContain('secret-password')
     expect(record).toContain('[redacted]')
+    expect(record).toContain('Saved to [redacted]')
   })
 })
