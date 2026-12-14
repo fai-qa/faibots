@@ -36,7 +36,7 @@ export function safeFileName(name: string): string {
   return cleaned.slice(0, 100 - ext.length) + ext
 }
 
-function readSizedFile(path: string, name: string, expectedSize: number): Buffer {
+export function readSizedFile(path: string, name: string, expectedSize: number): Buffer {
   // A project snapshot can be replaced or grow during a read. Bound allocation to its recorded size.
   if (!Number.isSafeInteger(expectedSize) || expectedSize < 0 || expectedSize > MAX_ATTACHMENT_BYTES)
     throw new Error('Invalid snapshot size.')

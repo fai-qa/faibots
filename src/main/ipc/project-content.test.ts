@@ -23,8 +23,9 @@ describe('project content through its desktop handlers', () => {
     const a = store.projects.create({ name: 'Source owner' }),
       b = store.projects.create({ name: 'Recipient' })
     const attachments = createAttachmentStore({ dataDir: root })
+    const emit = vi.fn()
     const handlers = projectContentHandlers(
-      { dataDir: root, attachments, bus: { emit: vi.fn() } } as unknown as Services,
+      { dataDir: root, attachments, bus: { emit } } as unknown as Services,
       store
     )
     const path = join(root, name)
@@ -34,8 +35,21 @@ describe('project content through its desktop handlers', () => {
       projectSources: store.projectSources,
       projects: store.projects
     }).attach(a.id, [path])
-    return { a, b, path, source: source!, handlers }
+    return { a, b, path, source: source!, handlers, emit }
   }
+  it('keeps a committed revision and notifies other projects if one refresh fails', () => {
+    const { a, b, path, source, handlers, emit } = fixture()
+    const itemId = source.id
+    handlers['content:share']({ projectId: a.id, targetProjectId: b.id, itemId })
+    emit.mockClear().mockImplementationOnce(() => { throw new Error('window closed') })
+    writeFileSync(path, 'Revised.')
+    handlers['content:revise']({ projectId: a.id, itemId, path })
+    expect(emit).toHaveBeenCalledTimes(2)
+    for (const projectId of [a.id, b.id]) {
+      expect(emit).toHaveBeenCalledWith('journey:changed', { projectId })
+      expect(store.projectContent.library(projectId)[0]!.revision).toBe(2)
+    }
+  })
   it('previews PDF text from the original version and rechecks access after extraction', async () => {
     const { a, b, source, handlers } = fixture('handoff.pdf', pdfFixture('Venue: Cedar'))
     const item = store.projectContent.pin(a.id, source.id).itemId

@@ -4,7 +4,7 @@ import { invoke } from '../../lib/bridge'
 import { useAsync } from '../../lib/hooks'
 import { useData } from '../../store/data'
 import { confirmDialog } from '../../store/ui'
-import { attempt, run } from '../../store/actions'
+import { attempt, pickNoteFiles, reportError, run, saveProjectSources } from '../../store/actions'
 import { Button } from '../ui/Button'
 import { Select } from '../ui/Field'
 import { Markdown } from '../chat/Markdown'
@@ -23,11 +23,10 @@ function LibraryRow({ projectId, item }: { projectId: string; item: LibrarySourc
   const input = { projectId, itemId: item.itemId }
   const owns = item.ownerProjectId === projectId
   const revise = async () => {
-    const paths = await attempt('dialog:open-files', {
-      title: 'Choose the next source revision',
-      filters: [{ name: 'Notes', extensions: ['md', 'txt', 'pdf'] }]
-    })
-    if (paths?.length === 1) await run('content:revise', { ...input, path: paths[0]! }, 'Could not update the source.')
+    const [path] = await pickNoteFiles(true)
+    if (!path) return
+    try { await saveProjectSources(projectId, () => invoke('content:revise', { ...input, path })) }
+    catch (err) { reportError(err, 'Could not update the source.') }
   }
   const revoke = async () => {
     if (
@@ -168,12 +167,14 @@ export function ProjectSpace({
   initialPageId,
   version,
   attaching,
+  attachError,
   onAttach
 }: {
   projectId: string
   initialPageId?: string
   version: number
   attaching: boolean
+  attachError?: string
   onAttach: () => void
 }) {
   const state = useAsync(() => invoke('content:project', { projectId }), [projectId, version])
@@ -190,6 +191,11 @@ export function ProjectSpace({
             {attaching ? 'Attaching…' : 'Attach notes'}
           </Button>
         </div>
+        <p className="text-[12px] text-fg-2">Attach Markdown, text or PDFs, up to 10 MB each. New notes are selected for the next mission.</p>
+        {library.some(item => item.readable && item.source.kind === 'pdf') && <p className="text-[12px] text-fg-2">
+          PDF text is checked when opened or used. Open a revision in Source details to preview it. Deselect scans or unreadable PDFs before starting.
+        </p>}
+        {attachError && <p role="alert" className="break-words text-[12.5px] text-danger-fg">{attachError}</p>}
         {library.length ? (
           <>
             <p className="text-[12px] text-fg-3">Choose the sources to include in the next mission.</p>

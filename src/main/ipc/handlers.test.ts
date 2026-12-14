@@ -206,6 +206,40 @@ describe('journey handlers (M1b)', () => {
     expect(() => journey()['projects:attach-notes']({ projectId: project.id, paths: [] })).toThrow(/at least one note/)
   })
 
+  it('never selects an earlier private source after a later file fails, even after reopening', () => {
+    const ipc = journey()
+    const projectId = ipc['projects:create']({ name: 'Checklist' }).id
+    const prior = ipc['projects:attach-notes']({ projectId, paths: [note('approved.md', 'Visible')] })
+    const before = store.projectContent.library(projectId)
+    const privateNote = note('unconfirmed.md', 'Do not include this in the project')
+    vi.mocked(services.bus.emit).mockClear()
+    const large = note('oversize.txt', Buffer.alloc(MAX_NOTE_BYTES + 1))
+    expect(() => ipc['projects:attach-notes']({ projectId, paths: [privateNote, large] })).toThrow(/10 MB/)
+    expect(services.bus.emit).not.toHaveBeenCalled()
+    expect(ipc['projects:list-sources']({ projectId })).toEqual(prior)
+    expect(store.projectContent.library(projectId)).toEqual(before)
+    store.close()
+    store = openStore(join(dir, 'test.db'), { homeDir: dir })
+    services = { ...services, store }
+    const reopened = journey()
+    expect(reopened['projects:list-sources']({ projectId })).toEqual(prior)
+    expect(store.projectContent.library(projectId)).toEqual(before)
+    const retry = reopened['projects:attach-notes']({ projectId, paths: [privateNote, note('oversize.txt', 'Edited')] })
+    expect(retry.map(source => source.name)).toEqual(['unconfirmed.md', 'oversize.txt'])
+    expect(services.bus.emit).toHaveBeenCalledTimes(1)
+    expect(services.bus.emit).toHaveBeenCalledWith('journey:changed', { projectId })
+    expect(reopened['projects:list-sources']({ projectId })).toEqual([...prior, ...retry])
+  })
+
+  it('still returns a committed attachment when the window closes during notification', () => {
+    const ipc = journey()
+    const projectId = ipc['projects:create']({ name: 'Receipt' }).id
+    vi.mocked(services.bus.emit).mockImplementationOnce(() => { throw new Error('window closed') })
+    const added = ipc['projects:attach-notes']({ projectId, paths: [note('receipt.md', 'approved')] })
+    expect(added).toHaveLength(1)
+    expect(ipc['projects:list-sources']({ projectId })).toEqual(added)
+  })
+
   it('surfaces note errors cleanly: wrong type, over 10 MB, unknown project', () => {
     const project = journey()['projects:create']({ name: 'P' })
     expect(() => journey()['projects:attach-notes']({ projectId: project.id, paths: [note('x.docx', 'nope')] })).toThrow(

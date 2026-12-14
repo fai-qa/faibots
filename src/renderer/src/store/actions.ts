@@ -416,13 +416,15 @@ export async function createProject(name: string, description: string): Promise<
   return project
 }
 
-/** Open the system file picker for text notes. Empty = cancelled. */
-export async function pickNoteFiles(): Promise<string[]> {
+/** One revision replaces the selection for an item. Initial attachment can include several notes. */
+export async function pickNoteFiles(revision = false): Promise<string[]> {
   try {
     const paths = await invoke('dialog:open-files', {
-      title: 'Attach notes',
-      filters: [{ name: 'Notes (Markdown or text)', extensions: ['md', 'txt'] }]
+      title: revision ? 'Choose the next source revision' : 'Attach notes',
+      single: revision,
+      filters: [{ name: 'Notes (Markdown, text or PDF)', extensions: ['md', 'txt', 'pdf'] }]
     })
+    if (revision && paths.length > 1) throw new Error('Choose just one file for the revision.')
     return paths ?? []
   } catch (err) {
     reportError(err, "Couldn't open the file picker.")
@@ -430,9 +432,18 @@ export async function pickNoteFiles(): Promise<string[]> {
   }
 }
 
-/** Copy the picked note files into the attachment store and record them as sources. */
-export async function attachProjectNotes(projectId: Id, paths: string[]): Promise<ProjectSource[] | undefined> {
-  return attempt('projects:attach-notes', { projectId, paths }, "Couldn't attach those notes.")
+/** Refresh the Library even when the push was missed or the mock bridge is in use. */
+export async function saveProjectSources<T>(projectId: Id, save: () => Promise<T>): Promise<T> {
+  const before = useData.getState().versions.journey[projectId]
+  const result = await save()
+  useData.setState(s => s.versions.journey[projectId] !== before ? s : ({
+    versions: { ...s.versions, journey: { ...s.versions.journey, [projectId]: (before ?? 0) + 1 } }
+  }))
+  return result
+}
+
+export function attachProjectNotes(projectId: Id, paths: string[]): Promise<ProjectSource[]> {
+  return saveProjectSources(projectId, () => invoke('projects:attach-notes', { projectId, paths }))
 }
 
 /** Start a mission run; it continues in the background and pushes journey:changed. */

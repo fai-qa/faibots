@@ -11,9 +11,16 @@ import { prepareNoteReader, revisionText } from '../attachments/project-reads'
 type Handlers = { [C in keyof ContentInvoke]: (req: ContentInvoke[C]['req']) =>
   C extends 'content:read-source' ? Promise<ContentInvoke[C]['res']> : ContentInvoke[C]['res'] }
 
+// Project mutations commit before notification. A closing window must not make
+// a successful save look like a failure or prevent other views from refreshing.
+export function notifyProject(s: Services, projectId: Id) {
+  try { s.bus.emit('journey:changed', { projectId }) }
+  catch { console.warn('[projects] Saved changes. Could not notify the window.') }
+}
+
 export function projectContentHandlers(s: Services, store: PlatformStore): Handlers {
   const workPages = acceptedWorkPages(store, s)
-  const changed = (projectId: Id) => s.bus.emit('journey:changed', { projectId })
+  const changed = (projectId: Id) => notifyProject(s, projectId)
   const refreshGrants = (itemId: Id) => {
     for (const row of store.db.prepare('select project_id from library_access where item_id=?').all(itemId))
       changed(String(row.project_id))

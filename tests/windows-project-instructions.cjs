@@ -1,6 +1,7 @@
 // Review, trial, activate and roll back a project correction through the production Windows UI.
 const assert = require('node:assert/strict')
 const { useProfile, finishSmoke, runElectron } = require('./fixtures/windows-electron.cjs')
+const { testProjectSources } = require('./fixtures/project-source-journey.cjs')
 const { createServer } = require('node:http')
 const { mkdtempSync, mkdirSync, readFileSync, writeFileSync } = require('node:fs')
 const { tmpdir } = require('node:os')
@@ -24,6 +25,7 @@ async function wait(fn, description) {
 }
 
 function model(messages) {
+  assert.doesNotMatch(JSON.stringify(messages), /PRIVATE_BATCH_MARKER|unconfirmed\.md/)
   const index = messages.findLastIndex((m) => m.role === 'user')
   const text = (m) => Array.isArray(m.content) ? m.content.map((c) => c.text || '').join('\n') : String(m.content || '')
   const prompt = text(messages[index])
@@ -73,7 +75,7 @@ async function stage(mode, profile, baseUrl) {
     const js = (source) => window.webContents.executeJavaScript(source)
     const invoke = (channel,args) => js(`window.faibots.invoke(${JSON.stringify(channel)},${JSON.stringify(args)})`)
     const click = async (text,tag='button') => wait(() => js(`(() => {
-      const b = [...document.querySelectorAll(${JSON.stringify(tag)})].find(e=>e.textContent.trim()===${JSON.stringify(text)} && !e.disabled)
+      const b = [...document.querySelectorAll(${JSON.stringify(tag)})].find(e=>e.getClientRects().length && e.textContent.trim()===${JSON.stringify(text)} && !e.disabled)
       if(b) b.click(); return !!b
     })()`),text)
     try {
@@ -104,6 +106,7 @@ async function stage(mode, profile, baseUrl) {
         await reloaded
       } else ({projectId} = JSON.parse(readFileSync(join(profile,profileKey),'utf8')))
       await click(name)
+      await testProjectSources({ profile, projectId, mode, invoke, js, click, wait })
       await wait(() => js(`(() => {const el=[...document.querySelectorAll('summary')].find(e=>e.textContent.includes('Project instructions'));if(el&&!el.parentElement.open)el.click();return !!el})()`),'project instructions')
       const read = () => invoke('improvement:list',{projectId})
       if (mode === 'create') {
@@ -143,6 +146,8 @@ async function smoke() {
   assert.equal(process.platform,'win32')
   const profile = mkdtempSync(join(tmpdir(),'faibots-project-skills-'))
   mkdirSync(join(profile,'workspaces'))
+  const { pdfFixture } = require('../src/main/attachments/testing/pdf-fixture.ts')
+  writeFileSync(join(profile,'report.PDF'), pdfFixture('Expected shipment 23'))
   const server = serverForApp()
   await new Promise((ok,no) => { server.once('error',no); server.listen(0,'127.0.0.1',ok) })
   try {

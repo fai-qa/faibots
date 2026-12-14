@@ -4,9 +4,9 @@ import type { ArtifactRevision, Id, ProjectSource } from '@shared/domain'
 import type { AttachmentStore } from '../contracts'
 import type { PlatformStore } from '../store'
 import { observeFile, pinWorkspace } from '../routines/acceptance'
-import { mimeTypeFor, safeFileName } from './attachments'
+import { mimeTypeFor } from './attachments'
 import { extractPdfText, MAX_PDF_CHARACTERS, UnreadablePdf } from './pdf-text'
-import { MAX_NOTE_BYTES } from './snapshots'
+import { MAX_NOTE_BYTES, snapshotName } from './snapshots'
 
 type Pin = ReturnType<PlatformStore['projectContent']['pin']>
 
@@ -45,7 +45,7 @@ export async function prepareNoteReader(
 }
 
 export function readSourceSnapshot(dataDir: string, attachments: AttachmentStore, source: ProjectSource): Buffer {
-  const path = join(dataDir, 'attachments', source.sha256.slice(0, 16) + '-' + safeFileName(source.name))
+  const path = join(dataDir, 'attachments', snapshotName(source.name, source.sha256))
   if (source.sizeBytes > MAX_NOTE_BYTES) throw new Error('The source snapshot exceeds the note size limit.')
   const data = attachments.read({
     id: source.attachmentId,
