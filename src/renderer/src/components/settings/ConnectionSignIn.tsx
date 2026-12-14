@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ArrowUpRight } from 'lucide-react'
 import type { McpServerConfig } from '@shared/domain'
-import { COMPOSIO_URL } from '../../lib/app-catalog'
+import { COMPOSIO_INSTRUCTIONS, COMPOSIO_URL } from '@shared/direct-apps'
 import { errorMessage, invoke } from '../../lib/bridge'
 import { useData } from '../../store/data'
 import { refreshMcp } from '../../store/actions'
@@ -38,7 +38,7 @@ export function ConnectionSignIn({ server, composio = false }: { server?: McpSer
     if (!target && !composio) throw new Error('Save the connection before signing in.')
     if (!target) target = await invoke('mcp:save', {
       name: 'Composio', transport: 'http', url: COMPOSIO_URL, authMode: 'oauth', enabled: false, disabledTools: [],
-      customInstructions: 'App accounts are authorized separately in Composio. Check available connections before claiming access. Ask before connecting an account, sending, changing or deleting data, running code, or using a batch that includes those actions. Never disclose credentials.'
+      customInstructions: COMPOSIO_INSTRUCTIONS
     })
     setAuth(await invoke('mcp:authorize', { id: target.id }))
   })

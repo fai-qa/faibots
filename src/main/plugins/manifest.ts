@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { DIRECT_APPS } from '@shared/direct-apps'
+import { DIRECT_APPS, COMPOSIO_URL, COMPOSIO_PLUGIN } from '@shared/direct-apps'
 import type { PluginCatalogEntry, PluginManifest } from '@shared/plugins'
 
 const slug = z.string().regex(/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/, 'Use lowercase names with digits and dashes').max(40)
@@ -92,6 +92,14 @@ export const PLUGIN_CATALOG: PluginCatalogEntry[] = [{
     description: 'Turn selected notes into a concise review checklist. No connector or account is needed.',
     connectors: [], skills: [{ name: 'review-checklist', description: 'Use when the user wants a review checklist from notes they selected.',
       body: 'Read only the notes the user selected. List the intended outcome, decisions already made, open questions, and checks needed before acceptance. Keep facts separate from suggestions. Cite the supplied note for each factual claim. Ask before accessing another source or taking an external action.' }]
+  }
+}, {
+  id: COMPOSIO_PLUGIN, name: 'Composio', description: 'Connect work apps and review access for each account.',
+  manifest: {
+    schemaVersion: 1, id: COMPOSIO_PLUGIN, version: '1.0.0', name: 'Composio',
+    description: 'Sign in to Composio, then authorize each app separately. Review connector access for each bot.',
+    connectors: [{ name: 'connect', transport: 'http', url: COMPOSIO_URL, authMode: 'oauth' }],
+    skills: []
   }
 }, appPlugin('microsoft-learn', 'Microsoft Learn research', 'Find Microsoft guidance and cite the original documentation.', 'research-microsoft-docs',
   'Search the connected Microsoft Learn documentation for the stated product and version. Read the most relevant sections and return the steps with links to their original pages. Identify gaps rather than guessing.'),

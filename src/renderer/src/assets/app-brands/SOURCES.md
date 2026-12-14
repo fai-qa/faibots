@@ -9,6 +9,7 @@ The toolkit links document available integrations. Access depends on the user’
 | [Airtable](https://www.airtable.com/) | `airtable` | [Original file](https://www.airtable.com/favicon.ico) | [Composio](https://docs.composio.dev/toolkits/airtable) |
 | [Asana](https://app.asana.com/) | `asana` | [Original file](https://d3ki9tyy5l5ruj.cloudfront.net/obj/df5bcec7e9873dddebdd1328901c287f0f069750/asana-logo-favicon@3x.png) | [Composio](https://docs.composio.dev/toolkits/asana) |
 | [Canva](https://www.canva.com/) | `canva` | [Original file](https://static.canva.com/static/images/apple-touch-120x120-1.png) | [Composio](https://docs.composio.dev/toolkits/canva) |
+| [Composio](https://composio.dev/) | `composio` | [Original file](https://composio.dev/favicon.svg) | [Composio Connect](https://docs.composio.dev/docs/composio-connect) |
 | [Dropbox](https://www.dropbox.com/) | `dropbox` | [Original file](https://fjord.dropboxstatic.com/warp/conversion/dropbox/warp/icons/Dropbox-logo-nav.svg) | [Composio](https://docs.composio.dev/toolkits/dropbox) |
 | [Figma](https://www.figma.com/) | `figma` | [Original file](https://static.figma.com/app/icon/2/icon-128.png) | [Composio](https://docs.composio.dev/toolkits/figma) |
 | [GitHub](https://github.com/) | `github` | [Original file](https://github.githubassets.com/favicons/favicon.png) | [Composio](https://docs.composio.dev/toolkits/github) |

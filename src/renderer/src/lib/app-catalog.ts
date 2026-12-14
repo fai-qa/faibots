@@ -1,4 +1,5 @@
-import { DIRECT_APPS } from '@shared/direct-apps'
+import { DIRECT_APPS, isComposioConnection } from '@shared/direct-apps'
+export { COMPOSIO_URL, isComposioConnection } from '@shared/direct-apps'
 import type { McpServerConfig } from '@shared/domain'
 import type { McpRow } from '../store/data'
 
@@ -188,10 +189,10 @@ export function filterApps(query: string, category: AppCategory): AppListing[] {
   })
 }
 
-export const COMPOSIO_URL = 'https://connect.composio.dev/mcp'
-export function isComposioConnection(server: Pick<McpServerConfig, 'transport' | 'url'>): boolean {
-  if (server.transport !== 'http' || !server.url) return false
-  try { return new URL(server.url).href.replace(/\/$/, '') === COMPOSIO_URL } catch { return false }
+export function savedComposio(rows: McpRow[]) {
+  const shared = rows.filter(row => isComposioConnection(row.server))
+  const oauth = shared.filter(row => row.server.authMode === 'oauth')
+  return oauth.find(row => row.server.enabled && row.status.state === 'ready') ?? oauth[0] ?? shared[0]
 }
 
 export function safeConnectionLabel(server: Pick<McpServerConfig, 'transport' | 'url'>): string {

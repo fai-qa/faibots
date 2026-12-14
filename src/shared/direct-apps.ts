@@ -1,5 +1,18 @@
 import type { McpServerConfig } from './domain'
 
+export const COMPOSIO_URL = 'https://connect.composio.dev/mcp'
+export const COMPOSIO_PLUGIN = 'composio'
+export const COMPOSIO_INSTRUCTIONS = 'App accounts are authorized separately in Composio. Check available connections before claiming access. Ask before connecting an account, sending, changing or deleting data, running code, or using a batch that includes those actions. Never disclose credentials.'
+
+export function isComposioConnection(server: Pick<McpServerConfig, 'transport' | 'url'>): boolean {
+  if (server.transport !== 'http' || !server.url) return false
+  try { return new URL(server.url).href.replace(/\/$/, '') === COMPOSIO_URL } catch { return false }
+}
+
+export function connectionBrand(server: Pick<McpServerConfig, 'transport' | 'url'>) {
+  return isComposioConnection(server) ? COMPOSIO_PLUGIN : directAppFor(server)?.id
+}
+
 export interface DirectApp {
   id: string
   name: string
@@ -14,7 +27,7 @@ const googleGuide = 'https://developers.google.com/workspace/guides/configure-mc
 function google(id: string, name: string, service: string): DirectApp {
   return { id, name, endpoint: `https://${service}mcp.googleapis.com/mcp/v1`, guide: googleGuide,
     tokenVariable: 'GOOGLE_WORKSPACE_ACCESS_TOKEN',
-    setup: 'For a configured Google Cloud project, enable this Workspace MCP service and supply a current, scoped OAuth access token in GOOGLE_WORKSPACE_ACCESS_TOKEN before starting faibots. Refresh expired tokens through your organization’s sign-in process.' }
+    setup: 'In Google Cloud, enable the Workspace MCP service and its underlying API. In Google Auth Platform, mark your OAuth client for use by an AI-powered agent. Set GOOGLE_WORKSPACE_ACCESS_TOKEN to a current, scoped access token before starting faibots. Refresh expired tokens through your organization’s sign-in process.' }
 }
 
 export const DIRECT_APPS: readonly DirectApp[] = [

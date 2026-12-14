@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import type { McpServerConfig } from '@shared/domain'
+import { COMPOSIO_INSTRUCTIONS, isComposioConnection } from '@shared/direct-apps'
 import type { InstalledPlugin, PluginAction, PluginApplyResult, PluginManifest, PluginPreview, PluginResource, PluginSummary } from '@shared/plugins'
 import { activationGrants, type BundleOwner } from '@shared/plugins'
 import type { EventBus, McpHost, SkillService, Store } from '../contracts'
@@ -235,7 +236,14 @@ export function createPluginService(deps: Deps) {
     },
     list(): InstalledPlugin[] {
       recover()
-      return all().map((r) => ({ id: r.manifest.id, name: r.manifest.name, version: r.manifest.version, description: r.manifest.description, active: r.active, installedAt: r.installedAt, updatedAt: r.updatedAt, resources: r.owned.map((o) => ({ kind: o.kind, name: o.name, state: resourceState(o) })) }))
+      return all().map(({ manifest, active, installedAt, updatedAt, owned }) => ({
+        id: manifest.id, name: manifest.name, version: manifest.version, description: manifest.description,
+        active, installedAt, updatedAt,
+        resources: owned.map((item): PluginResource => ({
+          name: item.name, state: resourceState(item),
+          ...(item.kind === 'connector' ? { kind: item.kind, serverId: item.id } : { kind: item.kind })
+        }))
+      }))
     },
     catalog: () => structuredClone(PLUGIN_CATALOG),
     preview(input: string): PluginPreview {
@@ -289,7 +297,8 @@ export function createPluginService(deps: Deps) {
             for (const connector of manifest.connectors) {
               const name = connectorName(id, connector.name)
               const old = previous?.owned.find((r) => r.kind === 'connector' && r.name === name)
-              const snapshot = deps.mcp.save({ ...connector, name, ...(old?.kind === 'connector' && { id: old.id }), enabled: false, disabledTools: [], customInstructions: '' })
+              const snapshot = deps.mcp.save({ ...connector, name, ...(old?.kind === 'connector' && { id: old.id }), enabled: false, disabledTools: [],
+                customInstructions: isComposioConnection(connector) ? COMPOSIO_INSTRUCTIONS : '' })
               owned.push({ kind: 'connector', name, id: snapshot.id, snapshot })
             }
             put({ manifest, owned, active: false, installedAt: previous?.installedAt ?? Date.now(), updatedAt: Date.now() })

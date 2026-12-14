@@ -2,7 +2,7 @@
 
 Open **Marketplace → Plugins & apps**. Search by name or task, or use the filter to narrow the list. **Popular** shows a selection for common tasks. The order is the same for everyone. All logos are stored locally. You can browse offline without sending your search to a service.
 
-Choose **+** to review setup. **Copy request** gives you an example you can edit in chat. For a saved app, choose **…** to check its setup. **Manage → Your connections** lists the saved servers and their current status. Check the available tools before assigning a task to a bot.
+Choose **+** to review setup. **Open** takes you to the service in your browser. Opening a website gives no app access to a bot. **Copy request** gives you an example you can edit in chat. For a saved app, choose **…** to check its setup. **Manage → Your connections** lists the saved servers and their current status. Check the available tools before assigning a task to a bot.
 
 ## Choose a direct connection
 
@@ -13,7 +13,7 @@ These options connect through the service’s MCP server. Open an app’s card t
 | Microsoft Learn | Choose **Connect and check tools**. The server searches public documentation without an account. [Microsoft guide](https://learn.microsoft.com/en-us/training/support/mcp) |
 | Notion and Linear | Choose **Set up browser sign-in**, then **Sign in to Notion** or **Sign in to Linear**. Review the access requested by your workspace. [Notion guide](https://developers.notion.com/guides/mcp/get-started-with-mcp) · [Linear guide](https://linear.app/docs/mcp) |
 | GitHub | Set `GITHUB_MCP_TOKEN` to a personal access token scoped to the repositories you need and restart faibots. New direct connections default to **Read only**, which asks GitHub to offer only read tools. Choose **Use token permissions** if you also want actions such as posting comments, then select **Connect and check tools**. Bot grants and action approvals still apply. Existing connections show their saved configuration. [GitHub remote server settings](https://github.com/github/github-mcp-server/blob/main/docs/remote-server.md#optional-headers) |
-| Gmail, Drive, Docs, Sheets, Slides and Calendar | In your Google Cloud project, enable the relevant Workspace MCP service. Set `GOOGLE_WORKSPACE_ACCESS_TOKEN` to a current OAuth access token with the required scopes before starting faibots. Follow your organization’s process to renew it. [Google setup guide](https://developers.google.com/workspace/guides/configure-mcp-servers) |
+| Gmail, Drive, Docs, Sheets, Slides and Calendar | In your Google Cloud project, enable the relevant Workspace MCP service and its underlying API. In Google Auth Platform, mark your OAuth client for use by an AI-powered agent. Set `GOOGLE_WORKSPACE_ACCESS_TOKEN` to a current OAuth access token with the required scopes before starting faibots. Follow your organization’s process to renew it. [Google setup guide](https://developers.google.com/workspace/guides/configure-mcp-servers) |
 | Stripe | Choose **Set up browser sign-in**, then review your account and permissions. Try a sandbox first. [Stripe guide](https://docs.stripe.com/mcp) |
 | Figma Desktop | Open a design file in the desktop app, enable the desktop MCP server in Dev Mode, and keep Figma open. Choose **Check Figma Desktop connection**. [Figma guide](https://developers.figma.com/docs/figma-mcp-server/local-server-installation/) |
 
@@ -27,15 +27,15 @@ With **Review actions** enabled, try “Use Microsoft Learn to look up Windows k
 
 ## Install a plugin bundle
 
-Open **Marketplace → Plugins & apps**, select a plugin, then choose **Review bundle**. Inspect the skills and connections before choosing **Install bundle**. **Review notes** adds a local skill. **Microsoft Learn research**, **Linear project brief** and **Notion meeting brief** also add a connection. For those bundles, select **Review activation → Activate connectors**. Use **Manage app connections** to finish sign-in for Linear or Notion. Microsoft Learn uses its public endpoint. Assign the skill in the bot’s **Skills** tab and grant the connection in **Connectors**.
+Open **Marketplace → Plugins & apps**, select a plugin, then choose **Review bundle**. Inspect the skills and connections before choosing **Install bundle**. **Review notes** adds a local skill. **Microsoft Learn research**, **Linear project brief** and **Notion meeting brief** also add a connection. For those bundles, select **Review activation → Activate connectors**. Choose **Manage connection** beside the service you want. Use **Review saved sign-in** to finish sign-in for Linear or Notion. **Back to bundle** returns to the same plugin. Microsoft Learn uses its public endpoint. Assign the skill in the bot’s **Skills** tab and grant the connection in **Connectors**.
 
 ## Composio browser sign-in
 
-1. Choose an app showing **Via Composio**, such as Slack, or select the Composio option where it is offered.
-2. Select **Sign in to Composio**. Your browser opens the account authorization flow. Review its requested access before continuing.
-3. Return to faibots. The connection becomes ready after sign-in succeeds and its tools load. You can cancel a pending sign-in or retry after a failure.
-4. Copy the example request into a bot's chat. The bot must have access to this connector. Follow any separate authorization flow for the service you want to use.
-5. Review actions according to your tool permissions. Start with a read-only task using data you are comfortable sending to the connected service.
+1. Open **Marketplace → Plugins & apps → Composio** or choose **Set up Composio plugin** from an app such as Slack. If you already have a connection, use **Manage Composio** to keep it.
+2. For a new connection, choose **Review bundle**. Check the address, install the bundle, then choose **Review activation**. Check which bots would have access before choosing **Activate connectors**.
+3. Choose **Manage connection → Review saved sign-in → Sign in to Composio**. Approve only the permissions you need in your browser. You can cancel or retry. Sign-in alone doesn't authorize any of your apps.
+4. Open the app you need in the directory. Give your chosen bot access to the connection in **Connectors**. Choose **Copy connection request** and paste it into chat. Review the app name and permissions before signing in. [Shopify](https://docs.composio.dev/toolkits/shopify) requires a store-specific app and custom authentication through your administrator.
+5. Start with a read-only task. **Copy request** gives you an example for the selected service.
 
 Composio is an external service. Your Composio account and plan determine available tools. Each upstream app has its own authorization. [Composio Connect](https://docs.composio.dev/docs/composio-connect)
 

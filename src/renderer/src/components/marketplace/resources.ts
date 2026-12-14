@@ -6,7 +6,7 @@ import { chartStyles, newFiles, visualModes, type VisualStart } from '../../lib/
 import type { FileFormat } from '../../lib/office/download'
 import { dashboardLink } from '../workspace/navigation'
 import { botInactive } from '@shared/bot-availability'
-import { DIRECT_APPS, directAppFor } from '@shared/direct-apps'
+import { DIRECT_APPS, directAppFor, connectionBrand } from '@shared/direct-apps'
 import type { MarketplaceListing } from '@shared/marketplace'
 import type { PluginSummary, PluginCatalogEntry } from '@shared/plugins'
 import type { Workflow } from '@shared/workflows'
@@ -135,7 +135,7 @@ export function listings({ catalog, bots, apps = APP_CATALOG, connections, setti
     const { id, name, enabled } = row.server
     const brand = directAppFor(row.server)
     const duplicate = connections.some(other => other.server.id !== id && other.server.name === name)
-    add({ key: 'server:' + id, group: 'Apps', brand: brand?.id, title: name, category: 'Saved connections',
+    add({ key: 'server:' + id, group: 'Apps', brand: connectionBrand(row.server), title: name, category: 'Saved connections',
       description: 'Review which tools are available and who can use this connection.',
       added: true, setup: !enabled || row.status.state === 'error', status: connectionStatus(row),
       subtitle: [brand?.name, duplicate && 'ID ' + id.slice(-6), enabled && row.status.state === 'ready' && row.status.toolCount + ' tools'].filter(Boolean).join(' · '),
@@ -155,7 +155,7 @@ export function listings({ catalog, bots, apps = APP_CATALOG, connections, setti
     const setup = missing || changed || !plugin?.active && !!servers.length
     // An imported bundle can reuse a catalog ID. Only identify a single known endpoint.
     const connectors = plugin ? servers.map(row => row?.server) : entry!.manifest.connectors
-    const brand = connectors.length === 1 && connectors[0] ? directAppFor(connectors[0])?.id : undefined
+    const brand = connectors.length === 1 && connectors[0] ? connectionBrand(connectors[0]) : undefined
     add({ key: 'plugin:' + id, group: 'Plugins', brand, title: source.name, description: source.description,
       category: 'Bundles', added: !!plugin, setup, action: plugin ? 'Manage' : 'Review bundle', destination: { kind: 'plugin', id },
       status: !plugin ? 'Available' : missing ? 'Missing connection' : changed ? 'Review setup' : update ? 'Update available' : plugin.active ? 'Activated' : setup ? 'Connectors off' : 'Installed',

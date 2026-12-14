@@ -1,9 +1,10 @@
 import { useState, type ReactNode } from 'react'
-import { ArrowLeft, Copy, Search } from 'lucide-react'
+import { ArrowLeft, ArrowUpRight, Copy, Search } from 'lucide-react'
+import { appHome, appToolkit } from '../../lib/app-destinations'
 import type { McpServerConfig } from '@shared/domain'
 import type { BundleOwner } from '@shared/plugins'
-import { DIRECT_APPS, directAppFor } from '@shared/direct-apps'
-import { APP_CATALOG, APP_CATEGORIES, filterApps, isComposioConnection, type AppCategory } from '../../lib/app-catalog'
+import { COMPOSIO_PLUGIN, DIRECT_APPS, directAppFor } from '@shared/direct-apps'
+import { APP_CATALOG, APP_CATEGORIES, filterApps, savedComposio, type AppCategory } from '../../lib/app-catalog'
 import { browserPresetMode } from '../../lib/connector-presets'
 import { useData } from '../../store/data'
 import { navigate, openSettings, toast } from '../../store/ui'
@@ -42,9 +43,7 @@ export function AppsDirectory({ initialAppId, onManage, deferSignIn = false }: {
   const [selectedId, setSelectedId] = useState(initialAppId)
   const selected = APP_CATALOG.find(app => app.id === selectedId)
   const rows = useData((s) => s.mcp)
-  const shared = rows.filter(row => isComposioConnection(row.server))
-  const oauth = shared.filter(row => row.server.authMode === 'oauth')
-  const composio = oauth.find(row => row.server.enabled && row.status.state === 'ready') ?? oauth[0] ?? shared[0]
+  const composio = savedComposio(rows)
   const apps = filterApps(query, category)
   const browsers = rows.filter(row => browserPresetMode(row.server))
   const browser = browsers.find(row => row.server.enabled && row.status.state === 'ready') ?? browsers[0]
@@ -58,12 +57,36 @@ export function AppsDirectory({ initialAppId, onManage, deferSignIn = false }: {
     const matches = rows.filter(item => directAppFor(item.server)?.id === selected.id)
     const row = matches.find(item => item.server.enabled && item.status.state === 'ready') ?? matches[0]
     const fromMarketplace = deferSignIn || initialAppId !== undefined
-    const account = <SavedSignIn server={fromMarketplace ? composio?.server : undefined} owner={composio?.server.enabled ? undefined : composio?.pendingBundle}>
-      <ComposioConnection server={composio?.server} />
-    </SavedSignIn>
+    const home = appHome(selected.id)
+    const toolkit = appToolkit(selected)
+    const request = toolkit?.request
+    const account = toolkit && <div className="space-y-3">
+      <div className="space-y-2 text-[13px] leading-relaxed text-fg-2">
+        <h4 className="font-semibold text-fg">{selected.name} setup</h4>
+        <p>{request
+          ? `Sign in to Composio and give your bot access to that connection. Paste the connection request into chat, then review the permissions for ${selected.name} in your browser.`
+          : 'Shopify requires a store-specific app and custom authentication in Composio. Ask your store administrator to complete setup before signing in.'}</p>
+        <div className="flex flex-wrap items-center gap-3">
+          {request && <Button size="sm" icon={Copy} onClick={() => void navigator.clipboard.writeText(request)
+            .then(() => toast('Connection request copied', 'success'))
+            .catch(() => toast('Could not copy. Try the setup guide.', 'error'))}>Copy connection request</Button>}
+          <a className="inline-flex items-center gap-1 underline" href={toolkit.guide} target="_blank" rel="noreferrer">{selected.name} setup guide <ArrowUpRight size={14} /></a>
+        </div>
+      </div>
+      {composio ? <SavedSignIn server={fromMarketplace ? composio.server : undefined} owner={composio.server.enabled ? undefined : composio.pendingBundle}>
+        <ComposioConnection server={composio.server} />
+      </SavedSignIn> : <Button onClick={() => navigate({ kind: 'marketplace', pluginId: COMPOSIO_PLUGIN })}>
+        <AppBrandIcon id={COMPOSIO_PLUGIN} size={18} /> Set up Composio plugin
+      </Button>}
+      {composio && <div className="space-y-2">
+        <Button size="sm" onClick={() => onManage(composio.server.id)}>Manage Composio</Button>
+        <ConnectionToolAccess key={composio.server.id} row={composio} />
+      </div>}
+    </div>
     return <div className="space-y-5">
       {back}
       <div className="flex items-start gap-4"><span className="flex size-14 shrink-0 items-center justify-center rounded-2xl border border-line-soft bg-pane"><AppBrandIcon id={selected.id} size={28} /></span><div><h3 className="text-xl font-semibold">{selected.name}</h3><p className="mt-1 text-[13px] leading-relaxed text-fg-3">{selected.description}</p><p className="mt-2 text-[11.5px] text-fg-3">{selected.category} · {direct ? 'Direct MCP connection' : selected.route === 'composio' ? 'Through Composio' : 'On your computer'}</p></div></div>
+      {home && <a className="inline-flex items-center gap-1 text-[13px] font-medium text-fg-2 hover:underline" href={home} target="_blank" rel="noreferrer">Open {selected.name} <ArrowUpRight size={15} /></a>}
       {direct && <SavedSignIn server={fromMarketplace ? row?.server : undefined} owner={row?.server.enabled ? undefined : row?.pendingBundle}>
         <DirectConnection key={direct.id} app={direct} row={row} manage={() => onManage(row?.server.id)} />
       </SavedSignIn>}
