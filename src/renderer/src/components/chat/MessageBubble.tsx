@@ -105,6 +105,9 @@ export function MessageBubble({
   const pending = entry.id.startsWith('local-') && !failed
   const empty = entry.isStreaming && !entry.text
   const readOnly = conv.kind === 'exchange'
+  // Project questions and work replies contain task-specific instructions and
+  // identifiers. They belong to their original review, never a fresh draft.
+  const managedReply = entry.clientNonce?.startsWith('project-result-') || entry.clientNonce?.startsWith('work-')
   const editCopy = () => {
     const draft = useUi.getState().drafts[conv.id]
     if (draft?.text || draft?.attachmentPaths.length || draft?.replyToId) {
@@ -161,11 +164,11 @@ export function MessageBubble({
           aria-label="Message actions"
         >
           <ActionButton label="Copy" icon={Copy} onClick={() => void navigator.clipboard?.writeText(entry.text)} />
-          {!readOnly && isUser && entry.kind === 'message' && entry.text.trim() && !entry.clientNonce?.startsWith('project-result-') &&
-            <ActionButton label="Edit text as a new message" icon={Pencil} onClick={editCopy} />}
           {entry.kind === 'message' && entry.author.kind === 'bot' && !entry.isStreaming && entry.text.trim() &&
             <ActionButton label="Export reply" icon={Download} onClick={() => setReview(maskShareCredentials(entry.text))} />}
           {!readOnly && <ActionButton label="Reply" icon={CornerUpLeft} onClick={reply} />}
+          {!readOnly && isUser && entry.kind === 'message' && entry.text.trim() && !managedReply &&
+            <ActionButton label="Edit text as a new message" icon={Pencil} onClick={editCopy} />}
         </div>
       )}
       {review !== undefined && <Dialog title="Export reply" width={670} onClose={() => setReview(undefined)}

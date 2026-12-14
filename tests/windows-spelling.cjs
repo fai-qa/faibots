@@ -104,12 +104,19 @@ async function exercise(win, stage, dir) {
     const db = new DatabaseSync(join(dir, 'faibots.db'))
     db.prepare('insert into entries (id,conversation_id,seq,kind,author,text,attachments,meta,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?)')
       .run('original', chat.id, 1, 'message', JSON.stringify({kind:'user'}), 'speling', '[]', '{}', Date.now(), Date.now())
+    const work = require('node:crypto').randomUUID()
+    db.prepare('insert into entries (id,conversation_id,seq,kind,author,text,attachments,meta,client_nonce,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?)')
+      .run('assignment', chat.id, 2, 'message', JSON.stringify({kind:'user'}), 'Answer for work ' + work + ' (Report): yes',
+        '[]', '{}', 'work-' + work + '-1', Date.now(), Date.now())
     db.close()
     view.setZoomFactor(1)
   } else {
     assert.equal(await field(), corrected + ' ' + learned)
     const edit = 'document.querySelector(\'#entry-original button[aria-label="Edit text as a new message"]\')'
     await until(() => js(`return !!${edit}`), 'message action')
+    await until(() => js('return !!document.querySelector("#entry-assignment button[aria-label=Copy]")'), 'work response')
+    assert.equal(await js(`return document.querySelector('#entry-assignment button[aria-label="Edit text as a new message"]') === null`),
+      true, 'A generated assignment reply must not turn into a fresh instruction with its internal id')
     await js(edit + '.click()')
     await until(() => js('return document.body.innerText.includes("current draft")'), 'existing draft protected')
     assert.equal(await field(), corrected + ' ' + learned)
