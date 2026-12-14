@@ -1,10 +1,28 @@
 import { describe, expect, it } from 'vitest'
-import { comparisonExample, readChart } from './chart-editor'
+import { comparisonExample, draftChart, readChart, sameChartData } from './chart-editor'
 import { chartFromTable, visualFileName } from './visual-data'
 import { imageSource } from './visual-download'
 import { renderVisual } from './visual-svg'
 
 describe('chart and diagram export', () => {
+  it('leaves a visible safe warning on the artwork even with a custom subtitle', () => {
+    const chart = { ...comparisonExample, importInfo: { source: 'hidden.csv', category: 'Week', aggregation: 'Sum',
+      filter: 'Client XYZ', matchedRows: 12, inputRows: 30, observations: [12, 8] } }
+    const draft = draftChart(chart)
+    draft.style = 'line'
+    draft.rows[0]!.cells[0] = '40.0'
+    draft.rows[0]!.label += ' '
+    expect(sameChartData(chart, draft)).toBe(true)
+    draft.rows[0]!.cells[0] = ''
+    expect(sameChartData(chart, draft)).toBe(false)
+    const art = renderVisual({ title: 'Weekly totals', caption: 'Quarter ending', chart, sourceUnavailable: true })
+    for (const svg of [art.svg, art.pngSvg]) {
+      expect(svg).toContain('>Quarter ending</text>')
+      expect(svg).toContain('>Refresh failed. Last saved values. Blank cells were excluded.</text>')
+      expect(svg).not.toMatch(/hidden|Client XYZ|of 12 rows/)
+    }
+    expect(art.description).toContain('Refresh failed. Last saved values. Blank cells were excluded.')
+  })
   it('paints the same vector content at the final PNG resolution, keeping preview and SVG unchanged', () => {
     const title = 'A & B <Review> 1600 × 900'
     const steps = [{ name: 'Review', detail: '' }, { name: 'Approve', detail: '' }]

@@ -8,6 +8,24 @@ export function cardSeries(chart: ChartCard): PlotSeries[] {
   return [{ name: chart.seriesName ?? 'Value', values: chart.points.map(row => row.value) }, ...chart.series ?? []]
 }
 
+/** A matching row can be missing one measure even if every category has a bar. */
+export function coverageNote(chart: ChartCard): string {
+  const info = chart.importInfo
+  if (!info) return ''
+  if (!info.observations) return 'This import did not record how many rows supplied each value.'
+  const names = [chart.seriesName ?? 'Value', ...chart.series?.map(s => s.name) ?? []]
+  const partial = info.observations.flatMap((count, i) => count < info.matchedRows
+    ? [names[i] + ' available for ' + count + ' of ' + info.matchedRows + ' rows.'] : [])
+  return partial.length ? partial.join(' ') + ' Blank cells were excluded.' : ''
+}
+
+/** Safe to bake into standalone images. No source labels, conditions or row counts. */
+export function chartCaution(chart: ChartCard, sourceUnavailable = false) {
+  return [sourceUnavailable && 'Refresh failed. Last saved values.',
+    coverageNote(chart) && (chart.importInfo?.observations ? 'Blank cells were excluded.' : 'Value counts unavailable.')
+  ].filter(Boolean).join(' ')
+}
+
 const exact = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 17 })
 const compactLarge = new Intl.NumberFormat(undefined, { notation: 'compact', maximumSignificantDigits: 3 })
 const compactSmall = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 3 })

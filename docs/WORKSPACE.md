@@ -107,6 +107,10 @@ A **Saved snapshot** keeps the figures last saved by you or a bot. To update a b
 
 Open **Dashboard → Import CSV** to paste data or choose a local file. Pick a category column and up to four numeric series. Choose how to combine repeated categories and filter rows before publishing a chart. Check the matched row count and per-series totals in the preview. Blank measurements stay unavailable. A local CSV import creates a saved chart with its source and transformation details.
 
+Check each column before using a total. For example, two sales can match your filters even if only one has a cost. The chart and report then show “Costs available for 1 of 2 rows.” A blank is excluded and a zero counts. Averages use individual rows. If a total would lose digits, adjust the filter or round the source values yourself. Review the filename and filter details before sharing. You can omit the filter values when you import.
+
+If a linked file fails to refresh, choose **Retry source** after correcting the file. You can still report the last saved values with a warning. If the chart or its refresh status changes during review, reopen the preview. Published reports keep their original values. For older imports without column counts, refresh the linked chart or import the original CSV again.
+
 Use the type filters or search by title to find cards. **Publish report** opens a page preview with the matching saved cards. Give the report a title, write an optional executive summary and choose the cards to include. **Publish to Library** freezes those values. Later dashboard edits leave that report intact. A bot can also publish its own saved cards from its current chat using the workspace permission prompt.
 
 **Library** collects published reports, saved project Pages and supported file outputs. Open a report to download one self-contained HTML page with its figures and readable data tables. Open the HTML in your browser to print or save a PDF. The Library is local to your workspace.

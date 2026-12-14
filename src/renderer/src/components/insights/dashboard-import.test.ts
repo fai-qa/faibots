@@ -28,6 +28,38 @@ describe('CSV records', () => {
 })
 
 describe('dashboard ETL', () => {
+  it('distinguishes matched rows from numeric observations, including zero, for each measure', () => {
+    const t = parseCsv('Area,Revenue,Costs,Status\nA,100,٨٠,Final\nA,100,,Final\nB,0,۰,Final\nA,,30,Draft')
+    const m = mapping({ values: [1, 2], filters: [{ column: 3, operation: 'equal', value: 'Final' }] })
+    for (const aggregation of ['sum', 'mean', 'min', 'max'] as const) {
+      const result = transformCsv(t, { ...m, aggregation })
+      expect(result).toMatchObject({ matched: 3, observations: [3, 2], missing: 1 })
+      if (aggregation === 'mean') expect(result.totals).toEqual([200 / 3, 40])
+    }
+  })
+  it('allows repeating averages without rounding away the source unit', () => {
+    const mean = (cells: string[]) => transformCsv(parseCsv('Cat,V\n' + cells.map(v => 'A,' + v).join('\n')), mapping({ aggregation: 'mean' }))
+    expect(mean(['1', '0', '0']).totals).toEqual([1 / 3])
+    expect(mean(['-0.01', '0', '0']).totals).toEqual([-0.01 / 3])
+    expect(mean(['1e6', '0.01', '0']).totals).toEqual([333333.33666666667])
+    for (const order of [['0.01', '-0.01', '1e15'], ['0.01', '1e15', '-0.01']])
+      expect(() => mean([...order, '0', '0', '0'])).toThrow(/aggregate exceeds/)
+    for (const sign of ['', '-']) {
+      expect(() => mean([sign+'1e15', sign+'0.01', '0'])).toThrow(/aggregate exceeds/)
+      expect(() => mean([sign+'1e15', sign+'0.01'])).toThrow(/aggregate exceeds/)
+    }
+  })
+  it('refuses rounded sums in either a single category or the overall total, including lost cents', () => {
+    for (const body of [
+      'A,1000000000000000\nA,0.01',
+      'A,-1e15\nB,-٠٫٠١',
+      'A,0.01\nA,1e15\nB,-1e15',
+      'A,9007199254740991\nA,0.01'
+    ]) expect(() => transformCsv(parseCsv('Cat,V\n' + body), mapping())).toThrow(/aggregate exceeds/)
+    expect(transformCsv(parseCsv('Cat,V\nA,0.001\nA,0.009\nA,0.99\nB,-1'), mapping())).toMatchObject({
+      grouped: [{ label: 'A', values: [1] }, { label: 'B', values: [-1] }], totals: [0]
+    })
+  })
   it('reproduces the documented client kit through its real CSV mapping and workflow decoder', () => {
     const t = parseCsv(readFileSync('docs/client-kit/weekly-deliveries.csv', 'utf8'))
     const m = initialMapping(t)
@@ -38,7 +70,7 @@ describe('dashboard ETL', () => {
       { label: 'Week 1', values: [40, 38] }, { label: 'Week 2', values: [48, 46] },
       { label: 'Week 3', values: [52, 54] }, { label: 'Week 4', values: [60, 58] }
     ] })
-    const importInfo = importProvenance(t, m, r.matched, 'weekly-deliveries.csv')
+    const importInfo = importProvenance(t, m, r, 'weekly-deliveries.csv')
     expect(authoredContent.parse({ ...r.chart, importInfo })).toEqual({ ...r.chart, importInfo })
     expect(r.totals[1]! / r.totals[0]! * 100).toBe(98)
     const shortfalls = r.grouped.map(group => group.values[0]! - group.values[1]!)
@@ -60,16 +92,22 @@ describe('dashboard ETL', () => {
     })
     expect(r).toMatchObject({ totals: [6, 3], matched: 4, missing: 3 })
     expect(authoredContent.safeParse(r.chart).success).toBe(true)
+    const info = importProvenance(table, m, r, 'hours.csv')
+    const valid = (observations?: number[]) => authoredContent.safeParse({ ...r.chart, importInfo: { ...info, observations } }).success
+    expect(info.observations).toEqual([3, 2])
+    expect(valid(info.observations)).toBe(true)
+    expect(valid()).toBe(true) // pre-coverage snapshot
+    for (const invalid of [[3], [3, 1], [3, 0], [3, 2.5], [3, 5], [4, 3]]) expect(valid(invalid)).toBe(false)
   })
   it('filters source rows before validating measures and aggregates exact decimal totals', () => {
     const table = parseCsv('Category,Revenue,Office,Flag\r\nA,0.1,Doha,yes\r\nA,0.2, doHA ,Yes\r\nB,"1,234.56",Doha,yes\r\nB,broken,Muscat,yes\r\nA,5,Doha,no')
     const m = mapping({ filters: [{ column: 2, operation: 'equal', value: ' DOHA' }, { column: 3, operation: 'contains', value: 'ye' }] })
     const result = transformCsv(table, m)
     expect(result).toMatchObject({ matched: 3, grouped: [{ label: 'A', values: [0.3] }, { label: 'B', values: [1234.56] }], totals: [1234.86] })
-    expect(importProvenance(table, m, result.matched, 'C:\\synthetic\\revenues.csv')).toEqual({
-      source: 'revenues.csv', inputRows: 5, matchedRows: 3, category: 'Category', aggregation: 'Sum', filter: 'Office equals “DOHA” AND Flag contains “ye”'
+    expect(importProvenance(table, m, result, 'C:\\synthetic\\revenues.csv')).toEqual({
+      source: 'revenues.csv', inputRows: 5, matchedRows: 3, observations: [3], category: 'Category', aggregation: 'Sum', filter: 'Office equals “DOHA” AND Flag contains “ye”'
     })
-    const redacted = importProvenance(table, m, result.matched, 'revenues.csv', false)
+    const redacted = importProvenance(table, m, result, 'revenues.csv', false)
     expect(redacted.filter).toBe('2 filters applied')
     expect(JSON.stringify(redacted)).not.toMatch(/DOHA|Flag|Office/)
   })
@@ -140,9 +178,9 @@ describe('dashboard ETL', () => {
     expect(() => transformCsv(t, mapping())).toThrow(/40 categories/)
     expect(() => transformCsv(parseCsv('Cat,V\n' + 'A'.repeat(81) + ',1'), mapping())).toThrow(/80 characters/)
     expect(() => transformCsv(parseCsv('Cat,' + 'V'.repeat(65) + '\nA,1'), mapping())).toThrow(/64 characters/)
-    const info = importProvenance(t, mapping({ filters: [{ column: 0, operation: 'contains', value: 'A'.repeat(200) }] }), 1, 'x'.repeat(130))
+    const info = importProvenance(t, mapping({ filters: [{ column: 0, operation: 'contains', value: 'A'.repeat(200) }] }), { matched: 1, observations: [1] }, 'x'.repeat(130))
     expect(info.source).toHaveLength(120)
     expect(info.filter).toHaveLength(160)
-    expect(importProvenance(t, mapping(), 41, '')).toMatchObject({ source: 'Pasted CSV' })
+    expect(importProvenance(t, mapping(), { matched: 41, observations: [41] }, '')).toMatchObject({ source: 'Pasted CSV' })
   })
 })

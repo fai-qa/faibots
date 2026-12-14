@@ -261,7 +261,7 @@ export function DashboardPage() {
     const content = card.content
     if (content.kind !== 'live') return <><SavedContent content={content} title={card.title} />
       {content.kind === 'chart' && <Button size="sm" icon={Download} aria-label={'Export chart ' + card.title}
-        onClick={() => setVisual({ title: card.title, chart: content })}>Export chart</Button>}
+        onClick={() => setVisual({ title: card.title, chart: content, link: card.linkedSource ? card : undefined })}>Export chart</Button>}
       <CardSource card={card} importCsv={() => setImporting(true)} retry={() => void refresh(true, card.id)} checking={refreshing} /></>
     switch (content.feed) {
       case 'tasks': return <QueryResult keepLast query={tasks}>{briefs => <DashboardTaskBoard cardId={card.id}

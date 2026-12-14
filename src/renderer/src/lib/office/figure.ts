@@ -1,10 +1,10 @@
-import { cardSeries, chartScale, displayNumber, plottedSegments, type ChartCard } from '../../components/insights/chart-model'
+import { cardSeries, chartCaution, chartScale, displayNumber, plottedSegments, type ChartCard } from '../../components/insights/chart-model'
 
 const colors = ['#195c62', '#a64f29', '#694b96', '#426732', '#3563a3', '#9e3873', '#8b7218', '#306e88']
 const short = (label: string, n: number) => Array.from(label).length > n ? Array.from(label).slice(0, n - 1).join('') + '…' : label
 
 /** A local, high-DPI rendering of the report's fixed chart values. No HTML, URLs or source files. */
-export function drawFigure(chart: ChartCard) {
+export function drawFigure(chart: ChartCard, sourceUnavailable?: boolean) {
   const canvas = document.createElement('canvas')
   canvas.width = 2000
   canvas.height = 1000
@@ -91,6 +91,13 @@ export function drawFigure(chart: ChartCard) {
         })
       }
     })
+  }
+  const caution = chartCaution(chart, sourceUnavailable)
+  if (caution) {
+    ctx.fillStyle = '#425967'
+    ctx.textAlign = 'left'
+    ctx.font = '600 15px "Segoe UI", sans-serif'
+    ctx.fillText(caution, 18, 487, 964)
   }
   return canvas.toDataURL('image/png')
 }

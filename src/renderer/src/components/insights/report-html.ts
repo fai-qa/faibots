@@ -1,5 +1,5 @@
-import type { DashboardReport, ReportCard } from '@shared/dashboard-report'
-import { cardSeries, chartScale, displayNumber, plottedSegments, type ChartCard } from './chart-model'
+import { LAST_SAVED_NOTE, type DashboardReport, type ReportCard } from '@shared/dashboard-report'
+import { cardSeries, chartScale, coverageNote, displayNumber, plottedSegments, type ChartCard } from './chart-model'
 
 const escape = (value: string) => value.replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' })[c]!)
 const colors = ['#185c62', '#9a4a22', '#645289', '#426143']
@@ -43,12 +43,14 @@ function figure(chart: ChartCard, title: string) {
   }
   const info = chart.importInfo
   const source = info ? '<p class="meta">'+escape(info.source)+' · '+info.matchedRows+' of '+info.inputRows+' rows · '+escape(info.aggregation)+' by '+escape(info.category)+(info.filter ? ' · '+escape(info.filter) : '')+'</p>' : ''
-  return visual+source+'<div class="data"><table><caption>Chart values'+(chart.unit ? ' · '+escape(chart.unit) : '')+'</caption><thead><tr><th scope="col">Category</th>'+header+'</tr></thead><tbody>'+rows+'</tbody></table></div>'
+  const note = coverageNote(chart)
+  const warning = note ? '<p><strong>'+escape(note)+'</strong></p>' : ''
+  return visual+warning+source+'<div class="data"><table><caption>Chart values'+(chart.unit ? ' · '+escape(chart.unit) : '')+'</caption><thead><tr><th scope="col">Category</th>'+header+'</tr></thead><tbody>'+rows+'</tbody></table></div>'
 }
 
 function cardBody(card: ReportCard) {
   const c = card.content
-  if (c.kind === 'chart') return figure(c,card.title)
+  if (c.kind === 'chart') return (card.sourceUnavailable ? '<p><strong>'+LAST_SAVED_NOTE+'</strong></p>' : '') + figure(c,card.title)
   if (c.kind === 'note') return '<p class="note" dir="auto">'+escape(c.text)+'</p>'
   const format = (n: number) => escape(displayNumber(n))+(c.unit === '%' ? '%' : c.unit ? ' '+escape(c.unit) : '')
   return '<p class="number">'+format(c.value)+'</p>'+(c.comparison ? '<p class="baseline">'+escape(c.comparison.label)+' · '+format(c.comparison.value)+'</p>' : '')

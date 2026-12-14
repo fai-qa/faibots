@@ -138,6 +138,7 @@ describe('offline review exports', () => {
     expect(JSON.stringify(data)).not.toContain('private-id')
     const { get } = open(createWorkbook(data))
     expect(get('xl/worksheets/sheet1.xml')).toContain('4 of 12 rows')
+    expect(get('xl/worksheets/sheet1.xml')).toContain('did not record how many rows')
     const measure = get('xl/worksheets/sheet2.xml')
     expect(measure).toContain('<v>7.5</v>')
     expect(measure).toContain('Plan')

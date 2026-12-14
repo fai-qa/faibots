@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { LIVE_CARDS, type CardFields, type DashboardCard, type DashboardContent } from '@shared/dashboard'
 import { ChartComposer } from './ChartComposer'
-import { draftChart, readChart } from './chart-editor'
+import { draftChart, readChart, sameChartData } from './chart-editor'
 import { errorMessage, invoke } from '../../lib/bridge'
 import { Button } from '../ui/Button'
 import { Dialog } from '../ui/Dialog'
@@ -20,6 +20,8 @@ export function DashboardEditor({ card, template, onClose, onSaved }: { card?: D
   const [baseline, setBaseline] = useState(content?.kind === 'number' && content.comparison ? String(content.comparison.value) : '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const original = content?.kind === 'chart' && content.importInfo ? content : undefined
+  const receipt = original && kind === 'chart' && sameChartData(original, chart) ? original.importInfo : undefined
 
   async function save() {
     if (busy) return
@@ -35,7 +37,7 @@ export function DashboardEditor({ card, template, onClose, onSaved }: { card?: D
           if (!baseline.trim() || !comparisonLabel.trim() || !Number.isFinite(Number(baseline))) throw new Error('A comparison needs a label and a numeric value.')
           content.comparison = { label: comparisonLabel.trim(), value: Number(baseline) }
         }
-      } else content = readChart(chart, unit)
+      } else content = { ...readChart(chart, unit), ...(receipt && { importInfo: receipt }) }
       const fields = { title: title.trim() || (kind === 'live' ? LIVE_CARDS[feed] : ''), content }
       if (card) await invoke('dashboard:edit', { id: card.id, fields })
       else await invoke('dashboard:add', fields)
@@ -62,6 +64,9 @@ export function DashboardEditor({ card, template, onClose, onSaved }: { card?: D
         <Field label="Comparison value"><TextInput value={baseline} type="number" step="any" onChange={e => setBaseline(e.target.value)} /></Field>
       </div>}
       {kind === 'chart' && <ChartComposer draft={chart} change={setChart} unit={unit} />}
+      {original && <p role="status" className="text-[13px] text-fg-2">{receipt
+        ? 'The original CSV source details will stay with this chart.'
+        : 'Saving these edits replaces the imported data and removes the CSV source details.'}</p>}
       {(kind === 'chart' || kind === 'number') && <Field label="Unit (optional)"><TextInput maxLength={32} value={unit} onChange={e => setUnit(e.target.value)} /></Field>}
       {error && <p role="alert" className="text-[13px] text-danger-fg">{error}</p>}
     </form>

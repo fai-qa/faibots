@@ -18,7 +18,7 @@ function summary(row: Row): ReportSummary {
   return { id: str(row.id), title: str(row.title), summary: str(row.summary), createdAt: num(row.created_at), cardCount: num(row.card_count) }
 }
 
-function publish(db: Db, request: string, input: z.infer<typeof fields>, owner?: { botId: string; conversationId: string }) {
+function publish(db: Db, request: string, input: z.infer<typeof fields> & { useLastSaved?: string[] }, owner?: { botId: string; conversationId: string }) {
   return transaction(db, () => {
     const prior = db.prepare(selectSummary + ' where request_key=?').get(request)
     if (prior) return summary(prior)
@@ -26,7 +26,7 @@ function publish(db: Db, request: string, input: z.infer<typeof fields>, owner?:
     if (receipt) throw Error('The earlier report was published and has since been removed.')
     const rows = db.prepare('select count(*) as n from dashboard_reports').get()
     if (num(rows?.n) >= 300) throw Error('The library holds 300 reports. Remove an older report to publish another.')
-    const read = db.prepare('select * from dashboard_cards where id=?')
+    const read = db.prepare('select c.*, s.error as refresh_error from dashboard_cards c left join dashboard_csv_sources s on s.card_id=c.id where c.id=?')
     const cards: ReportCard[] = input.cards.map(reference => {
       const row = read.get(reference.id)
       if (!row || (owner && (row.bot_id !== owner.botId || row.conversation_id !== owner.conversationId)))
@@ -38,7 +38,11 @@ function publish(db: Db, request: string, input: z.infer<typeof fields>, owner?:
       }
       const value = authoredContent.safeParse(JSON.parse(str(row.content)))
       if (!value.success) throw Error('Choose a saved chart, number or note for the report.')
-      return { title: str(row.title), updatedAt: num(row.updated_at), content: value.data }
+      // A failed refresh leaves updated_at unchanged. Save only the warning the owner saw.
+      if (!!row.refresh_error !== !!input.useLastSaved?.includes(reference.id))
+        throw Error('A linked chart’s refresh status changed. Close this preview and review the chart again.')
+      return { title: str(row.title), updatedAt: num(row.updated_at), content: value.data,
+        ...(row.refresh_error ? { sourceUnavailable: true as const } : {}) }
     })
     const result = { id: randomUUID(), title: input.title, summary: input.summary, createdAt: Date.now(), cardCount: cards.length }
     db.prepare('insert into dashboard_reports(id,title,summary,created_at,card_count,cards,request_key) values (?,?,?,?,?,?,?)')
@@ -57,7 +61,7 @@ export function reportHandlers(db: Db, bus: EventBus): { [K in keyof ReportInvok
       return { ...summary(row), cards: JSON.parse(str(row.cards)) as ReportCard[] }
     },
     'reports:publish': req => {
-      const parsed = fields.extend({ requestId: z.string().uuid() }).parse(req)
+      const parsed = fields.extend({ requestId: z.string().uuid(), useLastSaved: z.array(id).max(24).optional() }).parse(req)
       const result = publish(db, 'owner/'+parsed.requestId, parsed)
       bus.emit('dashboard:changed', {})
       return result

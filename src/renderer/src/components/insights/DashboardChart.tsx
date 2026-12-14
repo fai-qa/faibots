@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { ChevronDown, ChevronLeft, ChevronRight, Table2 } from 'lucide-react'
-import { cardSeries, chartScale, displayNumber, inspectionIndex, plottedSegments, type ChartCard } from './chart-model'
+import { cardSeries, chartScale, coverageNote, displayNumber, inspectionIndex, plottedSegments, type ChartCard } from './chart-model'
 
 const colors = ['var(--hue-blue-fg)', 'var(--hue-orange-fg)', 'var(--hue-cyan-fg)', 'var(--hue-violet-fg)',
   'var(--hue-magenta-fg)', 'var(--hue-green-fg)', 'var(--hue-brown-fg)', 'var(--hue-gray-fg)']
@@ -12,6 +12,7 @@ const seriesKey = (color: string, index: number, type: string) => type === 'line
 const swatch = (color: string) => <span aria-hidden className="inline-block h-2 w-2 shrink-0 rounded-sm" style={{ background: color }} />
 
 export function DashboardChart({ chart, label = 'Chart' }: { chart: ChartCard; label?: string }) {
+  const coverage = coverageNote(chart)
   const series = useMemo(() => cardSeries(chart), [chart])
   const type = chart.chartType ?? 'bar'
   const hasPoints = chart.points.length > 0
@@ -122,6 +123,7 @@ export function DashboardChart({ chart, label = 'Chart' }: { chart: ChartCard; l
       {series.map((s,i) => <span key={i} className="inline-flex flex-wrap items-center gap-1.5 text-fg-2">{swatch(colors[i]!)}
         {series.length > 1 ? s.name+' ' : ''}<span className="font-medium tabular-nums text-fg">{unitText(s.values[active] ?? null, chart.unit)}</span></span>)}
     </div>
+    {coverage && <p className="break-words text-[13px] text-warn-fg">{coverage}</p>}
     {chart.importInfo && <p className="break-words text-[12px] text-fg-2">{chart.importInfo.source} · {chart.importInfo.matchedRows.toLocaleString()} of {chart.importInfo.inputRows.toLocaleString()} rows · {chart.importInfo.aggregation} by {chart.importInfo.category}{chart.importInfo.filter ? ' · '+chart.importInfo.filter : ''}</p>}
     <details className="text-[11.5px] text-fg-2">
       <summary className="flex w-fit cursor-pointer list-none items-center gap-1.5 rounded hover:text-fg"><Table2 size={13} />Chart values<ChevronDown size={12} /></summary>

@@ -12,7 +12,7 @@ const formats = [
   ['pdf', 'PDF', FileDown]
 ] as const
 
-export function ExportButtons({ source, disabled }: { source: () => string | DashboardReport; disabled?: boolean }) {
+export function ExportButtons({ source, disabled }: { source: () => string | DashboardReport | Promise<DashboardReport>; disabled?: boolean }) {
   const [pending, setPending] = useState<FileFormat>()
   const [status, setStatus] = useState<{ text: string; error?: boolean }>()
   const active = useRef<AbortController | null>(null)
@@ -25,7 +25,8 @@ export function ExportButtons({ source, disabled }: { source: () => string | Das
     setPending(format)
     setStatus({ text: 'Preparing ' + name + ' on this computer…' })
     try {
-      const snapshot = source()
+      const snapshot = await source()
+      if (job.signal.aborted) return
       const { downloadDocument } = await import('../../lib/office/download')
       if (job.signal.aborted) return
       await downloadDocument(format, snapshot, job.signal)
