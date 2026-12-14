@@ -16,13 +16,14 @@ import { DirectConnection } from './DirectConnection'
 import { ConnectionToolAccess } from './ConnectionToolAccess'
 import { BrowserConnection } from './BrowserConnection'
 import { ComposioConnection, ComposioDisclosure } from './ConnectionSignIn'
+import { PluginsTab } from './PluginsTab'
 export { ComposioConnection, ConnectionSignIn } from './ConnectionSignIn'
 
-export function BundleActivation({ owner, enabled }: { owner: BundleOwner; enabled?: boolean }) {
+export function BundleActivation({ owner, enabled, onReview }: { owner: BundleOwner; enabled?: boolean; onReview?: (id: string) => void }) {
   return <div className="flex flex-wrap items-center justify-between gap-2 text-[12.5px] text-fg-2">
     {enabled ? <p>This connection was turned on separately. Permitted bots can use it even though <bdi>{owner.name}</bdi> is inactive. After you turn it off, review the bundle to use it again.</p> :
       <p className="break-words">Review <bdi>{owner.name}</bdi> and its bot access before using this connection. Changing its command or address blocks bundle activation.</p>}
-    <Button size="sm" onClick={() => navigate({ kind: 'marketplace', pluginId: owner.id })}>Review bundle</Button>
+    <Button size="sm" onClick={() => onReview ? onReview(owner.id) : navigate({ kind: 'marketplace', pluginId: owner.id })}>Review bundle</Button>
   </div>
 }
 
@@ -41,6 +42,7 @@ export function AppsDirectory({ initialAppId, onManage, deferSignIn = false }: {
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState<AppCategory>('All apps')
   const [selectedId, setSelectedId] = useState(initialAppId)
+  const [settingUp, setSettingUp] = useState(false)
   const selected = APP_CATALOG.find(app => app.id === selectedId)
   const rows = useData((s) => s.mcp)
   const composio = savedComposio(rows)
@@ -53,6 +55,10 @@ export function AppsDirectory({ initialAppId, onManage, deferSignIn = false }: {
     {back}
   </div>
   if (selected) {
+    if (settingUp) return <div className="space-y-4">
+      <Button autoFocus size="sm" icon={ArrowLeft} onClick={() => setSettingUp(false)}>Back to {selected.name}</Button>
+      <PluginsTab initialPluginId={COMPOSIO_PLUGIN} />
+    </div>
     const direct = DIRECT_APPS.find(app => app.id === selected.id)
     const matches = rows.filter(item => directAppFor(item.server)?.id === selected.id)
     const row = matches.find(item => item.server.enabled && item.status.state === 'ready') ?? matches[0]
@@ -73,10 +79,14 @@ export function AppsDirectory({ initialAppId, onManage, deferSignIn = false }: {
           <a className="inline-flex items-center gap-1 underline" href={toolkit.guide} target="_blank" rel="noreferrer">{selected.name} setup guide <ArrowUpRight size={14} /></a>
         </div>
       </div>
-      {composio ? <SavedSignIn server={fromMarketplace ? composio.server : undefined} owner={composio.server.enabled ? undefined : composio.pendingBundle}>
+      {composio?.pendingBundle?.id === COMPOSIO_PLUGIN && !composio.server.enabled
+        ? <BundleActivation owner={composio.pendingBundle} onReview={() => setSettingUp(true)} />
+        : composio?.server.authMode === 'oauth' ? <SavedSignIn server={fromMarketplace ? composio.server : undefined} owner={composio.server.enabled ? undefined : composio.pendingBundle}>
         <ComposioConnection server={composio.server} />
-      </SavedSignIn> : <><ComposioDisclosure /><Button onClick={() => navigate({ kind: 'marketplace', pluginId: COMPOSIO_PLUGIN })}>
-        <AppBrandIcon id={COMPOSIO_PLUGIN} size={18} /> Set up Composio plugin
+      </SavedSignIn> : <><ComposioDisclosure />
+      {composio && <p className="text-[12.5px] text-fg-2">Your existing connection uses custom authentication. The plugin manages browser sign-in separately and keeps your settings.</p>}
+      <Button onClick={() => setSettingUp(true)}>
+        <AppBrandIcon id={COMPOSIO_PLUGIN} size={18} />Set up Composio plugin
       </Button></>}
       {composio && <div className="space-y-2">
         <Button size="sm" onClick={() => onManage(composio.server.id)}>Manage Composio</Button>

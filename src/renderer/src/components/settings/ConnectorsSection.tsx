@@ -39,7 +39,8 @@ async function saveServer(server: McpServerConfig, patch: Partial<McpServerConfi
 
 type ConnectionView = { tab: 'discover' | 'connected' | 'advanced'; id?: string }
 
-export function ConnectorsSection({ initialAppId, initialServerId, initialTab = 'discover', deferSignIn = false }: {
+export function ConnectorsSection({ initialAppId, initialServerId, initialTab = 'discover', deferSignIn = false, onReviewBundle }: {
+  onReviewBundle?: (id: string) => void
   initialAppId?: string; initialServerId?: string; initialTab?: ConnectionView['tab']; deferSignIn?: boolean
 }) {
   const rows = useData((s) => s.mcp)
@@ -96,7 +97,7 @@ export function ConnectorsSection({ initialAppId, initialServerId, initialTab = 
       ) : (
         <ul className="space-y-2">
           {visible.map((r) => (
-            <ServerRow key={r.server.id} row={r} deferSignIn={deferSignIn || view.id !== undefined} onEdit={() => setEditing(r.server)} />
+            <ServerRow key={r.server.id} row={r} deferSignIn={deferSignIn || view.id !== undefined} onReviewBundle={onReviewBundle} onEdit={() => setEditing(r.server)} />
           ))}
         </ul>
       )}
@@ -107,7 +108,7 @@ export function ConnectorsSection({ initialAppId, initialServerId, initialTab = 
   )
 }
 
-function ServerRow({ row, deferSignIn, onEdit }: { row: McpRow; deferSignIn: boolean; onEdit: () => void }) {
+function ServerRow({ row, deferSignIn, onEdit, onReviewBundle }: { row: McpRow; deferSignIn: boolean; onEdit: () => void; onReviewBundle?: (id: string) => void }) {
   const { server, status } = row
   const [open, setOpen] = useState(false)
   const info = statusInfo(status, server.enabled)
@@ -137,7 +138,7 @@ function ServerRow({ row, deferSignIn, onEdit }: { row: McpRow; deferSignIn: boo
         </div>
         {(!row.pendingBundle || server.enabled) && <Toggle label={server.enabled ? `Turn off ${server.name}` : `Turn on ${server.name}`} checked={server.enabled} onChange={(enabled) => void saveServer(server, { enabled })} />}
       </div>
-      {row.pendingBundle && <div className="border-t border-line-soft px-4 py-3"><BundleActivation owner={row.pendingBundle} enabled={server.enabled} /></div>}
+      {row.pendingBundle && <div className="border-t border-line-soft px-4 py-3"><BundleActivation owner={row.pendingBundle} enabled={server.enabled} onReview={onReviewBundle} /></div>}
       {(!row.pendingBundle || server.enabled) && server.authMode === 'oauth' && <div className="border-t border-line-soft px-4 py-3">
         <SavedSignIn server={deferSignIn ? server : undefined}>
           <ConnectionSignIn server={server} composio={isComposioConnection(server)} />

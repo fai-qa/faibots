@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useCommandResources } from '../../commands/useCommandResources'
 import { refreshMcp } from '../../store/actions'
 import { invoke } from '../../lib/bridge'
@@ -13,10 +13,13 @@ export function useListings() {
   const revision = useData(s => s.versions.skills)
   const stale = useData(s => s.mcpStale)
   const [checking, setChecking] = useState(false)
+  const refreshing = useRef(false)
   async function checkConnections() {
+    if (refreshing.current) return
+    refreshing.current = true
     setChecking(true)
     try { await refreshMcp() }
-    finally { setChecking(false) }
+    finally { refreshing.current = false; setChecking(false) }
   }
   const catalog = useAsync(() => invoke('marketplace:list', undefined), [bots])
   const library = useAsync(() => invoke('skills:list', {}), [revision])

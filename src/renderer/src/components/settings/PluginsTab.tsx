@@ -75,7 +75,7 @@ export function PluginsTab({ initialPluginId, importing, onAssignSkills }: {
   initialPluginId?: string; importing?: boolean; onAssignSkills?: () => void
 }) {
   const [focusedId, setFocusedId] = useState(initialPluginId)
-  const shared = useData(s => savedComposio(s.mcp))
+  const shared = useData(s => savedComposio(s.mcp, true))
   const [connection, setConnection] = useState<string>()
   const returnTo = useRef<string | undefined>(undefined)
   const panel = useRef<HTMLDivElement>(null)
@@ -146,7 +146,11 @@ export function PluginsTab({ initialPluginId, importing, onAssignSkills }: {
       setConnection(undefined)
       void refresh()
     }}>Back to bundle</Button>
-    <ConnectorsSection initialServerId={connection} deferSignIn />
+    <ConnectorsSection initialServerId={connection} deferSignIn onReviewBundle={id => {
+      setFocusedId(id)
+      setConnection(undefined)
+      void refresh()
+    }} />
   </div>
   return <div ref={panel} tabIndex={-1} className="space-y-5 text-fg">
     <div className="flex items-center justify-between gap-2">

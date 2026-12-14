@@ -189,10 +189,11 @@ export function filterApps(query: string, category: AppCategory): AppListing[] {
   })
 }
 
-export function savedComposio(rows: McpRow[]) {
-  const shared = rows.filter(row => isComposioConnection(row.server))
+export function savedComposio(rows: McpRow[], oauthOnly = false) {
+  const shared = rows.filter(row => isComposioConnection(row.server) && (!oauthOnly || row.server.authMode === 'oauth'))
   const oauth = shared.filter(row => row.server.authMode === 'oauth')
-  return oauth.find(row => row.server.enabled && row.status.state === 'ready') ?? oauth[0] ?? shared[0]
+  const ready = (row: McpRow) => row.server.enabled && row.status.state === 'ready'
+  return oauth.find(ready) ?? shared.find(ready) ?? oauth[0] ?? shared[0]
 }
 
 export function safeConnectionLabel(server: Pick<McpServerConfig, 'transport' | 'url'>): string {

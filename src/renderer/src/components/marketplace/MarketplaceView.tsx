@@ -65,6 +65,7 @@ function Marketplace({ entry }: { entry?: Entry }) {
   const matches = useMemo(() => search(rows, query, group, selected, filter), [rows, query, group, selected, filter])
   const filtered = !!selected || filter !== 'All'
   const searching = !!query.trim() || filtered
+  const showCount = searching || group !== 'All' && group !== 'Plugins & apps'
   const combined = group === 'Apps' || group === 'Plugins' || group === 'Plugins & apps'
   const changeGroup = (scope: Scope) => {
     setGroup(scope)
@@ -197,9 +198,9 @@ function Marketplace({ entry }: { entry?: Entry }) {
         {failure.label} couldn’t load. {failure.label === 'Connections' && 'Refresh to see apps, plugins and workflows. '}
         <button type="button" className="underline" onClick={failure.retry}>Retry</button>
       </p>)}
-      <div className={searching ? 'mb-4 flex flex-wrap items-center justify-between gap-2 text-xs text-fg-3' : 'sr-only'}>
+      <div className={showCount ? 'mb-4 flex flex-wrap items-center justify-between gap-2 text-xs text-fg-3' : 'sr-only'}>
         <span role="status">{loading ? 'Checking this workspace…' : matches.length + (matches.length === 1 ? ' result' : ' results')}</span>
-        {searching && <button type="button" className="font-medium text-fg-2 hover:underline" onClick={reset}>Clear filters</button>}
+        {showCount && <button type="button" className="font-medium text-fg-2 hover:underline" onClick={reset}>Clear filters</button>}
       </div>
       {!loading && !matches.length && <div className="space-y-2 py-9 text-center text-ui text-fg-2">
         <h2 className="font-semibold text-fg">No matches in this view</h2>

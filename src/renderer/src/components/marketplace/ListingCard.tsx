@@ -17,9 +17,10 @@ export function ListingCard({ row, onSelect, busy, arabic, grouped }: {
     destination.kind === 'dashboard' ? dashboardLink.icon : icons[row.group]
   const installed = row.installed?.length === 1 ? row.installed[0] : undefined
   const label = row.action + ' ' + row.title + (row.includedWith ? ' in ' + row.includedWith : '')
-  const status = ['Set up', 'Available', 'Included'].includes(row.status) ? '' : row.status
+  const status = row.featured && !grouped && row.status === 'Available' ? 'Featured' :
+    ['Set up', 'Available', 'Included'].includes(row.status) ? '' : row.status
   const kind = grouped ? '' : row.group === 'Plugins' ? 'Plugin bundle' : destination.kind === 'server' ? 'Saved connection' : ''
-  const details = [kind, status, destination.kind !== 'app' && (row.added || row.includedWith) && row.subtitle,
+  const details = [kind, status, (!grouped || row.added || row.includedWith) && row.subtitle,
     row.installed && row.installed.length > 1 && row.installed.length + ' copies'].filter(Boolean).join(' · ')
   const localized = arabic && row.arabic
   return <li className="min-w-0">

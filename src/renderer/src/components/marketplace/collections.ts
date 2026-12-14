@@ -28,7 +28,7 @@ export function collections(rows: Listing[], scope: Scope): Collection[] {
   take('Popular', picks(popular), 6)
   take('New & noteworthy', picks(newApps), 6)
   take('Plugins', select(row => row.group === 'Plugins'), 6)
-  take('Small business', select(row => row.destination.kind === 'app' && row.category === 'Business'))
+  take('Small business', select(row => row.destination.kind === 'app' && row.category === 'Business'), 6)
   take('Featured bots', select(row => row.group === 'Bots' && !!row.featured), 6)
   take('Project planning', select(row => row.destination.kind === 'app' && row.category === 'Planning'), 6)
   take('More apps', select(row => row.destination.kind === 'app'), 6)

@@ -78,6 +78,23 @@ async function accept() {
 }
 
 describe('marketplace destinations', () => {
+  it('keeps a working custom connection accessible without blocking a separate browser sign-in', async () => {
+    const manual = row('manual')
+    manual.server.url = 'https://connect.composio.dev/mcp'
+    manual.server.enabled = true
+    manual.server.authMode = 'none'
+    manual.status = { state: 'ready', toolCount: 2 }
+    const saved = row('saved')
+    saved.server.url = manual.server.url
+    saved.server.authMode = 'oauth'
+    useData.setState({ mcp: [saved, manual] })
+    await render(<ConnectorsSection initialAppId="slack" />)
+    expect(button('Manage Composio')).toBeDefined()
+    expect(host.textContent).toContain('custom authentication')
+    expect(button('Set up Composio plugin')).toBeDefined()
+    expect(invoke).not.toHaveBeenCalled()
+  })
+
   it('reuses a saved Composio connection without installing a duplicate or starting sign-in', async () => {
     const saved = row('saved')
     const url = 'https://connect.composio.dev/mcp'
