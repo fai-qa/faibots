@@ -89,7 +89,7 @@ export function buildHandlers(s: Services, getWindow: () => BrowserWindow | null
     'meetings:cancel': ({ id }) => s.meetings!.cancel(id),
     'meetings:delete-audio': ({ id }) => s.meetings!.deleteAudio(id),
     'meetings:delete': ({ id }) => s.meetings!.delete(id),
-    'meetings:save-project': ({ id, projectId }) => s.meetings!.saveProject(id, projectId),
+    'meetings:save-project': ({ id, projectId, ...review }) => s.meetings!.saveProject(id, projectId, review),
     ...exchangeActivityHandlers(store.db,(room,entryId) => s.runtime.streamingText(room,entryId)),
     ...projectContentHandlers(s, store),
     'work:scope': ({ conversationId, id }) => workScope(store, s, conversationId, id),

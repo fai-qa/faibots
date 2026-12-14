@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { Meeting, MeetingInvoke, MeetingState } from '@shared/meetings'
+import type { Meeting, MeetingInvoke, MeetingReview, MeetingState } from '@shared/meetings'
 import { MAX_AUDIO_CHUNK, MAX_RECORDING_BYTES } from '@shared/meetings'
 import type { Services } from '../contracts'
 import type { PlatformStore } from '../store'
@@ -157,10 +157,14 @@ export function createMeetingService(deps: Dependencies, adapters: {
       const meeting = editable(id); db.prepare('delete from meetings where id=?').run(id)
       bus.emit('meetings:changed', { botId: meeting.botId })
     },
-    saveProject(id: string, projectId: string) {
+    saveProject(id: string, projectId: string, review: MeetingReview) {
       const meeting = editable(id), current = meeting.transcripts.at(-1)
       if (!current || meeting.reviewedRevision !== current.revision) throw new Error('Review the summary against the latest transcript first.')
-      if (!store.projects.get(projectId)) throw new Error('Project not found.')
+      const project = store.projects.get(projectId)
+      if (!project) throw new Error('Project not found.')
+      // A second review can change the summary without adding a transcript revision.
+      if (review?.revision !== current.revision || review.summary !== meeting.summary || review.projectName !== project.name)
+        throw new Error('The transcript, summary or project changed. Check the latest review and choose a project again.')
       const existing = db.prepare('select id from meeting_pages where space_id=? and meeting_id=? and transcript_revision=? and summary_sha256=?').get(projectId, id, current.revision, sha(meeting.summary))
       if (existing) {
         const pageId = str(existing.id)
