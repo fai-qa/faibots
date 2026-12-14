@@ -67,6 +67,26 @@ describe('local plugin lifecycle', () => {
     expect(connect).not.toHaveBeenCalled()
   })
 
+  it('returns only stable connection references even when a removed server name is reused', () => {
+    install(bundle({ connectors: [
+      { name: 'one', transport: 'http', url: 'https://one.example.invalid/mcp' },
+      { name: 'two', transport: 'http', url: 'https://two.example.invalid/mcp' }
+    ] }))
+    const owned = () => plugins.list()[0]!.resources.filter(item => item.kind === 'connector')
+    const first = mcp.list().find(item => item.server.name === 'local-review-one')!.server
+    const second = mcp.list().find(item => item.server.name === 'local-review-two')!.server
+    expect(owned()).toEqual([
+      { kind: 'connector', name: first.name, state: 'unchanged', serverId: first.id },
+      { kind: 'connector', name: second.name, state: 'unchanged', serverId: second.id }
+    ])
+    mcp.delete(first.id)
+    const replacement = mcp.save({ name: first.name, transport: 'http', url: 'https://other.example.invalid/mcp',
+      enabled: false, disabledTools: [], customInstructions: '' })
+    expect(replacement.id).not.toBe(first.id)
+    expect(owned()[0]).toMatchObject({ serverId: first.id, state: 'missing' })
+    expect(connect).not.toHaveBeenCalled()
+  })
+
   it('keeps discovery passive, listing only metadata and the owner of each inactive connection', () => {
     install()
     const server = mcp.list()[0]!.server

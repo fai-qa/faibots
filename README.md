@@ -10,7 +10,15 @@ faibots is a Windows x64 desktop app for working with a team of specialist bots.
 
 The demo shows a fictional launch in 1.3.0. Build a workflow on the canvas, add an approval and test a saved step with sample input. [Try it with a short delivery brief](docs/WORKSPACE.md#try-it-with-a-short-brief)
 
-## What's new in 1.3.1
+## What's new in 1.3.2
+
+- **Find apps and plugins together.** Open **Marketplace → Plugins & apps** to search 29 services, the local Browser and five built-in plugins. Browse offline, filter by category or search by task.
+- **Set up Composio once.** Open its own plugin, review bot access and sign in. Approve each app separately. If you already use Composio, you can keep your saved connection.
+- **Go straight to the right account.** Open a service in your browser or follow its [connection guide](docs/CONNECTIONS.md). Google Docs and Stripe now have direct setup. Each service still needs your permission before a bot can use it.
+- **Manage a plugin's connections.** Open an installed bundle and select the connection you want to review. Return to the same bundle when you're done.
+- **Upgrade older workspaces with fewer disk writes.** faibots applies pending database changes in one transaction on a separate copy and checks it before replacing the original.
+
+## More ways to work with fai
 
 - **Write in English and Arabic together.** Right-click an underlined word for suggestions or choose **Learn Spelling**. Both dictionaries work locally. Remove saved words in **Settings → General → Personal dictionary**.
 - **Ask someone outside the chat.** Type `@`, choose a specialist and review its brief and files. Use `$` to choose an assigned skill or `/` to find an action or saved workflow. [Try a reviewed assignment](#ask-a-specialist)
@@ -40,10 +48,10 @@ The app runs on Windows x64. Open the [latest release](https://github.com/fai-qa
 - **Install or update.** Quit faibots from the tray and run the Setup executable. You can upgrade the installed app in place. Keep your existing workspace.
 - **Portable.** Extract the entire ZIP and run `Open faibots.cmd`. Keep the `app` folder beside it. The portable app uses a separate workspace.
 
-These downloads are unsigned. Windows may show a warning. Use the official GitHub release and compare your file with its [SHA-256 checksums](https://github.com/fai-qa/faibots/releases/latest/download/SHA256SUMS.txt) before opening it. For example, run the following in PowerShell in the folder containing the 1.3.1 installer.
+These downloads are unsigned. Windows may show a warning. Use the official GitHub release and compare your file with its [SHA-256 checksums](https://github.com/fai-qa/faibots/releases/latest/download/SHA256SUMS.txt) before opening it. For example, run the following in PowerShell in the folder containing the 1.3.2 installer.
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath .\faibots-Setup-1.3.1.exe
+Get-FileHash -Algorithm SHA256 -LiteralPath .\faibots-Setup-1.3.2.exe
 ```
 
 [Installation help](https://fai-qa.github.io/faibots/#docs/getting-started) · [Website](https://fai-qa.github.io/faibots/)
@@ -126,9 +134,9 @@ Choose a bot for the work you have. Business User turns notes into a decision br
 
 ## Connect your work apps
 
-Open **Marketplace → Apps** or **Settings → Apps & connections → Discover apps**. For a first connection, select **Microsoft Learn → Connect and check tools** to search public documentation. For a reusable set of tools and instructions, open **Marketplace → Plugins** and review an included bundle.
+Open **Marketplace → Plugins & apps**. Search by name or task, such as “overdue invoices” or “draft replies”. Choose **+** to review an app or plugin. You can browse offline. Connecting a service or installing a bundle takes a separate step.
 
-Notion and Linear offer browser sign-in. GitHub and Google Workspace require scoped tokens for their direct connections. Figma Desktop uses its local server. Composio users authorize each upstream service separately. Use **Add MCP server** for your own connector. [Connection guide](docs/CONNECTIONS.md)
+For a first connection, choose **Microsoft Learn → Connect and check tools** to search public documentation. Notion, Linear and Stripe offer browser sign-in. GitHub and Google Workspace require scoped tokens for their direct connections. Figma Desktop uses its local server. Composio users authorize each service separately. [Connection guide](docs/CONNECTIONS.md)
 
 Connect your own model account after installation. The connection guide explains local credential storage, browser sign-in and which data goes to each provider. [Credentials and data](docs/CONNECTIONS.md#your-credentials-and-data)
 

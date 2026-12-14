@@ -32,9 +32,10 @@ function SkillSetup({ focus, change }: { focus: Extract<Focus, { kind: 'skill' }
 
 export function Setup({ focus, change }: { focus: Focus; change: (focus: Focus) => void }) {
   switch (focus.kind) {
+    case 'connections': return <ConnectorsSection deferSignIn initialTab={focus.tab} />
     case 'app': return <ConnectorsSection deferSignIn initialAppId={focus.id} />
     case 'server': return <ConnectorsSection deferSignIn initialServerId={focus.id} />
-    case 'plugin': return <PluginsTab initialPluginId={focus.id} onAssignSkills={() => change({ kind: 'skill' })} />
+    case 'plugin': return <PluginsTab initialPluginId={focus.id} importing={focus.importing} onAssignSkills={() => change({ kind: 'skill' })} />
     case 'skill': return <SkillSetup focus={focus} change={change} />
   }
 }

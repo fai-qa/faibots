@@ -14,6 +14,7 @@ function rectOf(anchor: Anchor) {
 /** A floating layer pinned next to an anchor, kept inside the window. */
 export function Floating({
   anchor,
+  trigger,
   placement = 'bottom-start',
   offset = 6,
   onClose,
@@ -23,6 +24,7 @@ export function Floating({
   onMouseLeave
 }: {
   anchor: Anchor
+  trigger?: HTMLElement | null
   placement?: Placement
   offset?: number
   onClose?: () => void
@@ -56,7 +58,7 @@ export function Floating({
   useEffect(() => {
     if (!onClose) return
     const onDown = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) onClose()
+      if (ref.current && !ref.current.contains(e.target as Node) && !trigger?.contains(e.target as Node)) onClose()
     }
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -75,12 +77,14 @@ export function Floating({
       window.removeEventListener('blur', onBlur)
       window.removeEventListener('resize', onBlur)
     }
-  }, [onClose])
+  }, [onClose, trigger])
 
   return createPortal(
     <div
       ref={ref}
-      className={clsx('fixed z-[60]', pos ? 'pop-in' : 'invisible', className)}
+      // A menu may focus its first item before the position update commits.
+      // visibility:hidden would silently discard that keyboard focus.
+      className={clsx('fixed z-[60]', pos ? 'pop-in' : 'pointer-events-none opacity-0', className)}
       style={{ left: pos?.left ?? 0, top: pos?.top ?? 0 }}
       onMouseEnter={onMouseEnter}
       onMouseLeave={onMouseLeave}
@@ -103,7 +107,9 @@ export interface MenuItem {
 export type MenuEntry = MenuItem | 'separator'
 
 /** A dropdown or context menu with keyboard support. */
-export function Menu({ anchor, items, onClose, placement }: { anchor: Anchor; items: MenuEntry[]; onClose: () => void; placement?: Placement }) {
+export function Menu({ anchor, items, onClose, placement, trigger }: {
+  anchor: Anchor; items: MenuEntry[]; onClose: () => void; placement?: Placement; trigger?: HTMLElement | null
+}) {
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
     ref.current?.querySelector<HTMLButtonElement>('button:not([disabled])')?.focus()
@@ -114,13 +120,16 @@ export function Menu({ anchor, items, onClose, placement }: { anchor: Anchor; it
     buttons[(i + dir + buttons.length) % buttons.length]?.focus()
   }
   return (
-    <Floating anchor={anchor} onClose={onClose} placement={placement}>
+    <Floating anchor={anchor} onClose={onClose} placement={placement} trigger={trigger}>
       <div
         ref={ref}
         role="menu"
         className="min-w-[200px] rounded-xl border border-line bg-elevated p-1 shadow-pop"
         onKeyDown={(e) => {
-          if (e.key === 'ArrowDown') {
+          if (e.key === 'Tab' && trigger) {
+            // Return to the trigger before the browser advances through the page.
+            onClose()
+          } else if (e.key === 'ArrowDown') {
             e.preventDefault()
             move(1)
           } else if (e.key === 'ArrowUp') {

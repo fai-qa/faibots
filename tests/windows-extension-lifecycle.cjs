@@ -156,6 +156,16 @@ journey(__filename, {
       const { server } = (await invoke('mcp:list')).find(item => item.server.name === id + '-desk')
       assert.equal(server.enabled, false)
       assert.equal((await connection(server.id)).pendingBundle.id, id)
+      const manageBundleConnection = async () => {
+        await button('Manage connection ' + server.name, '[aria-label="Installed plugin bundles"]')
+        await wait('exact bundle connection', () => evaluate(name =>
+          !!document.querySelector('[aria-label="Connection views"]') && document.body.innerText.includes(name) &&
+          document.body.innerText.includes('All connections'), server.name))
+        await button('Back to bundle')
+        await wait('bundle connection focus', () => evaluate(id =>
+          document.activeElement.getAttribute('data-plugin-connection') === id, server.id))
+      }
+      await manageBundleConnection()
       await assert.rejects(invoke('mcp:save', { ...server, enabled: true }), /Review activation/)
       await assert.rejects(invoke('mcp:authorize', { id: server.id }), /Review activation/)
       assert.equal((await connection(server.id)).server.enabled, false)
@@ -180,6 +190,8 @@ journey(__filename, {
       await picker('Plugin bundles')
       await picker(manifest.name)
       await openBundle()
+      await manageBundleConnection()
+      assert.equal(local.requests, 0, 'Browsing the installed connection must not start it')
       await button('Back to results')
       // Reopen the same destination after switching in-page, without duplicating history.
       press('K', ['control'])

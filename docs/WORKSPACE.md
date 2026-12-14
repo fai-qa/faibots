@@ -5,7 +5,7 @@ Use a specialist bot for a conversation, a workflow for a repeatable handoff, an
 ## Start with a marketplace bot
 
 1. In **Settings → Models & providers**, connect and test your preferred model. **Default model for new bots** sets the starting choice. To try a report before connecting a model, open **Dashboard → Import CSV → Load sample data**. The preview selects the four Doha rows and shows 196 of 200 planned deliveries (98%). You can change the filter before publishing. [Weekly delivery walkthrough](client-kit/README.md)
-2. Open **Marketplace → Bots**. Search by job or choose **Business User**, **Vibe Coder** or **Product Strategist**. Select **Review bot**, read its instructions and permissions, and choose **Create bot with sample draft** when offered. Edit the draft and send it when ready. **Create bot** opens the new bot without the draft.
+2. Open **Marketplace → Bots**. Search by job or choose **Business User**, **Vibe Coder** or **Product Strategist**. Select the bot to review its instructions and permissions, then choose **Create bot with sample draft** when offered. Edit the draft and send it when ready. **Create bot** opens the new bot without the draft.
 3. For a coding task, try “Build a self-contained page with a counter and show me the working preview.” In **Settings → Permissions**, choose **Review actions** to approve file changes and previews in chat. Open the finished preview, click the counter to check it, and choose **Save HTML** for an offline copy.
 
 ## Choose the model for a chat

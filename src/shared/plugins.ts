@@ -21,11 +21,10 @@ export interface PluginManifest {
 }
 
 export type PluginAction = 'install' | 'update' | 'remove' | 'activate' | 'deactivate'
-export interface PluginResource {
-  kind: 'connector' | 'skill'
+export type PluginResource = {
   name: string
   state: 'unchanged' | 'changed' | 'missing'
-}
+} & ({ kind: 'connector'; serverId: string } | { kind: 'skill' })
 export interface InstalledPlugin {
   id: string
   name: string

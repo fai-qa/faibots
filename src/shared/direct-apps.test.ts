@@ -3,6 +3,15 @@ import { DIRECT_APPS, directAppFor, directConfig, savedGitHubAccess } from './di
 import type { McpServerConfig } from './domain'
 
 describe('direct application identity', () => {
+  it('starts Stripe and Google Docs disabled with separate authentication methods', () => {
+    const stripe = DIRECT_APPS.find(item => item.id === 'stripe')!
+    const docs = DIRECT_APPS.find(item => item.id === 'google-docs')!
+    expect(directConfig(stripe)).toMatchObject({ enabled: false, url: 'https://mcp.stripe.com', authMode: 'oauth' })
+    expect(directConfig(stripe).headers).toBeUndefined()
+    expect(directConfig(docs)).toMatchObject({ enabled: false, url: 'https://docsmcp.googleapis.com/mcp/v1',
+      headers: { Authorization: 'Bearer ${GOOGLE_WORKSPACE_ACCESS_TOKEN}' } })
+  })
+
   it('recognizes every built-in endpoint independently of the local display name', () => {
     for (const app of DIRECT_APPS) {
       const settings = { ...directConfig(app), name: 'My workspace connection' }

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ArrowLeft, FileUp, Package, RefreshCw } from 'lucide-react'
 import type { InstalledPlugin, PluginCatalogEntry, PluginPreview } from '@shared/plugins'
 import { activationGrants } from '@shared/plugins'
@@ -7,9 +7,10 @@ import { Button } from '../ui/Button'
 import { Field, TextArea } from '../ui/Field'
 import { Badge } from '../ui/Badge'
 import { AppBrandIcon } from '../ui/AppBrandIcon'
-import { directAppFor } from '@shared/direct-apps'
+import { COMPOSIO_PLUGIN, connectionBrand } from '@shared/direct-apps'
+import { savedComposio } from '../../lib/app-catalog'
 import { useData } from '../../store/data'
-import { openSettings } from '../../store/ui'
+import { ConnectorsSection } from './ConnectorsSection'
 import { SkillDiff } from '../details/SkillDiff'
 
 const actionLabels = { install: 'Install bundle', update: 'Update bundle', remove: 'Remove bundle', activate: 'Activate connectors', deactivate: 'Deactivate connectors' }
@@ -70,8 +71,14 @@ export function PluginPreviewCard(props: PreviewProps) {
   </section>
 }
 
-export function PluginsTab({ initialPluginId, onAssignSkills }: { initialPluginId?: string; onAssignSkills?: () => void }) {
+export function PluginsTab({ initialPluginId, importing, onAssignSkills }: {
+  initialPluginId?: string; importing?: boolean; onAssignSkills?: () => void
+}) {
   const [focusedId, setFocusedId] = useState(initialPluginId)
+  const shared = useData(s => savedComposio(s.mcp, true))
+  const [connection, setConnection] = useState<string>()
+  const returnTo = useRef<string | undefined>(undefined)
+  const panel = useRef<HTMLDivElement>(null)
   const [bundles, setBundles] = useState<{ installed: InstalledPlugin[]; catalog: PluginCatalogEntry[] } | null>(null)
   const [manifest, setManifest] = useState('')
   const [preview, setPreview] = useState<PluginPreview | null>(null)
@@ -126,7 +133,26 @@ export function PluginsTab({ initialPluginId, onAssignSkills }: { initialPluginI
     await refresh()
   })
   const pending = busy || loading
-  return <div className="space-y-5 text-fg">
+  useLayoutEffect(() => {
+    if (connection || pending || !returnTo.current) return
+    const target = [...(panel.current?.querySelectorAll<HTMLButtonElement>('[data-plugin-connection]') ?? [])]
+      .find(button => button.getAttribute('data-plugin-connection') === returnTo.current)
+    returnTo.current = undefined
+    ;(target ?? panel.current)?.focus()
+  }, [connection, pending])
+  if (connection) return <div className="space-y-4">
+    <Button size="sm" autoFocus icon={ArrowLeft} onClick={() => {
+      returnTo.current = connection
+      setConnection(undefined)
+      void refresh()
+    }}>Back to bundle</Button>
+    <ConnectorsSection initialServerId={connection} deferSignIn onReviewBundle={id => {
+      setFocusedId(id)
+      setConnection(undefined)
+      void refresh()
+    }} />
+  </div>
+  return <div ref={panel} tabIndex={-1} className="space-y-5 text-fg">
     <div className="flex items-center justify-between gap-2">
       {focused ? <Button size="sm" variant="ghost" icon={ArrowLeft} disabled={pending} onClick={() => {
         setFocusedId(undefined); setPreview(null); setNotice(null)
@@ -142,20 +168,26 @@ export function PluginsTab({ initialPluginId, onAssignSkills }: { initialPluginI
     {loading && <p role="status" className="text-[12px] text-fg-3">Loading bundles…</p>}
     {unavailable && <p role="alert" className="text-[13px] text-fg-2">This bundle is no longer available. Choose Refresh to check again or All bundles to find another one.</p>}
     {preview && <PluginPreviewCard key={preview.token} preview={preview} busy={busy} onApply={() => void apply()} onCancel={() => setPreview(null)} />}
-    {!!catalog.length && <section aria-label="Local bundle catalog" className="space-y-2">
+    {!importing && !!catalog.length && <section aria-label="Local bundle catalog" className="space-y-2">
       <h3 className="text-[13px] font-semibold">Included bundles</h3>
       <p className="text-[12px] text-fg-3">Ready-to-review bundles included with faibots. Choose one to see its skills, connections and permissions before installing.</p>
       {catalog.map(entry => {
         const { connectors, skills } = entry.manifest
-        const brand = connectors[0] && directAppFor(connectors[0])
+        const brand = connectors.length === 1 && connectors[0] && connectionBrand(connectors[0])
         const current = installed.find(bundle => bundle.id === entry.id)
+        const existing = !current && brand === COMPOSIO_PLUGIN && shared
         const version = current?.version.localeCompare(entry.manifest.version, 'en', { numeric: true })
         const installedVersion = version !== undefined && version >= 0
         return <article key={entry.id} className="flex flex-wrap items-start gap-3 rounded-xl border border-line-soft p-4" aria-label={entry.name}>
-          {brand ? <AppBrandIcon id={brand.id} size={24} /> : <Package size={21} aria-hidden="true" className="text-fg-3" />}
+          {brand ? <AppBrandIcon id={brand} size={24} /> : <Package size={21} aria-hidden="true" className="text-fg-3" />}
           <div className="min-w-[180px] flex-1">
             <h4 className="text-ui font-medium">{entry.name}</h4>
             <p className="mt-1 text-[12.5px] text-fg-2">{entry.description}</p>
+            {brand === COMPOSIO_PLUGIN && <p className="mt-2 text-[12px] text-fg-2">
+              {existing ? 'Use your saved Composio connection to avoid a duplicate.' :
+                'Install the bundle, review activation, then choose Manage connection to sign in. Each app needs separate approval.'}
+              {' '}<a className="underline" href="https://docs.composio.dev/docs/composio-connect" target="_blank" rel="noreferrer">Composio guide</a>
+            </p>}
             <ul className="mt-2 space-y-1 text-[12px] text-fg-3">
               {skills.map(skill => <li key={skill.name}>Skill · {skill.name.replaceAll('-', ' ')}</li>)}
               {connectors.map(connector => <li key={connector.name} className="break-all">Connection · {connector.url || connector.command}{connector.authMode === 'oauth' && ' · sign-in required'}</li>)}
@@ -163,15 +195,16 @@ export function PluginsTab({ initialPluginId, onAssignSkills }: { initialPluginI
             </ul>
             {version !== undefined && version > 0 && <p className="mt-2 text-[12px] text-fg-2">Your installed version {current?.version} is newer than the included version {entry.manifest.version}.</p>}
           </div>
+          {existing ? <Button size="sm" data-plugin-connection={existing.server.id} onClick={() => setConnection(existing.server.id)}>Manage Composio</Button> :
           <Button size="sm" disabled={pending || installedVersion} onClick={() => {
             const text = JSON.stringify(entry.manifest, null, 2)
             setManifest(text)
             void inspect(text, entry.id)
-          }}>{installedVersion ? 'Installed' : current ? 'Review update' : 'Review bundle'}</Button>
+          }}>{installedVersion ? 'Installed' : current ? 'Review update' : 'Review bundle'}</Button>}
         </article>
       })}
     </section>}
-    {!focused && <details className="rounded-xl border border-line-soft p-4"><summary className="cursor-pointer text-[13px] font-medium">Advanced: import a plugin bundle</summary><section className="mt-4 space-y-2" aria-label="Import plugin bundle">
+    {!focused && <details open={importing} className="rounded-xl border border-line-soft p-4"><summary className="cursor-pointer text-[13px] font-medium">Advanced: import a plugin bundle</summary><section className="mt-4 space-y-2" aria-label="Import plugin bundle">
       <Field label="Bundle manifest" hint="JSON only, up to 2 MB. Bundle resources stay in faibots; credentials are configured separately.">
         <TextArea rows={7} mono placeholder={'{ "schemaVersion": 1, "id": "my-bundle", "version": "1.0.0", … }'} value={manifest} disabled={pending} onChange={(event) => { setManifest(event.target.value); setPreview(null) }} />
       </Field>
@@ -193,9 +226,17 @@ export function PluginsTab({ initialPluginId, onAssignSkills }: { initialPluginI
       {installed.map((bundle) => <article key={bundle.id} className="space-y-2 rounded-xl border border-line-soft p-4">
         <div className="flex flex-wrap items-center gap-2"><h4 className="text-ui font-semibold">{bundle.name}</h4><Badge>{bundle.version}</Badge><Badge>{bundle.active ? 'Activated' : 'Installed'}</Badge></div>
         <p className="text-[12px] text-fg-3">{bundle.description}</p>
-        <ul className="space-y-1 text-[12px] text-fg-3">{bundle.resources.map((resource) => <li key={`${resource.kind}-${resource.name}`}>{resource.kind}: {resource.name}{resource.state !== 'unchanged' && <span className="text-danger-fg"> · {resource.state}; preserved on removal</span>}</li>)}</ul>
+        <ul className="space-y-1 text-[12px] text-fg-3">{bundle.resources.map(resource =>
+          <li key={`${resource.kind}-${resource.name}`} className="flex flex-wrap items-center justify-between gap-2">
+            <span className="min-w-0 break-words">{resource.kind === 'connector' ? 'Connection' : 'Skill'} · <bdi>{resource.name}</bdi>
+              {resource.state === 'missing' && <span className="text-danger-fg"> · Missing</span>}
+              {resource.state === 'changed' && <span className="text-danger-fg"> · Changes preserved on removal</span>}
+            </span>
+            {resource.kind === 'connector' && resource.serverId && resource.state !== 'missing' &&
+              <Button size="sm" disabled={pending || !!preview} data-plugin-connection={resource.serverId}
+                aria-label={'Manage connection ' + resource.name} onClick={() => setConnection(resource.serverId)}>Manage connection</Button>}
+          </li>)}</ul>
         <div className="flex flex-wrap gap-2">{bundle.resources.some((r) => r.kind === 'connector') && <Button size="sm" disabled={pending} onClick={() => void inspectAction(bundle.id, bundle.active ? 'deactivate' : 'activate')}>{bundle.active ? 'Review deactivation' : 'Review activation'}</Button>}<Button size="sm" variant="danger-ghost" disabled={pending} onClick={() => void inspectAction(bundle.id, 'remove')}>Review removal</Button></div>
-        {bundle.resources.some(r => r.kind === 'connector') && <Button size="sm" onClick={() => openSettings('connectors')}>Manage app connections</Button>}
         <p className="text-[11px] text-fg-4">To update, {focused && 'open All bundles and '}import a manifest with the same ID and a newer version.</p>
       </article>)}
     </section>}

@@ -6,7 +6,7 @@ import { chartStyles, newFiles, visualModes, type VisualStart } from '../../lib/
 import type { FileFormat } from '../../lib/office/download'
 import { dashboardLink } from '../workspace/navigation'
 import { botInactive } from '@shared/bot-availability'
-import { directAppFor } from '@shared/direct-apps'
+import { DIRECT_APPS, directAppFor, connectionBrand } from '@shared/direct-apps'
 import type { MarketplaceListing } from '@shared/marketplace'
 import type { PluginSummary, PluginCatalogEntry } from '@shared/plugins'
 import type { Workflow } from '@shared/workflows'
@@ -18,16 +18,22 @@ import type { McpRow } from '../../store/data'
 
 export const groups = ['Bots', 'Apps', 'Plugins', 'Skills', 'Workflows'] as const
 export type Group = typeof groups[number]
+export type Scope = Group | 'All' | 'Plugins & apps'
+export function inScope(group: Group, scope: Scope) {
+  return scope === 'All' || group === scope || scope === 'Plugins & apps' && (group === 'Apps' || group === 'Plugins')
+}
 export type Focus =
   | { kind: 'app'; id?: string }
+  | { kind: 'connections'; tab: 'connected' | 'advanced' }
   | { kind: 'server'; id: string }
-  | { kind: 'plugin'; id?: string }
+  | { kind: 'plugin'; id?: string; importing?: boolean }
   | { kind: 'skill'; id?: string; botId?: string; private?: boolean }
 
 interface Resource {
   key: string
   group: Group
   title: string
+  brand?: string
   category: string
   description: string
   arabic?: string
@@ -118,20 +124,21 @@ export function listings({ catalog, bots, apps = APP_CATALOG, connections, setti
     const relevant = browser ? connections.filter(row => browserPresetMode(row.server)) : direct
     const linked = relevant.find(row => row.server.enabled && row.status.state === 'ready') ?? relevant[0]
     const shared = !linked && app.route === 'composio' && connections.some(row => isComposioConnection(row.server))
-    add({ key: 'app:' + app.id, group: 'Apps', title: app.name, category: app.category, description: app.description,
+    add({ key: 'app:' + app.id, group: 'Apps', brand: app.id, title: app.name, category: app.category, description: app.description,
       status: linked ? connectionStatus(linked) : shared ? 'Check app access' : 'Set up',
       added: !!linked, setup: !linked?.server.enabled || linked.status.state === 'error',
       subtitle: browser ? 'On this computer' : app.route === 'direct' ? 'Direct connection' : 'Review connection options',
-      action: 'View app', destination: { kind: 'app', id: app.id } }, [app.example, app.route, 'connection connector تطبيق'])
+      action: 'View app', destination: { kind: 'app', id: app.id } },
+    [app.example, app.route, DIRECT_APPS.some(entry => entry.id === app.id) ? 'direct mcp' : '', 'connection connector تطبيق'])
   }
   for (const row of connections) {
     const { id, name, enabled } = row.server
-    const brand = directAppFor(row.server)?.name
+    const brand = directAppFor(row.server)
     const duplicate = connections.some(other => other.server.id !== id && other.server.name === name)
-    add({ key: 'server:' + id, group: 'Apps', title: name, category: 'Saved connections',
+    add({ key: 'server:' + id, group: 'Apps', brand: connectionBrand(row.server), title: name, category: 'Saved connections',
       description: 'Review which tools are available and who can use this connection.',
       added: true, setup: !enabled || row.status.state === 'error', status: connectionStatus(row),
-      subtitle: [brand, duplicate && 'ID ' + id.slice(-6), enabled && row.status.state === 'ready' && row.status.toolCount + ' tools'].filter(Boolean).join(' · '),
+      subtitle: [brand?.name, duplicate && 'ID ' + id.slice(-6), enabled && row.status.state === 'ready' && row.status.toolCount + ' tools'].filter(Boolean).join(' · '),
       action: 'Manage', destination: { kind: 'server', id } }, ['MCP connector اتصال'])
   }
 
@@ -146,7 +153,10 @@ export function listings({ catalog, bots, apps = APP_CATALOG, connections, setti
     const changed = servers.some(row => row && (row.server.enabled !== plugin?.active || row.status.state === 'error'))
     const update = !!plugin && !!entry && plugin.version.localeCompare(entry.manifest.version, 'en', { numeric: true }) < 0
     const setup = missing || changed || !plugin?.active && !!servers.length
-    add({ key: 'plugin:' + id, group: 'Plugins', title: source.name, description: source.description,
+    // An imported bundle can reuse a catalog ID. Only identify a single known endpoint.
+    const connectors = plugin ? servers.map(row => row?.server) : entry!.manifest.connectors
+    const brand = connectors.length === 1 && connectors[0] ? connectionBrand(connectors[0]) : undefined
+    add({ key: 'plugin:' + id, group: 'Plugins', brand, title: source.name, description: source.description,
       category: 'Bundles', added: !!plugin, setup, action: plugin ? 'Manage' : 'Review bundle', destination: { kind: 'plugin', id },
       status: !plugin ? 'Available' : missing ? 'Missing connection' : changed ? 'Review setup' : update ? 'Update available' : plugin.active ? 'Activated' : setup ? 'Connectors off' : 'Installed',
       subtitle: [id, 'v' + (plugin?.version ?? entry!.manifest.version)].join(' · ') },
@@ -192,7 +202,7 @@ export function listings({ catalog, bots, apps = APP_CATALOG, connections, setti
 }
 
 export type Filter = 'All' | 'Featured' | 'In workspace' | 'Needs setup' | 'Available'
-export function search(rows: Listing[], query: string, group: Group | 'All', category: string, filter: Filter): Listing[] {
+export function search(rows: Listing[], query: string, group: Scope, category: string, filter: Filter): Listing[] {
   const q = normalize(query)
   const terms = q.split(' ').filter(Boolean)
   const hits: { row: Listing; rank: number }[] = []
@@ -200,7 +210,7 @@ export function search(rows: Listing[], query: string, group: Group | 'All', cat
     // The complete resource already appears under All. Expand its individual
     // skills in the Skills view, or when searching for that skill by name.
     if (row.includedWith && group === 'All' && (!q || !row.name.includes(q))) continue
-    if (group !== 'All' && group !== row.group || category && category !== row.category) continue
+    if (!inScope(row.group, group) || category && category !== row.category) continue
     if (filter === 'Featured' && !row.featured || filter === 'In workspace' && !row.added ||
       filter === 'Needs setup' && !row.setup || filter === 'Available' && row.added) continue
     if (terms.some(term => !row.search.includes(term))) continue

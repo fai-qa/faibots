@@ -72,6 +72,168 @@ journey(__filename, {
         await open()
         await result(item.name)
         await checkLayout()
+        // The same directory must work offline and on a new profile. A catalog
+        // entry can open setup, never grant access just by browsing.
+        await button('Popular', searchResults)
+        await result('Figma')
+        await button('View app Figma', searchResults)
+        await visible('Connect directly to Figma Desktop')
+        await button('Back to results')
+        await wait('return to expanded list', () => evaluate(() => document.activeElement.dataset.resource === 'app:figma'))
+        await button('Plugins & apps', sections)
+        await wait('all local app logos', () => evaluate(() => {
+          const apps = [...document.querySelectorAll('main [data-resource^="app:"]')]
+          const branded = apps.filter(app => app.dataset.resource !== 'app:browser')
+          return branded.length === 29 && branded.every(app => {
+            const image = app.querySelector('img')
+            return image?.naturalWidth > 0 && /^(data:image\/|file:)/.test(image.src)
+          })
+        }))
+        await checkLayout()
+        const resources = await evaluate(sel => [...document.querySelector(sel).querySelectorAll('[data-resource]')]
+          .filter(row => /^(app|plugin):/.test(row.dataset.resource))
+          .map(row => [row.dataset.resource, row.getAttribute('aria-label')]), searchResults)
+        const unique = new Map(resources)
+        assert.equal([...unique.keys()].filter(k => k.startsWith('app:')).length, 30)
+        assert.equal([...unique.keys()].filter(k => k.startsWith('plugin:')).length, 5)
+        await wait('bundled Composio logo', () => evaluate(() =>
+          document.querySelector('[data-resource="plugin:composio"] img')?.naturalWidth > 0))
+        // Exercise the real window-open policy without opening a browser or using
+        // any personal sign-ins. No service may be contacted by browsing alone.
+        const { shell } = require('electron')
+        const original = shell.openExternal
+        const destinations = []
+        shell.openExternal = async url => { destinations.push(url) }
+        const websites = new Set()
+        const guides = new Set()
+        try {
+          for (const [key, label] of unique) {
+            await button(label, searchResults)
+            if (key.startsWith('plugin:')) {
+              await visible('All bundles')
+              await visible(label.slice('Review bundle '.length), 'main article')
+            } else {
+              const name = label.slice('View app '.length)
+              await visible('Copy request')
+              await visible(name)
+              if (key === 'app:browser') await visible('Connect a separate Chrome browser')
+              else {
+                const home = await evaluate(name => [...document.querySelectorAll('main a')].find(a =>
+                  a.innerText.trim() === 'Open ' + name)?.href, name)
+                assert.match(home, /^https:\/\//, name)
+                websites.add(home)
+                const visit = async href => {
+                  assert.deepEqual(destinations, [])
+                  await evaluate(href => [...document.querySelectorAll('main a')].find(a => a.href === href).click(), href)
+                  await wait('browser handoff ' + href, () => destinations.length)
+                  assert.deepEqual(destinations.splice(0), [href])
+                }
+                await visit(home)
+                if (key === 'app:google-docs') await visible('docsmcp.googleapis.com')
+                if (key === 'app:stripe') await visible('mcp.stripe.com')
+                if (key !== 'app:microsoft-learn') {
+                  await evaluate(() => document.querySelector('main summary')?.click())
+                  await visible('Set up Composio plugin')
+                  const guide = await evaluate(name => [...document.querySelectorAll('main a')].find(a =>
+                    a.innerText.trim() === name + ' setup guide')?.href, name)
+                  assert.match(guide, /^https:\/\/docs\.composio\.dev\/toolkits\//, name)
+                  guides.add(guide)
+                  await visit(guide)
+                  await visible(key === 'app:shopify' ? 'custom authentication' : 'Copy connection request')
+                }
+              }
+            }
+            await button('Back to results')
+            await wait('focus restored for ' + key, () => evaluate(key => document.activeElement?.dataset.resource === key, key))
+          }
+          assert.equal(websites.size, 29)
+          assert.equal(guides.size, 28)
+          assert.deepEqual(destinations, [])
+        } finally {
+          shell.openExternal = original
+        }
+        await button('Filter marketplace', 'main')
+        await evaluate(() => {
+          const field = document.querySelector('select[aria-label="Category"]')
+          field.value = 'Business'
+          field.dispatchEvent(new Event('change', { bubbles: true }))
+        })
+        await result('HubSpot')
+        await result('Google Drive', false)
+        await button('Refresh marketplace', 'main')
+        await wait('refresh complete', () => evaluate(() => !!document.querySelector('[aria-label="Refresh marketplace"]:enabled')))
+        await result('HubSpot')
+        await result('Google Drive', false)
+        await button('Clear filters', 'main')
+        const trigger = 'main [aria-label="Marketplace"] button[aria-haspopup="menu"]'
+        const clickTrigger = async () => {
+          const point = await evaluate(sel => {
+            const rect = document.querySelector(sel).getBoundingClientRect()
+            return { x: Math.floor(rect.x + rect.width / 2), y: Math.floor(rect.y + rect.height / 2) }
+          }, trigger)
+          for (const type of ['mouseDown', 'mouseUp']) {
+            window.webContents.sendInputEvent({ type, ...point, button: 'left', clickCount: 1 })
+          }
+        }
+        await clickTrigger()
+        await wait('Add menu opened', () => evaluate(() => !!document.querySelector('[role="menu"]')))
+        await clickTrigger()
+        await wait('second click dismisses Add', () => evaluate(() => !document.querySelector('[role="menu"]')))
+        await button('Add', 'main [aria-label="Marketplace"]')
+        await wait('menu focus', () => evaluate(() => !!document.activeElement.closest('[role="menu"]')))
+        key('Tab')
+        await wait('Tab dismisses menu', () => evaluate(() => !document.querySelector('[role="menu"]')))
+        await button('Manage', 'main [aria-label="Marketplace"]')
+        await button('Your connections', '[role="menu"]')
+        await wait('saved connections', () => evaluate(() =>
+          document.querySelector('[aria-label="Connection views"] [aria-pressed="true"]')?.textContent.includes('Your connections')))
+        await button('Back to results')
+        await button('Add', 'main [aria-label="Marketplace"]')
+        await button('Add MCP server', '[role="menu"]')
+        await visible('Connect an MCP server')
+        await button('Back to results')
+        await button('Add', 'main [aria-label="Marketplace"]')
+        await button('Import a plugin bundle', '[role="menu"]')
+        await visible('Import JSON file', 'details[open] [aria-label="Import plugin bundle"]')
+        await button('Back to results')
+        assert.deepEqual(await invoke('mcp:list'), [])
+        assert.deepEqual(await invoke('plugins:list'), [])
+        // Reach the separate plugin from an app. Review, install and remove it
+        // without activating the external service or granting any account access.
+        await button('View app Slack', searchResults)
+        await button('Set up Composio plugin')
+        await visible('https://connect.composio.dev/mcp', 'article[aria-label="Composio"]')
+        const approve = async label => {
+          const panel = '[aria-label="Bundle change preview"]'
+          await wait('review ' + label, () => evaluate(sel => {
+            const checkbox = document.querySelector(sel + ' input[type="checkbox"]:enabled')
+            if (!checkbox) return false
+            checkbox.click()
+            return true
+          }, panel))
+          await button(label, panel)
+          await wait('preview done', () => evaluate(sel => !document.querySelector(sel), panel))
+        }
+        await button('Review bundle', 'article[aria-label="Composio"]')
+        await approve('Install bundle')
+        await visible('Composio installed')
+        const [saved] = await invoke('mcp:list')
+        assert.equal(saved.server.url, 'https://connect.composio.dev/mcp')
+        assert.equal(saved.server.authMode, 'oauth')
+        assert.match(saved.server.customInstructions, /Ask before connecting an account/)
+        assert.equal(saved.server.enabled, false)
+        await button('Manage connection', '[aria-label="Installed plugin bundles"]')
+        await button('Review bundle')
+        await visible('Review activation')
+        await button('Review removal')
+        await approve('Remove bundle')
+        await visible('Composio removed')
+        await button('Back to Slack')
+        await visible('Slack setup')
+        await visible('Copy connection request')
+        assert.deepEqual(await invoke('mcp:list'), [])
+        assert.deepEqual(await invoke('plugins:list'), [])
+        await button('Back to results')
         await find('analyze spreadsheet')
         await result('Data explainer')
         await find('رسم بياني')

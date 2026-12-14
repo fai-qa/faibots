@@ -25,7 +25,7 @@ const entry = (id: string): PluginCatalogEntry => ({
 })
 const plugin = (id: string): InstalledPlugin => ({
   id, name: 'Review', description: `Installed ${id}`, installedAt: 1, updatedAt: 1, version: '1.10.0', active: false,
-  resources: [{ kind: 'connector', name: 'plugin-team', state: 'unchanged' }]
+  resources: [{ kind: 'connector', name: 'plugin-team', state: 'unchanged', serverId: id }]
 })
 const preview: PluginPreview = { token: 'only-once', id: 'chosen', action: 'install', name: 'Review', version: '1.9.0',
   conflicts: [], warnings: [], permissions: [], resources: [{ kind: 'skill', name: 'read', change: 'add', detail: 'Read notes' }] }
@@ -78,6 +78,58 @@ async function accept() {
 }
 
 describe('marketplace destinations', () => {
+  it('keeps a working custom connection accessible without blocking a separate browser sign-in', async () => {
+    const manual = row('manual')
+    manual.server.url = 'https://connect.composio.dev/mcp'
+    manual.server.enabled = true
+    manual.server.authMode = 'none'
+    manual.status = { state: 'ready', toolCount: 2 }
+    const saved = row('saved')
+    saved.server.url = manual.server.url
+    saved.server.authMode = 'oauth'
+    useData.setState({ mcp: [saved, manual] })
+    await render(<ConnectorsSection initialAppId="slack" />)
+    expect(button('Manage Composio')).toBeDefined()
+    expect(host.textContent).toContain('custom authentication')
+    expect(button('Set up Composio plugin')).toBeDefined()
+    expect(invoke).not.toHaveBeenCalled()
+  })
+
+  it('reuses a saved Composio connection without installing a duplicate or starting sign-in', async () => {
+    const saved = row('saved')
+    const url = 'https://connect.composio.dev/mcp'
+    saved.server.url = url
+    saved.server.authMode = 'oauth'
+    const bundle = entry('composio')
+    bundle.manifest.connectors = [{ name: 'connect', url, transport: 'http', authMode: 'oauth' }]
+    invoke.mockImplementation(async channel => channel === 'plugins:catalog' ? [bundle] : [])
+    useData.setState({ mcp: [row('other'), saved] })
+    await render(<PluginsTab initialPluginId="composio" />)
+    expect(button('Review bundle')).toBeUndefined()
+    await click('Manage Composio')
+    expect(button('Review saved sign-in')).toBeDefined()
+    expect(host.textContent).not.toContain('other.example.invalid')
+    expect(invoke.mock.calls.map(([channel]) => channel).sort()).toEqual(['plugins:catalog', 'plugins:list'])
+  })
+
+  it('uses the ready OAuth connection when another Composio entry is disabled and defers authorization', async () => {
+    const disabled = row('disabled')
+    const ready = row('ready')
+    for (const item of [disabled, ready]) {
+      item.server.url = 'https://connect.composio.dev/mcp'
+      item.server.authMode = 'oauth'
+    }
+    ready.server.enabled = true
+    ready.status = { state: 'ready', toolCount: 7 }
+    useData.setState({ mcp: [disabled, ready] })
+    await render(<ConnectorsSection initialAppId="salesforce" deferSignIn />)
+    expect(invoke).not.toHaveBeenCalled()
+    invoke.mockResolvedValueOnce({ state: 'signed-in', canSignIn: true })
+    await click('Review saved sign-in')
+    expect(invoke.mock.calls).toEqual([['mcp:auth-status', { id: 'ready' }]])
+    expect(host.textContent).toContain('does not mean Gmail, Slack or another app is authorized')
+  })
+
   it('opens one exact app and offers the normal directory for a stale ID', async () => {
     await render(<ConnectorsSection key="app" initialAppId="gmail" />)
     expect(host.textContent).toContain('Start in a chat')
@@ -154,6 +206,39 @@ describe('marketplace destinations', () => {
     await click('All connections')
     expect(button('Review saved sign-in')).toBeDefined()
     expect(invoke).not.toHaveBeenCalled()
+  })
+
+  it('manages only the selected bundle connection and returns to the initiating button', async () => {
+    const selected = plugin('chosen')
+    selected.resources.push({ kind: 'connector', name: 'plugin-other', state: 'changed', serverId: 'other' })
+    installed.push(selected)
+    const first = row('chosen')
+    first.server.authMode = 'oauth'
+    useData.setState({ mcp: [row('other'), first] })
+    await render(<PluginsTab initialPluginId="chosen" />)
+    const manage = async (id: string) => {
+      const target = host.querySelector('[data-plugin-connection="' + id + '"]')!
+      await act(async () => { target.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
+    }
+    await manage('other')
+    expect(host.textContent).toContain('other.example.invalid')
+    expect(host.textContent).not.toContain('chosen.example.invalid')
+    await click('Back to bundle')
+    expect(document.activeElement?.getAttribute('data-plugin-connection')).toBe('other')
+    expect(host.textContent).not.toContain('Installed other')
+    await manage('chosen')
+    expect(host.textContent).toContain('chosen.example.invalid')
+    expect(host.textContent).not.toContain('other.example.invalid')
+    expect(button('Review saved sign-in')).toBeDefined()
+    await act(async () => useData.setState({ mcp: [row('other')] }))
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain('unavailable')
+    expect(button('Edit')).toBeUndefined()
+    selected.resources[0]!.state = 'missing'
+    await click('Back to bundle')
+    expect(host.textContent).toContain('Missing')
+    expect(host.querySelector('[data-plugin-connection="chosen"]')).toBeNull()
+    expect(host.querySelector('[data-plugin-connection="other"]')).not.toBeNull()
+    expect(invoke.mock.calls.every(([name]) => name === 'plugins:catalog' || name === 'plugins:list')).toBe(true)
   })
 
   it('isolates an exact bundle and avoids advertising a downgrade as an update', async () => {

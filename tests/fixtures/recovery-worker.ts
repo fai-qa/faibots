@@ -46,7 +46,16 @@ fs.renameSync = (src, dest) => {
   if (dest === path && phase.startsWith('after-')) stop()
 }
 DatabaseSync.prototype.exec = function (sql) {
-  if (phase === 'mid-upgrade' && sql === 'insert into notes values (3)') stop()
+  if (phase === 'mid-upgrade' && sql === 'insert into notes values (3)') {
+    // A second connection must still see the original version after the first
+    // migration has finished. A commit per migration would expose version 2.
+    const reader = new DatabaseSync(stage, { readOnly: true })
+    try {
+      assert.equal(reader.prepare('pragma user_version').get()?.user_version, 1)
+      assert.equal(reader.prepare('select count(*) as n from notes').get()?.n, 1)
+    } finally { reader.close() }
+    stop()
+  }
   return exec.call(this, sql)
 }
 syncBuiltinESMExports()

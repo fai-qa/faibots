@@ -133,7 +133,7 @@ describe('direct connection access', () => {
     expect(mocks.invoke.mock.calls).toEqual([['mcp:restart', { id: row.server.id }]])
   })
 
-  it.each(['google-drive', 'notion', 'microsoft-learn'])('omits GitHub access for %s', async id => {
+  it.each(['google-drive', 'google-docs', 'stripe', 'notion', 'microsoft-learn'])('omits GitHub access for %s', async id => {
     await render(DIRECT_APPS.find(app => app.id === id)!)
     expect(host.querySelector('select')).toBeNull()
     expect(host.textContent).not.toContain('GitHub access')
