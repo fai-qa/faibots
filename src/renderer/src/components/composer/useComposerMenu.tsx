@@ -1,5 +1,10 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
-import { composerTrigger, type ComposerTrigger } from '@shared/composer-trigger'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
+import { composerTrigger } from '@shared/composer-trigger'
+import { composerCommands, type ComposerCommands } from '../../commands/composer'
+import type { Command } from '../../commands/registry'
+import { useActiveOption } from '../../commands/useActiveOption'
+import { useCommandResources } from '../../commands/useCommandResources'
+import { actionMenu, filterWithin, type CommandTrigger } from './ActionMenu'
 import type { Bot } from '@shared/domain'
 import { botInactive } from '@shared/bot-availability'
 import { editDraft, specialists, type ChatDraft, type BotChoice } from '../../lib/composer-draft'
@@ -10,9 +15,13 @@ import { ComposerMenu, type Suggestion } from './ComposerMenu'
 import { peopleMenu } from './PeopleMenu'
 import { useDirectory } from './useDirectory'
 
-interface MenuState extends ComposerTrigger {
+interface MenuState extends CommandTrigger {
   personId?: string
 }
+
+// Routes can unmount the composer. Keep selection with that exact draft, without
+// persisting more text or carrying offsets into a different chat or newer edit.
+const carets = new WeakMap<ChatDraft, [number, number, 'forward' | 'backward' | 'none']>()
 
 export function useComposerMenu(input: {
   ref: RefObject<HTMLTextAreaElement | null>
@@ -21,29 +30,47 @@ export function useComposerMenu(input: {
   conversationId?: string
   members: Bot[]
   group: boolean
+  commands: Pick<ComposerCommands, 'attach' | 'capture' | 'visual' | 'onShare' | 'full'>
 }) {
   const { ref, draft, draftKey, members, group, conversationId } = input
   const id = useId()
   const [menu, setMenu] = useState<MenuState>()
-  const [highlighted, highlight] = useState(0)
   const editing = useRef(false)
+  const pendingCaret = useRef<ChatDraft | undefined>(undefined)
   const paste = useRef<{ start: number; end: number } | undefined>(undefined)
   const composing = useRef(false)
-  const directory = useDirectory(!!menu || !!draft.choices?.length)
+  const directory = useDirectory(menu?.kind === '@' || !!draft.choices?.length)
+  const resources = useCommandResources(menu?.kind === '/')
   const people = useData(s => s.botMap)
   const bots = useData(s => s.bots)
   const conversations = useData(s => s.conversations)
   const lead = members.find(b => b.isPrimary && !botInactive(b)) ?? members.find(b => !botInactive(b))
   const selection = specialists(draft)
-  const reset = () => { setMenu(undefined); highlight(0) }
+  const reset = () => { setMenu(undefined) }
   useEffect(reset, [draftKey])
+  useLayoutEffect(() => {
+    const el = ref.current
+    const saved = useUi.getState().drafts[draftKey]
+    if (!saved?.text || !el || el.value !== saved.text) return
+    const position = carets.get(saved)
+    if (position) el.setSelectionRange(...position)
+    else el.setSelectionRange(el.value.length, el.value.length)
+  }, [draftKey, ref])
+  // Commit the native replacement's caret with the matching render. A later
+  // animation frame can otherwise undo the user's next click or Select All.
+  useLayoutEffect(() => {
+    const next = pendingCaret.current
+    pendingCaret.current = undefined
+    if (!next || next !== draft || ref.current?.value !== next.text) return
+    const position = carets.get(next)
+    if (position) ref.current.setSelectionRange(...position)
+  }, [draft, ref])
 
   const detect = (value: ChatDraft, caret: number) => {
-    const trigger = composerTrigger(value.text, caret)
-    const valid = trigger?.kind === '@' && !value.literals?.includes(trigger.start) &&
-      !value.choices?.some(p => p.start === trigger.start)
+    const trigger = (menu && filterWithin(menu, value.text, caret)) ?? composerTrigger(value.text, caret)
+    const valid = trigger?.kind === '/' || (trigger?.kind === '@' && !value.literals?.includes(trigger.start) &&
+      !value.choices?.some(p => p.start === trigger.start))
     setMenu(valid ? trigger : undefined)
-    highlight(0)
   }
 
   function replace(start: number, end: number, insert: string, choice?: BotChoice, reopen = false) {
@@ -57,12 +84,11 @@ export function useComposerMenu(input: {
       el.setSelectionRange(start, end)
       document.execCommand('insertText', false, insert)
     } finally { editing.current = false }
+    carets.set(next, [start + insert.length, start + insert.length, 'none'])
+    pendingCaret.current = next
     setDraft(draftKey, next)
     reset()
     if (reopen) detect(next, start + insert.length)
-    requestAnimationFrame(() => {
-      if (ref.current === el && el.value === next.text) el.setSelectionRange(start + insert.length, start + insert.length)
-    })
   }
 
   const insertAt = () => {
@@ -102,18 +128,37 @@ export function useComposerMenu(input: {
     if (chat.kind === 'dm' && chat.botIds[0]) recent.set(chat.botIds[0], chat.lastEntryAt)
   }
   const person = menu?.personId && people.get(menu.personId) || undefined
-  const title = person ? `${person.name} · @${person.handle}` : 'Bots'
-  const items: Suggestion[] = menu ? peopleMenu({
+  const insert = (text: string, discover = false) => {
+    if (menu) replace(menu.start, menu.end, text, undefined, discover)
+  }
+  function openFolder(command?: Command) {
+    if (!menu) return
+    if (!command?.slug) { insert('/', true); return }
+    const prefix = '/' + command.slug + ' '
+    insert(prefix)
+    setMenu({ kind: '/', start: menu.start, end: menu.start + prefix.length, folder: command.id, prefix, query: '' })
+  }
+  function activate(command: Command) {
+    if (!menu || !command.run || command.unavailable) return
+    command.run()
+    if (command.keepOpen) return
+    // Template and delegate commands already replaced the trigger in this event.
+    if (useUi.getState().drafts[draftKey] === draft) insert('')
+  }
+  const commands = menu?.kind === '/' ? composerCommands({ ...resources, ...input.commands, lead, insert }) : []
+  const title = menu?.kind === '/' ? commands.find(c => c.id === menu.folder)?.title ?? 'Commands' :
+    person ? `${person.name} · @${person.handle}` : 'Bots'
+  const items: Suggestion[] = menu?.kind === '/' ? actionMenu(commands, menu, openFolder, activate) : menu ? peopleMenu({
     query: menu.query, current: person, members, bots, recent, directory: directory.items,
     group, canInvite: !!conversationId, draft, coordinator: lead,
-    open: bot => { setMenu({ ...menu, personId: bot?.id }); highlight(0) },
+    open: bot => { setMenu({ ...menu, personId: bot?.id }) },
     pick, invite, setup: async bot => {
       reset()
       await openBot(bot.id)
       openDetails('profile', null)
     }
   }) : []
-  const active = Math.max(0, Math.min(highlighted, items.length - 1))
+  const { active, highlight } = useActiveOption(items, JSON.stringify([draftKey, menu]))
 
   function handleKey(event: KeyboardEvent<HTMLTextAreaElement>): boolean {
     if (event.nativeEvent.isComposing || composing.current || event.keyCode === 229) return true
@@ -125,10 +170,14 @@ export function useComposerMenu(input: {
       reset()
       return true
     }
+    if (menu.folder && !menu.query && (event.key === 'Backspace' || event.key === 'ArrowLeft')) {
+      event.preventDefault()
+      openFolder()
+      return true
+    }
     if (person && (event.key === 'Backspace' || event.key === 'ArrowLeft')) {
       event.preventDefault()
       setMenu({ ...menu, personId: undefined })
-      highlight(0)
       return true
     }
     if (event.key === 'ArrowLeft' || event.key === 'ArrowRight' || event.key === 'Home' || event.key === 'End') reset()
@@ -136,7 +185,8 @@ export function useComposerMenu(input: {
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       if (!items.length) { reset(); return false }
       event.preventDefault()
-      highlight((active + items.length + (event.key === 'ArrowDown' ? 1 : -1)) % items.length)
+      const direction = event.key === 'ArrowDown' ? 1 : -1
+      highlight(active < 0 ? (direction === 1 ? 0 : items.length - 1) : (active + items.length + direction) % items.length)
       return true
     }
     if (event.key === 'Tab' || event.key === 'Enter') {
@@ -153,10 +203,10 @@ export function useComposerMenu(input: {
   return {
     selection, lead, people, directory, insertAt, remove, reset, handleKey,
     popup: menu && <ComposerMenu id={id} title={title} items={items} active={active} onHover={highlight}
-      empty="No matching bots. Search by name, role or skill."/>,
+      empty={menu.kind === '/' ? 'No matching commands. Press Escape to keep writing.' : 'No matching bots. Search by name, role or skill.'}/>,
     inputProps: {
       'aria-controls': menu ? id : undefined, 'aria-autocomplete': 'list' as const,
-      'aria-activedescendant': menu && items.length ? id + '-' + active : undefined,
+      'aria-activedescendant': menu && active >= 0 ? id + '-' + active : undefined,
       onPaste(event: React.ClipboardEvent<HTMLTextAreaElement>) {
         const el = event.currentTarget
         const range = { start: el.selectionStart, end: el.selectionEnd }
@@ -182,12 +232,17 @@ export function useComposerMenu(input: {
       },
       onClick(event: React.MouseEvent<HTMLTextAreaElement>) {
         const el = event.currentTarget
-        if (el.selectionStart !== el.selectionEnd) reset()
+        // A click in a pasted command cannot turn it into a menu action.
+        if (el.selectionStart !== el.selectionEnd || composerTrigger(draft.text, el.selectionStart)?.kind !== '@') reset()
         else detect(draft, el.selectionStart)
       },
       onCompositionStart() { composing.current = true; reset() },
       onCompositionEnd() { composing.current = false },
-      onBlur: reset
+      onBlur(event: React.FocusEvent<HTMLTextAreaElement>) {
+        const el = event.currentTarget
+        if (el.value === draft.text && !editing.current) carets.set(draft, [el.selectionStart, el.selectionEnd, el.selectionDirection])
+        reset()
+      }
     }
   }
 }

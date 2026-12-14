@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
-import { CalendarRange, ChartColumn, ClipboardPaste, Download, FileText, Image, Maximize2, Minimize2, Plus, Presentation, Workflow, X } from 'lucide-react'
+import { ClipboardPaste, Download, FileText, Image, Maximize2, Minimize2, Plus, Presentation, X } from 'lucide-react'
+import { visualModes, type VisualStart } from '../../lib/output-options'
 import type { ChartCard } from './chart-model'
 import { Button, IconButton } from '../ui/Button'
 import { Dialog } from '../ui/Dialog'
@@ -56,10 +57,11 @@ function DiagramEditor({ style, steps, change }: {
   </fieldset>
 }
 
-export function VisualExportDialog({ source, onClose }: { source?: ChartSource; onClose: () => void }) {
+export function VisualExportDialog({ source, start, onClose }: { source?: ChartSource; start?: VisualStart; onClose: () => void }) {
   const initial = source ?? chartExample
-  const [mode, setMode] = useState<'chart' | DiagramStyle>('chart')
-  const [draft, setDraft] = useState(() => draftChart(initial.chart))
+  const [mode, setMode] = useState<'chart' | DiagramStyle>(start?.mode ?? 'chart')
+  const [draft, setDraft] = useState(() => start?.mode === 'chart'
+    ? draftChart({ ...initial.chart, chartType: start.style }) : draftChart(initial.chart))
   const [unit, setUnit] = useState(initial.chart.unit ?? '')
   const [chartTitle, setChartTitle] = useState(initial.title)
   const [chartNote, setChartNote] = useState('')
@@ -117,7 +119,7 @@ export function VisualExportDialog({ source, onClose }: { source?: ChartSource; 
     <div className={large ? '' : 'grid items-start gap-5 min-[820px]:grid-cols-[minmax(320px,34%)_minmax(0,1fr)]'}>
       {!large && <div className="min-w-0 space-y-3">
         <div role="group" aria-label="Visual type" className="grid grid-cols-3 gap-1.5">
-          {([['chart','Chart',ChartColumn],['process','Process',Workflow],['timeline','Timeline',CalendarRange]] as const)
+          {visualModes
             .map(([key, label, Icon]) => <button key={key} type="button" aria-pressed={mode === key} className={modeClass(mode === key)}
               onClick={() => setMode(key)}><Icon size={14} aria-hidden />{label}</button>)}
         </div>

@@ -19,6 +19,9 @@ import { setDraft, toast, useUi, type Draft } from '../../store/ui'
 import { modelSetupIssue } from '../../lib/providers'
 import { ModelSetupPrompt } from '../details/ModelPicker'
 import { TeamReview } from './TeamReview'
+import type { FileFormat } from '../../lib/office/download'
+import type { VisualStart } from '../../lib/output-options'
+import { VisualExportDialog } from '../insights/VisualExportDialog'
 import { useComposerMenu } from './useComposerMenu'
 
 const MAX_ATTACHMENTS = 6
@@ -33,20 +36,24 @@ interface ComposerProps {
   busy?: boolean
   onSend: (draft: Draft, team?: TeamRequest) => boolean | void | Promise<boolean | void>
   onStop?: () => void
+  onShare?: (format?: FileFormat) => void
   /** For the reply chip. */
   conversationId?: Id
   disabled?: boolean
   autoFocus?: boolean
 }
 
-export function Composer({ draftKey, placeholder, members, allowEveryone, busy, onSend, onStop, conversationId, disabled, autoFocus = true }: ComposerProps) {
+export function Composer({ draftKey, placeholder, members, allowEveryone, busy, onSend, onStop, onShare, conversationId, disabled, autoFocus = true }: ComposerProps) {
   const draft = useUi((s) => s.drafts[draftKey]) ?? EMPTY
   const providers = useData((s) => s.providers)
   const directBot = !allowEveryone && members.length === 1 ? members[0] : undefined
   const setup = directBot && modelSetupIssue(directBot.model, providers)
   const focusTick = useUi((s) => s.focusComposer)
   const ref = useRef<HTMLTextAreaElement>(null)
-  const picker = useComposerMenu({ ref, draftKey, draft, conversationId, members, group: allowEveryone })
+  const [visual, setVisual] = useState<VisualStart>()
+  const picker = useComposerMenu({ ref, draftKey, draft, conversationId, members, group: allowEveryone,
+    commands: { attach: () => void attach(), capture: () => setCapturing(true), visual: setVisual, onShare,
+      full: draft.attachmentPaths.length >= MAX_ATTACHMENTS } })
   const [reviewing, setReviewing] = useState(false)
   const sendingNow = useRef(false)
   const [sending, setSending] = useState(false)
@@ -63,6 +70,7 @@ export function Composer({ draftKey, placeholder, members, allowEveryone, busy, 
   useEffect(() => {
     if (autoFocus) ref.current?.focus()
     setReviewing(false)
+    setVisual(undefined)
   }, [draftKey, autoFocus])
 
   useEffect(() => {
@@ -109,9 +117,10 @@ export function Composer({ draftKey, placeholder, members, allowEveryone, busy, 
     try {
       const paths = await invoke('dialog:open-files', { title: 'Attach files' })
       if (!paths.length) return
-      const merged = [...new Set([...draft.attachmentPaths, ...paths])]
+      const current = useUi.getState().drafts[draftKey] ?? EMPTY
+      const merged = [...new Set([...current.attachmentPaths, ...paths])]
       if (merged.length > MAX_ATTACHMENTS) toast(`Only ${MAX_ATTACHMENTS} attachments allowed in one message`, 'error')
-      update({ attachmentPaths: merged.slice(0, MAX_ATTACHMENTS) })
+      setDraft(draftKey, { ...current, attachmentPaths: merged.slice(0, MAX_ATTACHMENTS) })
       ref.current?.focus()
     } catch (err) {
       reportError(err, "Couldn't attach files.")
@@ -136,6 +145,7 @@ export function Composer({ draftKey, placeholder, members, allowEveryone, busy, 
         )}
       >
         {picker.popup}
+        {visual && <VisualExportDialog start={visual} onClose={() => setVisual(undefined)} />}
         {picker.directory.error && (picker.popup || picker.selection.length > 0) && (
           <button className="mx-3 my-1 text-[12px] text-danger-fg" onClick={picker.directory.retry}>Bot setup unavailable. Retry</button>
         )}

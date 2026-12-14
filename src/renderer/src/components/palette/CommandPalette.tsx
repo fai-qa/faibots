@@ -1,20 +1,21 @@
 // mod+K "Jump to": chats, groups, actions and settings sections.
 
 import clsx from 'clsx'
-import { MessageSquarePlus, PanelLeft, PanelRight, Plus, Search, Settings, type LucideIcon } from 'lucide-react'
+import { Search, type LucideIcon } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useData } from '../../store/data'
-import { openSettings, navigate, useUi } from '../../store/ui'
+import { navigate, useUi } from '../../store/ui'
 import { openBot } from '../../store/actions'
 import { conversationTitle, membersOf } from '../../lib/bots'
-import { modKey } from '../../lib/format'
+import { directorySearch } from '../../lib/composer-draft'
 import { BotAvatar, GroupAvatar } from '../avatar/BotAvatar'
 import { Kbd } from '../ui/Badge'
 import { useFocusTrap } from '../ui/Dialog'
-import { SETTINGS_SECTIONS } from '../settings/SettingsPage'
+import { useCommandResources } from '../../commands/useCommandResources'
 import { createPortal } from 'react-dom'
 
-import { workspaceLinks } from '../workspace/navigation'
+import { navigationCommands } from '../../commands/navigation'
+import { useActiveOption } from '../../commands/useActiveOption'
 
 interface Item {
   id: string
@@ -24,6 +25,7 @@ interface Item {
   keywords?: string
   icon?: LucideIcon
   render?: React.ReactNode
+  keepOpen?: boolean
   run: () => void
 }
 
@@ -38,7 +40,7 @@ function Palette() {
   const conversations = useData((s) => s.conversations)
   const botMap = useData((s) => s.botMap)
   const [query, setQuery] = useState('')
-  const [active, setActive] = useState(0)
+  const { workflows, projects, refresh } = useCommandResources(true)
   const ref = useRef<HTMLDivElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
   const close = () => useUi.setState({ paletteOpen: false })
@@ -67,52 +69,36 @@ function Palette() {
         run: () => navigate({ kind: 'conversation', id: c.id })
       })
     }
-    for (const page of workspaceLinks) {
-        list.push({ id: page.kind, group: 'Actions', label: page.label, icon: page.icon,
-          keywords: page.kind === 'analytics' ? 'usage spend cost billing tokens activity' : undefined,
-          run: () => navigate({ kind: page.kind }) })
-    }
-    list.push(
-      { id: 'a:new-chat', group: 'Actions', label: 'Start a chat', hint: `${modKey}⇧N`, icon: MessageSquarePlus, keywords: 'new group', run: () => navigate({ kind: 'new-chat' }) },
-      { id: 'a:new-bot', group: 'Actions', label: 'New Bot', hint: `${modKey}N`, icon: Plus, keywords: 'create', run: () => useUi.setState({ newBotOpen: true }) },
-      {
-        id: 'a:details',
-        group: 'Actions',
-        label: 'Toggle details',
-        hint: `${modKey}⌥B`,
-        icon: PanelRight,
-        run: () => useUi.setState((s) => ({ detailsOpen: !s.detailsOpen }))
-      },
-      {
-        id: 'a:sidebar',
-        group: 'Actions',
-        label: 'Toggle compact sidebar',
-        hint: `${modKey}B`,
-        icon: PanelLeft,
-        run: () => useUi.setState((s) => ({ compactSidebar: !s.compactSidebar }))
+    for (const command of navigationCommands({ workflows, projects, refresh, bots: botMap })) {
+      for (const action of command.children ?? [command]) {
+        if (action.unavailable || !action.run) continue
+        const settings = command.id === 'settings'
+        list.push({ id: action.id, group: settings ? 'Settings' : 'Actions',
+          label: settings ? 'Settings: ' + action.title : action.id === 'workflow-home' ? command.title : action.title,
+          icon: action.icon, hint: action.hint ?? action.badge,
+          keywords: [action.slug, action.keywords, action.detail, command.title].filter(Boolean).join(' '),
+          run: action.run, keepOpen: action.keepOpen })
       }
-    )
-    for (const s of SETTINGS_SECTIONS) {
-      if (s.id === 'usage') continue // Usage now opens the Analytics workspace action.
-      list.push({ id: `s:${s.id}`, group: 'Settings', label: `Settings: ${s.label}`, icon: s.icon ?? Settings, keywords: s.description, run: () => openSettings(s.id) })
     }
     return list
-  }, [bots, conversations, botMap])
+  }, [bots, conversations, botMap, workflows, projects, refresh])
 
-  const q = query.trim().toLowerCase()
-  const shown = q ? items.filter((i) => `${i.label} ${i.keywords ?? ''} ${i.hint ?? ''}`.toLowerCase().includes(q)) : items
-  useEffect(() => setActive(0), [q])
+  const q = directorySearch(query)
+  const shown = q ? items.filter(i => directorySearch([i.label, i.keywords, i.hint].join(' ')).includes(q))
+    .sort((a, b) => Number(directorySearch(b.label) === q) - Number(directorySearch(a.label) === q)) : items
+  const { active, highlight: setActive } = useActiveOption(shown, q)
   useEffect(() => {
     listRef.current?.querySelector(`[data-index="${active}"]`)?.scrollIntoView({ block: 'nearest' })
-  }, [active])
+  }, [active, shown.length])
 
   const runItem = (item: Item | undefined) => {
     if (!item) return
-    close()
+    if (!item.keepOpen) close()
     item.run()
   }
 
   let lastGroup = ''
+  const listId = 'workspace-command-options'
   return createPortal(
     <div className="fade-in fixed inset-0 z-50 flex justify-center bg-scrim/60 pt-[14vh]" onMouseDown={(e) => e.target === e.currentTarget && close()}>
       <div ref={ref} role="dialog" aria-modal="true" aria-label="Jump to" className="pop-in flex h-fit max-h-[60vh] w-[min(580px,92vw)] flex-col overflow-hidden rounded-2xl bg-elevated shadow-modal">
@@ -124,22 +110,25 @@ function Palette() {
             onKeyDown={(e) => {
               if (e.key === 'ArrowDown') {
                 e.preventDefault()
-                setActive((i) => Math.min(i + 1, shown.length - 1))
+                setActive(Math.max(0, Math.min(active + 1, shown.length - 1)))
               } else if (e.key === 'ArrowUp') {
                 e.preventDefault()
-                setActive((i) => Math.max(i - 1, 0))
+                setActive(Math.max(active - 1, 0))
               } else if (e.key === 'Enter') {
                 e.preventDefault()
                 runItem(shown[active])
               }
             }}
-            placeholder="Jump to a bot, group, module or setting"
+            placeholder="Find a bot, chat, project, workflow or setting"
             aria-label="Jump to"
+            aria-autocomplete="list"
+            aria-controls={listId}
+            aria-activedescendant={active >= 0 ? listId + '-' + active : undefined}
             className="h-12 flex-1 bg-transparent text-[14px] text-fg outline-none placeholder:text-fg-4"
           />
           <Kbd>Esc</Kbd>
         </div>
-        <div ref={listRef} className="scroll-y min-h-0 flex-1 p-1.5" role="listbox">
+        <div ref={listRef} id={listId} className="scroll-y min-h-0 flex-1 p-1.5" role="listbox">
           {shown.length === 0 && <p className="px-3 py-6 text-center text-[12.5px] text-fg-3">No matches for “{query}”</p>}
           {shown.map((item, i) => {
             const header = item.group !== lastGroup ? item.group : null
@@ -150,7 +139,10 @@ function Palette() {
                 <button
                   type="button"
                   role="option"
+                  aria-label={item.label}
+                  aria-description={item.hint}
                   aria-selected={i === active}
+                  id={listId + '-' + i}
                   data-index={i}
                   onClick={() => runItem(item)}
                   onMouseMove={() => setActive(i)}

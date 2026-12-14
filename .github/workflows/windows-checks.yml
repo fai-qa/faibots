@@ -63,6 +63,12 @@ jobs:
         run: |
           node tests/windows-composer.cjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Check commands, workflow review and restart
+        timeout-minutes: 4
+        shell: pwsh
+        run: |
+          node tests/windows-commands.cjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Check project instructions after reopening
         timeout-minutes: 4
         shell: pwsh

@@ -6,6 +6,7 @@ export const MAX_TRIGGER_OFFSET = 32_768
 const MAX_QUERY = 96
 const QUOTES: Record<string, string> = { '"': '"', "'": "'", '“': '”', '‘': '’', '«': '»', '「': '」', '『': '』' }
 const SHELL_LINE = /^ {0,3}(?:[$#>]\s+)?(?:echo|printf|unset|cd|ls|cat|cp|mv|rm|mkdir|chmod|sudo|curl|grep|write-host|write-output|powershell|bash|sh|cmd)\s/i
+const WINDOWS_SWITCH = /^\s*(?:dir|copy|xcopy|robocopy|move|del|erase|rmdir|rd|ipconfig|net|ping|tasklist|taskkill|where|set|start|chkdsk|sfc|dism|msiexec|[\w.-]+\.exe)\s/i
 
 /** Mask literal references for both group routing and the composer. Never change the draft itself. */
 export function referenceProse(text: string): string {
@@ -82,6 +83,7 @@ export function composerTrigger(text: string, caret: number): ComposerTrigger | 
   const start = caret - match[0].length
   if (query && !/^[\p{L}\p{N}]/u.test(query)) return
   if (kind !== '@' && /^\p{N}/u.test(query)) return
+  if (kind === '/' && WINDOWS_SWITCH.test(text.slice(text.lastIndexOf('\n', start) + 1, start))) return
   if (kind === '$' && (/^[A-Z0-9_]+$/.test(query) || query.includes('_') || /^(?:env|home|path|pwd|args|null|true|false|this|global|script)$/i.test(query))) return
   if (kind === '/' && (/^(?:usr|etc|var|tmp|opt|dev|bin|sbin|lib|proc|root|home|users|mnt|volumes|windows|applications)$/i.test(query) ||
     /\p{N}\s*$/u.test(text.slice(Math.max(0, start - 16), start)))) return

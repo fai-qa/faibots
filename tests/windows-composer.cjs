@@ -136,11 +136,21 @@ journey(__filename, {
         await button('Review requests')
         await wait('removed specialist', () => evaluate(() => document.querySelector('[role="dialog"]')?.innerText.includes('or restore')))
         await button('Back', '[role="dialog"]')
-        await button('Remove Ask @' + reader.handle)
         assert(await answer())
-        await evaluate(selector => document.querySelector(selector).select(), box)
+        // Remove a chip and immediately select the rest before a paint.
+        await evaluate(async (selector, name) => {
+          const button = [...document.querySelectorAll('button')].find(b => b.getAttribute('aria-label') === name)
+          button.click()
+          await Promise.resolve()
+          const input = document.querySelector(selector)
+          input.select()
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          if (input.selectionStart || input.selectionEnd !== input.value.length) throw Error('Lost selection after chip removal')
+        }, box, 'Remove Ask @' + reader.handle)
+        assert(await answer())
         await write('@' + renamed.handle)
         await visible('No matching bots')
+        assert.equal(await evaluate(selector => document.querySelector(selector).value, box), '@' + renamed.handle)
         key('Escape')
       }
       console.log('Composer collaboration passed', stage)

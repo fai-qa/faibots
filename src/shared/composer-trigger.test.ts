@@ -4,6 +4,12 @@ import { composerTrigger, isComposerToken, MAX_TRIGGER_OFFSET } from './composer
 const atEnd = (text: string) => composerTrigger(text, text.length)
 
 describe('composer triggers', () => {
+  it('keeps Windows switches and literal paths intact without blocking ordinary prose', () => {
+    for (const line of ['dir /s', 'COPY /b', 'robocopy a b /mir', 'app.exe /help', 'ipconfig /all'])
+      expect(atEnd(line)).toBeUndefined()
+    expect(atEnd('Start @review')).toMatchObject({ kind: '@', query: 'review' })
+  })
+
   it('returns exact textarea offsets and one raw query in mixed prose', () => {
     for (const [prefix, token] of [
       ['', '@'], ['مراجعة،', '@فَهْد'], ['📈\nAsk ', '@team_lead-2'], ['Hello (', '@Zoë'],

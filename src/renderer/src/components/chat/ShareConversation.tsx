@@ -10,10 +10,13 @@ import { appendLiteral } from '../../lib/composer-draft'
 import { Button } from '../ui/Button'
 import { Dialog } from '../ui/Dialog'
 import { ExportButtons } from '../ui/ExportButtons'
+import type { FileFormat } from '../../lib/office/download'
+import { documentFormats } from '../../lib/output-options'
 import { Field, Select, TextArea } from '../ui/Field'
 import { maskShareCredentials, readShareSnapshot, saveShareMarkdown, shareMarkdown, shareMessages, summaryPrompt, summarySendRequest, type ShareMessage } from './chat-share'
 
-export function ShareConversation({ conv, onClose }: { conv: Conversation; onClose: () => void }) {
+export function ShareConversation({ conv, onClose, preferred }: { conv: Conversation; onClose: () => void; preferred?: FileFormat }) {
+  const format = documentFormats.find(([key]) => key === preferred)?.[1]
   const bots = useData((state) => state.botMap)
   const providers = useData((state) => state.providers)
   const chatBusy = useData((state) => liveFor(state.live, conv.id).some((turn) => !turn.stale))
@@ -104,7 +107,9 @@ export function ShareConversation({ conv, onClose }: { conv: Conversation; onClo
     } catch (failure) { setError(errorMessage(failure)) }
   }
 
-  return <Dialog title="Summary & share" description="Choose what to include, then review the exact text. Copy and save stay local. Summarize in chat sends a request to your chosen model." onClose={onClose} width={760}
+  return <Dialog title={format ? `Export to ${format}` : 'Summary & share'}
+    description={format ? `Choose the messages, review the text, then select ${format} to save a local copy.` :
+      'Choose what to include, then review the exact text. Copy and save stay local. Summarize in chat sends a request to your chosen model.'} onClose={onClose} width={760}
     footer={stage === 'review' ? <div className="flex w-full flex-wrap items-center justify-end gap-2">
       <Button variant="ghost" onClick={onClose}>Close</Button>
       <span className="flex-1" />
@@ -151,7 +156,7 @@ export function ShareConversation({ conv, onClose }: { conv: Conversation; onClo
           <TextArea rows={13} value={text} onChange={(event) => { setText(event.target.value); setNotice('') }} aria-label="Share draft" />
         </Field>
         <p className="text-[12px] leading-relaxed text-fg-3">Masking can miss credentials. Check for keys, passwords, names and private business information before sharing.</p>
-        <ExportButtons disabled={!text.trim()} source={() => {
+        <ExportButtons preferred={preferred} disabled={!text.trim()} source={() => {
           const reviewed = maskShareCredentials(text)
           setText(reviewed); setNotice(''); setError('')
           return reviewed
