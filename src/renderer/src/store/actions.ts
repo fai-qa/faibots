@@ -416,7 +416,7 @@ export async function createProject(name: string, description: string): Promise<
   return project
 }
 
-/** One revision replaces the selection for an item. Initial attachment can include several notes. */
+/** A revision takes one file. Initial attachment can include several notes. */
 export async function pickNoteFiles(revision = false): Promise<string[]> {
   try {
     const paths = await invoke('dialog:open-files', {

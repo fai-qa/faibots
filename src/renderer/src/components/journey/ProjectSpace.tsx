@@ -1,11 +1,13 @@
 import { useState } from 'react'
 import type { LibrarySource } from '@shared/project-content'
 import { invoke } from '../../lib/bridge'
+import { basename, plural } from '../../lib/format'
 import { useAsync } from '../../lib/hooks'
 import { useData } from '../../store/data'
 import { confirmDialog } from '../../store/ui'
 import { attempt, pickNoteFiles, reportError, run, saveProjectSources } from '../../store/actions'
 import { Button } from '../ui/Button'
+import { Dialog } from '../ui/Dialog'
 import { Select } from '../ui/Field'
 import { Markdown } from '../chat/Markdown'
 import { AskFai } from './AskFai'
@@ -20,13 +22,32 @@ function LibraryRow({ projectId, item }: { projectId: string; item: LibrarySourc
   const projects = useData((s) => s.projects)
   const [target, setTarget] = useState('')
   const [sourceId, setSourceId] = useState('')
+  const [revisionPath, review] = useState('')
+  const [saving, setSaving] = useState(false)
   const input = { projectId, itemId: item.itemId }
   const owns = item.ownerProjectId === projectId
+  const label = (id: string) => {
+    const name = projects.find(p => p.id === id)?.name
+    if (!name) return 'Project ' + id
+    return projects.some(p => p.name === name && p.id !== id) ? name + ' · ' + id.slice(-8) : name
+  }
+  const saveRevision = async (path: string) => {
+    setSaving(true)
+    try {
+      await saveProjectSources(projectId, () => invoke('content:revise', {
+        ...input, path, expectedSourceId: item.source.id, reviewedProjects: item.sharedWith
+      }))
+    } catch (err) { reportError(err, 'Could not update the source.') }
+    finally {
+      setSaving(false)
+      review('')
+    }
+  }
   const revise = async () => {
     const [path] = await pickNoteFiles(true)
     if (!path) return
-    try { await saveProjectSources(projectId, () => invoke('content:revise', { ...input, path })) }
-    catch (err) { reportError(err, 'Could not update the source.') }
+    if (item.sharedWith.length) review(path)
+    else await saveRevision(path)
   }
   const revoke = async () => {
     if (
@@ -51,10 +72,11 @@ function LibraryRow({ projectId, item }: { projectId: string; item: LibrarySourc
           aria-label={`Use ${item.source.name} in missions`}
           onChange={(e) => void run('content:select', { ...input, selected: e.target.checked })}
         />
-        <span>{item.source.name}</span>
+        <bdi className="min-w-0 break-words">{item.source.name}</bdi>
         <span className="text-[12px] text-fg-3">
           Revision {item.revision}
           {!item.readable && ' · Access revoked'}
+          {owns && item.sharedWith.length > 0 && ' · Shared with ' + plural(item.sharedWith.length, 'project')}
         </span>
       </label>
       {!item.readable && owns && (
@@ -66,6 +88,9 @@ function LibraryRow({ projectId, item }: { projectId: string; item: LibrarySourc
         <details>
           <summary className="cursor-pointer text-[12px] text-fg-3">Source details</summary>
           <div className="mt-2 space-y-2 text-[12px] text-fg-3">
+            {owns && item.sharedWith.length > 0 && <p className="break-words text-fg-2">
+              Shared with {item.sharedWith.map((id, i) => <span key={id}>{i > 0 && ', '}<bdi>{label(id)}</bdi></span>)}
+            </p>}
             <p>From {projects.find((p) => p.id === item.ownerProjectId)?.name || 'the owning project'}</p>
             <p className="selectable break-all font-mono" title="SHA-256">
               {item.source.sha256}
@@ -85,7 +110,7 @@ function LibraryRow({ projectId, item }: { projectId: string; item: LibrarySourc
             {sourceId && <SourcePreview key={sourceId} projectId={projectId} sourceId={sourceId} />}
             <div className="flex flex-wrap items-center gap-2">
               {owns && (
-                <Button size="sm" onClick={() => void revise()}>
+                <Button size="sm" disabled={saving} onClick={() => void revise()}>
                   Add revision
                 </Button>
               )}
@@ -94,6 +119,7 @@ function LibraryRow({ projectId, item }: { projectId: string; item: LibrarySourc
               </Button>
               {owns && projects.length > 1 && (
                 <>
+                  <p className="w-full text-fg-2">A shared project can read all past and future revisions until you revoke access. It must select the source to use it in a mission.</p>
                   <Select
                     aria-label={`Share ${item.source.name} with project`}
                     value={target}
@@ -104,20 +130,20 @@ function LibraryRow({ projectId, item }: { projectId: string; item: LibrarySourc
                       .filter((p) => p.id !== projectId)
                       .map((p) => (
                         <option key={p.id} value={p.id}>
-                          {p.name}
+                          {label(p.id)}
                         </option>
                       ))}
                   </Select>
                   <Button
                     size="sm"
-                    disabled={!target}
+                    disabled={!target || item.sharedWith.includes(target)}
                     onClick={() =>
                       void run('content:share', { ...input, targetProjectId: target }).then((ok) => {
                         if (ok) setTarget('')
                       })
                     }
                   >
-                    Share source
+                    {item.sharedWith.includes(target) ? 'Already shared' : 'Share source'}
                   </Button>
                   {item.sharedWith.includes(target) && (
                     <Button size="sm" onClick={() => void run('content:revoke', { ...input, targetProjectId: target })}>
@@ -130,6 +156,20 @@ function LibraryRow({ projectId, item }: { projectId: string; item: LibrarySourc
           </div>
         </details>
       )}
+      {revisionPath && <Dialog title="Add a shared revision?" onClose={() => { if (!saving) review('') }} width={480}
+        footer={<>
+          <Button variant="ghost" data-autofocus disabled={saving} onClick={() => review('')}>Cancel</Button>
+          <Button variant="primary" disabled={saving} onClick={() => void saveRevision(revisionPath)}>
+            {saving ? 'Adding…' : 'Add shared revision'}
+          </Button>
+        </>}>
+        <div className="space-y-3 break-words text-ui text-fg-2">
+          <p><bdi className="font-semibold">{basename(revisionPath)}</bdi> will become the latest revision of <bdi>{item.source.name}</bdi>.</p>
+          <p>The following projects can read this file immediately. If the source is selected, new missions will use this revision.</p>
+          <ul className="list-disc space-y-1 pl-5">{item.sharedWith.map(id => <li key={id}><bdi>{label(id)}</bdi></li>)}</ul>
+          <p>To keep the file in this project only, cancel and choose Attach notes instead.</p>
+        </div>
+      </Dialog>}
     </li>
   )
 }

@@ -69,19 +69,23 @@ export function projectContentHandlers(s: Services, store: PlatformStore): Handl
       changed(targetProjectId)
       changed(projectId)
     },
-    'content:revise': ({ projectId, itemId, path }) => {
-      if (
-        !store.projectContent
-          .library(projectId)
-          .some((i) => i.itemId === itemId && i.ownerProjectId === projectId && i.readable)
-      )
+    'content:revise': ({ projectId, itemId, path, expectedSourceId, reviewedProjects }) => {
+      const item = store.projectContent.library(projectId).find(i => i.itemId === itemId)
+      if (!item || item.ownerProjectId !== projectId || !item.readable)
         throw new Error('Only the owning project can revise an accessible source.')
+      // Access follows the entire item, even for projects that have not selected
+      // it for missions. Verify the full audience before copying anything.
+      const reviewed = Array.isArray(reviewedProjects) ? new Set(reviewedProjects) : undefined
+      if (item.source.id !== expectedSourceId || !reviewed || reviewed.size !== reviewedProjects.length ||
+        reviewed.size !== item.sharedWith.length || item.sharedWith.some(id => !reviewed.has(id))) {
+        throw new Error('The current revision or shared projects changed. Review the source again before adding a file.')
+      }
       createSnapshotService({
         attachments: s.attachments,
         projects: store.projects,
         projectSources: store.projectSources
       }).attach(projectId, [path], itemId)
-      refreshGrants(itemId)
+      for (const id of [projectId, ...item.sharedWith]) changed(id)
     },
     'content:read-source': async ({ projectId, sourceId }) => {
       const pin = store.projectContent.pin(projectId, sourceId)

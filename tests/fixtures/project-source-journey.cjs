@@ -82,5 +82,53 @@ exports.testProjectSources = async ({ profile, projectId, mode, invoke, js, clic
     assert.equal((await read(updated[2].source.id)).text, 'Latest approved note')
     assert.equal((await read(first.source.id)).text, 'Reviewed notes only')
     assert.deepEqual((await list()).map(item => item.name), ['notes-1.md', 'revision.txt', 'report.PDF'])
+
+    const recipients = (await invoke('projects:list')).filter(p => p.name === 'Regional review')
+    assert.equal(recipients.length, 2)
+    const details = async () => wait(() => js(`(() => {
+      const row = [...document.querySelectorAll('${field} li')].find(item => item.innerText.includes('revision.txt'))
+      if (!row) return false
+      row.querySelector('details').open = true
+      return true
+    })()`), 'source details')
+    for (const recipient of recipients) {
+      await details()
+      await wait(() => js(`(() => {
+        const select = document.querySelector('${field} details[open] select[aria-label^="Share "]')
+        if (!select || ![...select.options].some(option => option.textContent.includes('${recipient.id.slice(-8)}'))) return false
+        select.value = ${JSON.stringify(recipient.id)}
+        select.dispatchEvent(new Event('change', { bubbles: true }))
+        return true
+      })()`), 'distinct share choice')
+      assert.match(await visible(), /all past and future revisions/)
+      await click('Share source', field + ' details[open] button')
+      await wait(async () => (await library())[2].sharedWith.includes(recipient.id), 'shared grant')
+      await wait(async () => (await visible()).includes('Shared with ' + (recipients.indexOf(recipient) + 1) + ' project'), 'updated project count')
+    }
+    await invoke('content:select', { projectId: recipients[1].id, itemId: first.itemId, selected: true })
+    await details()
+    const next = file('check-before-sharing.txt', 'Confirmed shared revision')
+    const modal = '[role="dialog"]'
+    const review = async () => {
+      await pick([next], true)
+      const text = await wait(() => js(`document.querySelector('${modal}')?.innerText`), 'shared revision review')
+      assert(text.includes('check-before-sharing.txt') && text.includes('revision.txt'))
+      for (const recipient of recipients) assert(text.includes('Regional review · ' + recipient.id.slice(-8)))
+    }
+    await review()
+    await click('Cancel', modal + ' button')
+    await wait(() => js(`!document.querySelector('${modal}')`), 'cancel review')
+    assert.equal((await library())[2].revision, 2)
+    await review()
+    await click('Add shared revision', modal + ' button')
+    await wait(async () => (await library())[2].revision === 3, 'approved revision')
+    for (const [index, recipient] of recipients.entries()) {
+      const other = { projectId: recipient.id }
+      const [copy] = (await invoke('content:project', other)).library
+      assert.equal(copy.revision, 3)
+      assert.equal(copy.selected, index === 1)
+      assert.equal((await invoke('content:read-source', { ...other, sourceId: copy.source.id })).text, 'Confirmed shared revision')
+      assert.equal((await invoke('content:read-source', { ...other, sourceId: first.source.id })).text, 'Reviewed notes only')
+    }
   } finally { dialog.showOpenDialog = saved }
 }

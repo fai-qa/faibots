@@ -88,6 +88,8 @@ async function stage(mode, profile, baseUrl) {
         await invoke('bots:create',{name:'Editor',handle:'editor',model})
         await invoke('settings:update',{workspaceRoot:join(profile,'workspaces')})
         projectId = (await invoke('projects:create',{name})).id
+        await invoke('projects:create', { name: 'Regional review' })
+        await invoke('projects:create', { name: 'Regional review' })
         for (const [index,body] of ['The first team plans a workshop.','A separate team plans a design review.'].entries()) {
           if (index) {
             const { library } = await invoke('content:project',{projectId})
