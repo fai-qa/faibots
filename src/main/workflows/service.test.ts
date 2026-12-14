@@ -72,6 +72,41 @@ describe('workflow execution', () => {
     expect(h.engine.turns.map(t => t.botId)).toEqual([first.id, last.id])
   })
 
+  it.each(['publish', null])('skips an archived task when an approval points to %s', async next => {
+    const skipped = h.bot('Unused'), last = h.bot('Publisher')
+    h.engine.script(last.handle, api => api.say('Published'))
+    const flow = service.save({ name: 'Review', steps: [
+      { ...gate, next }, step('unused', skipped.id), step('publish', last.id)
+    ] })
+    const run = service.start(flow.id, flow.revision, '')
+    await service.idle()
+    store.bots.update(skipped.id, { availability: 'archived' })
+    service.review(run.id, gate.id, true)
+    await service.idle()
+    expect(service.run(run.id)).toMatchObject({ status: 'completed', receipts: [
+      { status: 'done' }, { status: 'skipped' }, { status: next ? 'done' : 'skipped' }
+    ] })
+    expect(h.engine.turns.map(t => t.botId)).toEqual(next ? [last.id] : [])
+  })
+
+  it('checks a paused conditional task only on the path that actually runs it', async () => {
+    const optional = h.bot('Optional')
+    const flow = service.save({ name: 'Route', steps: [
+      { kind: 'condition', id: 'route', name: 'Route', contains: 'urgent', otherwise: null },
+      step('optional', optional.id)
+    ] })
+    store.bots.update(optional.id, { availability: 'paused' })
+    const skipped = service.start(flow.id, flow.revision, 'routine')
+    await service.idle()
+    expect(service.run(skipped.id)).toMatchObject({ status: 'completed', receipts: [{ status: 'done' }, { status: 'skipped' }] })
+    const blocked = service.start(flow.id, flow.revision, 'urgent')
+    await service.idle()
+    expect(service.run(blocked.id)).toMatchObject({ status: 'failed', receipts: [
+      { status: 'done' }, { status: 'failed', detail: expect.stringMatching(/paused/) }
+    ] })
+    expect(h.engine.turns).toHaveLength(0)
+  })
+
   it('runs real bot turns, pauses durably, forwards output, and keeps the original definition and receipts', async () => {
     const a = h.bot('Editor'), b = h.bot('Publisher')
     h.engine.script(a.handle, api => api.say('Checked draft'))

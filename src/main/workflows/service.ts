@@ -51,16 +51,19 @@ export function createWorkflowService(store: Pick<PlatformStore, 'db' | 'bots' |
     repo.persist(interrupted)
   }
 
-  function checkBots(steps: WorkflowStep[], starting = false) {
+  function checkBots(steps: WorkflowStep[], startAt?: number) {
+    // Validate every saved reference, but only preflight mandatory tasks for a run.
+    // Conditional tasks are checked again when the selected path reaches them.
+    const required = startAt === undefined ? undefined : requiredPath(steps, startAt)
     for (const step of steps) {
-      if (step.kind !== 'task') continue
+      if (step.kind !== 'task' || (required && !required.has(step.id))) continue
       const bot = store.bots.get(step.botId)
       if (!bot) throw new Error(`Choose an available bot for "${step.name}".`)
-      if (starting) {
+      if (required) {
         const issue = availabilityIssue(bot)
         if (issue) throw new Error(`${step.name}. ${issue}`)
+        if (step.requiredTool && !step.requiredTool.binding) throw new Error(`Bind the required tool for “${step.name}” in Connected tools before running.`)
       }
-      if (starting && step.requiredTool && !step.requiredTool.binding) throw new Error(`Bind the required tool for “${step.name}” in Connected tools before running.`)
     }
   }
 
@@ -174,7 +177,7 @@ export function createWorkflowService(store: Pick<PlatformStore, 'db' | 'bots' |
 
   const webhook = workflowWebhook(store, repo.get, (flow, input, event) => {
     assertOpen()
-    checkBots(flow.steps, true)
+    checkBots(flow.steps, 0)
     return schedule(repo.start(flow, input, event))
   })
   // Notify only after a successful write. The payload never includes instructions or trigger tokens.
@@ -201,7 +204,7 @@ export function createWorkflowService(store: Pick<PlatformStore, 'db' | 'bots' |
       if (typeof input !== 'string' || input.length > WORKFLOW_TEXT_LIMIT) throw new Error(`Run input is limited to ${WORKFLOW_TEXT_LIMIT} characters.`)
       const steps = stepId === undefined ? workflow.steps : workflow.steps.filter(step => step.id === stepId)
       if (!steps.length) throw new Error('This step no longer exists. Reopen the workflow and choose a step.')
-      checkBots(steps, true)
+      checkBots(steps, 0)
       return schedule(repo.start({ ...workflow, steps }, input, undefined, stepId))
     },
     review(runId: string, stepId: string, approved: boolean) {
@@ -215,10 +218,10 @@ export function createWorkflowService(store: Pick<PlatformStore, 'db' | 'bots' |
         runChanged?.()
         return run
       }
+      // A pause can be temporary. Keep the persisted review open until it is safe to resume.
+      checkBots(run.steps, run.cursor)
       receipt.status = 'done'
       receipt.endedAt = Date.now()
-      // A pause can be temporary. Keep the persisted review open until it is safe to resume.
-      checkBots(run.steps.slice(run.cursor + 1), true)
       receipt.detail = 'Approved by you.'
       advance(run, run.steps[run.cursor]!.next)
       run.status = 'running'
