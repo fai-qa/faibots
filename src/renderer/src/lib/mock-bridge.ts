@@ -3,6 +3,7 @@
 // every screen: bots stream replies with conv:delta, groups run rounds where some bots pass,
 // a bot asks another bot for help in an exchange, and risky tools wait for approval cards.
 import { CONNECTOR_DEFAULT_PERMISSION, resolveToolAccess } from '@shared/permission-presets'
+import { nameForModels, nameSharingAfter } from '@shared/profile-name'
 
 import {
   DEFAULT_GROUP_SETTINGS,
@@ -420,7 +421,7 @@ export function createMockBridge(): FaiBotsBridge {
       await stream(c.id, bot.id, replyFor(bot, userText, 'dm'), signal)
       return
     }
-    const message = `${db.settings.userName || 'The user'} asked: "${topicOf(userText)}". Can you look into it and send me a short summary?`
+    const message = `${nameForModels(db.settings) || 'The user'} asked: "${topicOf(userText)}". Can you look into it and send me a short summary?`
     setLive(bot.id, c.id, 'tool', `Checking with ${peer.name}`)
     const call = append(c.id, {
       kind: 'tool-call',
@@ -1468,7 +1469,7 @@ export function createMockBridge(): FaiBotsBridge {
     'settings:get': () => db.settings,
     'settings:update': (patch) => {
       if (Object.hasOwn(patch, 'workspaceOrigins')) throw new Error('Bot folder ownership is managed by faibots.')
-      const next = { ...db.settings, ...patch }
+      const next = { ...db.settings, ...patch, shareNameWithModels: nameSharingAfter(db.settings, patch) }
       if (!next.workspaceRoot.trim()) throw new Error('Workspace folder cannot be empty')
       if (!(next.compactAt >= 0.1 && next.compactAt <= 0.95)) throw new Error('compactAt must be between 0.1 and 0.95')
       db.settings = next

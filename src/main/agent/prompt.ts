@@ -19,7 +19,6 @@ export interface PromptInput {
   memoryBlock: string
   skillsBlock: string
   mcpInstructions: string
-  workspaceDir: string
   now: Date
   platform: NodeJS.Platform
   engine: EngineKind
@@ -120,7 +119,7 @@ function environment(input: PromptInput): string {
   return `# Environment
 - Today is ${day}.
 - Computer: ${os}${shell}.
-- Your workspace folder: ${input.workspaceDir}
+- Your workspace is the current folder (.). Use relative paths for files inside it.
 - You work for: ${userNames(input.userName).prose}`
 }
 

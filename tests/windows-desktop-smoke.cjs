@@ -1,6 +1,7 @@
 // Exercise the production Electron window and IPC with a deterministic loopback provider.
 const assert = require('node:assert/strict')
 const { useProfile, finishSmoke, runElectron } = require('./fixtures/windows-electron.cjs')
+const profileName = require('./fixtures/profile-name.cjs')
 const { createHash } = require('node:crypto')
 const { mkdirSync, mkdtempSync, readFileSync, writeFileSync } = require('node:fs')
 const { createServer } = require('node:http')
@@ -35,6 +36,16 @@ function fixtureResponse(messages) {
   const prompt = textOf(messages[promptIndex])
   const result = messages.slice(promptIndex + 1).findLast((message) => message.role === 'tool')
 
+  if (prompt.includes('Use my saved name.')) {
+    assert.match(prompt, /\[Sample Editor\]/)
+    return 'First check passed.'
+  }
+  if (prompt.includes('Do another check.')) {
+    assert.match(prompt, /\[User\]/)
+    assert.doesNotMatch(JSON.stringify(messages), /Sample Editor|Changed Editor|faibots-desktop-/)
+    return 'Second check passed.'
+  }
+
   if (prompt.includes('Plan the pickup note.') || prompt.includes('Requested change for work') || prompt.includes('Answer for work')) {
     const answering = prompt.includes('Answer for work')
     const change = prompt.includes('Requested change for work')
@@ -50,6 +61,10 @@ function fixtureResponse(messages) {
         text:answering?'Meet at Gate 4.':'Which pickup gate?',...(answering?{}:{choices:['Gate 2','Gate 4']})}}
     }
     return answering ? 'Your pickup note is ready.' : change ? 'Please choose a gate.' : 'The note needs a gate.'
+  }
+  if (prompt.includes(chatQuestion) || prompt.includes(chiefQuestion)) {
+    assert(!JSON.stringify(messages).includes('faibots-desktop-'), 'Ordinary chat sent the local profile path')
+    assert.match(textOf(messages[promptIndex]), /\[User\]/)
   }
   if (prompt.includes(chatQuestion)) return chatAnswer
   if (prompt.includes(chiefQuestion)) return chiefAnswer
@@ -173,6 +188,7 @@ async function checkDirectChat(invoke, window, mode, profile, baseUrl) {
   const chief = await primaryFai(invoke)
   await waitForWindow(evaluate, `Boolean(document.querySelector('main textarea[aria-label="Message fai"]'))`, 'the fai conversation on startup')
   if (mode === 'chat') {
+    assert.equal((await invoke('settings:get')).userName, '', 'The app must not prefill the Windows account')
     const work = await invoke('conv:open-dm', { botId: chief.id })
     const last = Date.now() - 65_000
     const state = { botId: chief.id, conversationId: work.id, phase: 'tool', activity: 'Checking the fixture', updatedAt: last }
@@ -193,6 +209,7 @@ async function checkDirectChat(invoke, window, mode, profile, baseUrl) {
   await waitForWindow(evaluate, `document.querySelector('main')?.innerText.includes(${JSON.stringify(chiefAnswer)})`, 'the saved fai reply on screen')
   const editorChat = await checkChatHistory(invoke, mode, editor, chatQuestion, chatAnswer)
   const proof = { chiefChat, editorChat }
+  await profileName(window, invoke, waitForWindow, mode === 'chat', chiefChat.conversationId)
   if (mode === 'chat') {
     await waitForWindow(evaluate, `Boolean(document.querySelector('button[aria-label="Open Editor"]'))`, 'the editor sidebar button')
     await evaluate(`document.querySelector('button[aria-label="Open Editor"]').click()`)

@@ -495,6 +495,8 @@ export interface AppSettings {
   /** Fraction of the context window at which native engines compact history. */
   compactAt: number
   userName: string
+  /** Older profiles can contain a Windows account name. A saved name alone is not consent. */
+  shareNameWithModels?: boolean
   /** Routines only run while FaiBots runs, so it can stay in the tray when the window closes. */
   background: {
     /** Closing the window hides FaiBots to the tray instead of quitting. */

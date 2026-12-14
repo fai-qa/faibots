@@ -45,7 +45,6 @@ const base = (over: Partial<PromptInput> = {}): PromptInput => ({
   memoryBlock: '## Your memory\n- Alex prefers short answers',
   skillsBlock: '## Skills\n- weekly-report: Use when writing the weekly report',
   mcpInstructions: '',
-  workspaceDir: 'C:\\Users\\sample\\FaiBots\\workspaces\\researcher',
   now: new Date('2026-10-18T12:00:00Z'),
   platform: 'win32',
   engine: 'native',
@@ -64,7 +63,9 @@ describe('buildSystemPrompt', () => {
     expect(prompt.volatile).toContain('prefers short answers')
     expect(prompt.volatile).toContain('Sunday, October 18, 2026')
     expect(prompt.volatile).toContain('Windows (shell commands run in Windows PowerShell)')
-    expect(prompt.volatile).toContain('C:\\Users\\sample\\FaiBots\\workspaces\\researcher')
+    expect(prompt.volatile).toContain('Your workspace is the current folder (.)')
+    expect(prompt.volatile).toContain('Use relative paths')
+    expect(promptText(prompt)).not.toMatch(/[A-Z]:\\|\\\\[^\\]+\\/i)
     expect(promptText(prompt)).toBe(`${prompt.stable}\n\n${prompt.volatile}`)
   })
 

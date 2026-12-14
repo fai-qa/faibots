@@ -65,6 +65,7 @@ import { checkSelections, reviewSelections, supplySkills } from './selected-skil
 import { AT_SIGN } from '@shared/mentions'
 import { addressedMembers, coordinatorGuard, currentRecipient, requestHelp, reviewedTeam, teamReceipt } from './team'
 import { buildSystemPrompt, turnNote } from './prompt'
+import { nameForModels } from '@shared/profile-name'
 import { checkModelPreferences } from '../providers/model-preferences'
 import { SerialQueues } from './queue'
 import { routeMessage } from './router'
@@ -842,7 +843,6 @@ export class Orchestrator implements Runtime, CollabRuntime {
         adapter: providers.adapterFor(route.provider),
         modelId: route.modelId,
         members,
-        userName: settings.userName,
         text,
         signal: AbortSignal.any([signal, AbortSignal.timeout(60_000)])
       })
@@ -1121,22 +1121,21 @@ export class Orchestrator implements Runtime, CollabRuntime {
         if (instructions !== connectionInput())
           throw new Error('Connector instructions changed. Review them before trying again.')
       }
+      const userName = nameForModels(store.settings.get())
       const system = buildSystemPrompt({
         bot,
         conversation,
         others,
         ...(asker && { asker }),
-        userName: settings.userName,
+        userName,
         memoryBlock: this.deps.memory.promptBlock(bot.id),
         skillsBlock: this.deps.skills.promptBlock(bot.id),
         mcpInstructions: instructions,
-        workspaceDir,
         now: this.now(),
         platform: process.platform,
         engine: route.engine,
         ...(req.manifestLite && { manifestLite: req.manifestLite })
       })
-      const userName = settings.userName
       if (req.assignment) {
         const systemHash = createHash('sha256').update(JSON.stringify([system.stable, system.volatile])).digest('hex')
         this.delegations.pin(req.assignment.lease, route.engine, systemHash)
