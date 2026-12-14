@@ -166,7 +166,7 @@ function applyBackgroundSettings(s: Services, settings: AppSettings): void {
   s.routines.refresh()
   if (settings.webhooks.enabled) {
     void s.webhooks.listen(settings.webhooks.port).then((status) => {
-      if (!status.listening) console.error('[main] webhook server:', status.error)
+      if (status.error) console.error('[main] webhook server:', status.error)
     })
   } else {
     void s.webhooks.close()

@@ -586,6 +586,8 @@ export interface WebhookHost {
   /** Start, or move to another port. Never throws: failures show in status(). */
   listen(port: number): Promise<WebhookStatus>
   close(): Promise<void>
+  /** Wait for the requested listener change before displaying its status. */
+  settled(): Promise<WebhookStatus>
   status(): WebhookStatus
   url(routineId: Id, port: number): string
 }

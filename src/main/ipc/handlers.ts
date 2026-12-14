@@ -293,10 +293,11 @@ export function buildHandlers(s: Services, getWindow: () => BrowserWindow | null
       token: s.routines.newWebhookToken(id),
       url: s.webhooks.url(id, s.store.settings.get().webhooks.port)
     }),
-    'routines:webhook-status': () => {
+    'routines:webhook-status': async () => {
+      const status = await s.webhooks.settled()
       const { enabled, port } = s.store.settings.get().webhooks
-      const status = s.webhooks.status()
-      return { enabled, listening: status.listening, port, ...(status.error && { error: status.error }) }
+      const current = enabled && status.port === port
+      return { enabled, listening: current && status.listening, port, ...(current && status.error && { error: status.error }) }
     },
 
     // Usage
