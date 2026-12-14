@@ -45,7 +45,7 @@ export function printHtml(input: unknown) {
   header{border-top:4pt solid #195c62;padding:10pt 0 16pt;break-after:avoid}
   h1,h2{margin:0;line-height:1.18;letter-spacing:-.03em;break-after:avoid}
   h1{font-size:26pt}h2{font-size:16pt;color:#195c62;margin:14pt 0 9pt}
-  p{white-space:pre-wrap;margin:0 0 9pt;orphans:2;widows:2}
+  p{white-space:pre-wrap;unicode-bidi:plaintext;margin:0 0 9pt;orphans:2;widows:2}
   code{font:9.5pt Consolas,monospace;background:#f0f4f6}
   figure{margin:0 0 10pt;break-inside:avoid}img{max-width:100%;display:block}figcaption{font-size:9pt;color:#516678}
   table{border-collapse:collapse;table-layout:fixed;width:100%;font-size:9.5pt;margin:6pt 0 13pt}

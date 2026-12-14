@@ -1,3 +1,5 @@
+import { startsRtl, wordRunDirection } from './export-direction'
+
 /** Single-figure exports. The supplied PNG already contains its visible title. */
 export interface OfficeImage {
   title: string
@@ -50,8 +52,8 @@ export async function createImageOffice(format: 'docx' | 'pptx', image: OfficeIm
             new ImageRun({ type: 'png', data: png, transformation: size,
               altText: { name: 'Figure', title, description } })
           ] }),
-          ...(caption ? [new Paragraph({ alignment: AlignmentType.CENTER, spacing: { before: 200 },
-            children: [new TextRun({ text: caption, color: '405963', size: 22 })] })] : [])
+          ...(caption ? [new Paragraph({ alignment: AlignmentType.CENTER, bidirectional: startsRtl(caption), spacing: { before: 200 },
+            children: [new TextRun({ text: caption, rightToLeft: wordRunDirection(caption), color: '405963', size: 22 })] })] : [])
         ]
       }]
     })
@@ -69,7 +71,7 @@ export async function createImageOffice(format: 'docx' | 'pptx', image: OfficeIm
   slide.addImage({ data: pngData(png), altText: description,
     x: (40 / 3 - size.width) / 2, y: (frame - size.height) / 2, w: size.width, h: size.height })
   if (caption) slide.addText(caption, {
-    x: 0.35, y: frame, w: 12.63, h: 0.64, align: 'center', margin: 0, fit: 'shrink', fontSize: 14, color: '405963'
+    x: 0.35, y: frame, w: 12.63, h: 0.64, align: 'center', rtlMode: startsRtl(caption), margin: 0, fit: 'shrink', fontSize: 14, color: '405963'
   })
   return new Uint8Array(await deck.write({ outputType: 'arraybuffer', compression: true }) as ArrayBuffer)
 }

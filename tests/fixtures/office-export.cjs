@@ -43,4 +43,15 @@ async function verifyFiles({ view, click, dir, evaluate }, stem, expected, exclu
   }
 }
 
-module.exports = { verifyFiles }
+function verifyBilingual(dir, stem) {
+  const phrase = 'راجع Doha Q4 — 98%، ثم اكتب ملخصًا'
+  const xml = (extension, pattern) => Object.entries(unzipSync(readFileSync(join(dir, stem + '.' + extension))))
+    .filter(([name]) => pattern.test(name)).map(([, data]) => strFromU8(data)).join('\n')
+  const word = xml('docx', /^word\/document\.xml$/).match(/<w:p>[\s\S]*?<\/w:p>/g).find(p => p.includes(phrase))
+  assert(word && word.includes('<w:bidi/>') && !word.includes('<w:rtl'), 'mixed Word paragraph and undisturbed runs')
+  const slide = xml('pptx', /^ppt\/slides\/slide\d+\.xml$/).match(/<a:p>[\s\S]*?<\/a:p>/g).find(p => p.includes(phrase))
+  assert(slide && slide.includes('rtl="1"') && slide.includes('algn="r"'), 'right-to-left slide paragraph')
+  assert(xml('xlsx', /^xl\/worksheets\//).includes(phrase), 'Excel keeps the same logical sequence')
+}
+
+module.exports = { verifyFiles, verifyBilingual }
