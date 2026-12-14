@@ -14,7 +14,13 @@ These options connect through the service’s MCP server. Open an app’s card t
 | Gmail, Drive, Sheets, Slides and Calendar | In your Google Cloud project, enable the relevant Workspace MCP service. Set `GOOGLE_WORKSPACE_ACCESS_TOKEN` to a current OAuth access token with the required scopes before starting faibots. Follow your organization’s process to renew it. [Google setup guide](https://developers.google.com/workspace/guides/configure-mcp-servers) |
 | Figma Desktop | Open a design file in the desktop app, enable the desktop MCP server in Dev Mode, and keep Figma open. Choose **Check Figma Desktop connection**. [Figma guide](https://developers.figma.com/docs/figma-mcp-server/local-server-installation/) |
 
-Open the bot’s **Connectors** tab to check its access. To choose servers individually, turn off **Every enabled connector** and select the ones the bot needs. With **Review actions** enabled, try “Use Microsoft Learn to look up Windows keyboard shortcuts and link the source.” Review the connector call in chat.
+New specialists created from **New Bot** or **New chat** start with no connections. In the bot’s **Connectors** tab, choose just the services it needs. Even a greeting can start an allowed local program or contact an allowed service to find its tools. Tool approvals apply separately.
+
+Existing choices stay in place. **Every enabled connector** includes services you turn on later. Turn this off to keep only the currently enabled services, then deselect any the bot no longer needs. You can do this even before adding your first connection.
+
+**Explore only** skips connector discovery in chat. If access changes while a message is being prepared, faibots can leave out the connector or stop and ask you to review it. Revoking access cannot recall information already sent or undo a completed action.
+
+With **Review actions** enabled, try “Use Microsoft Learn to look up Windows keyboard shortcuts and link the source.” Review the connector call in chat.
 
 ## Install a plugin bundle
 
@@ -39,6 +45,10 @@ MCP browser sign-in uses OAuth with PKCE and a temporary loopback callback. Auth
 **Disconnect from faibots** removes that local OAuth sign-in and disables the connection. It does not revoke permissions at the service. Use Composio or the service's account settings to revoke remote access completely. Removing a connection also clears its saved OAuth credentials.
 
 Prompts and selected context go to the model you choose. Connected services receive the data used in their actions. The app's local storage does not make external model or connector requests local.
+
+**Your name.** New profiles start with an empty name. Older profiles can have a Windows account name saved in **Settings → General**. faibots leaves that saved name out of bot instructions and speaker labels by default. To personalize bot requests, save a name or nickname and turn on **Share my name with models**. Editing the name turns sharing off. The change applies to new turns. A reply in progress can still use the previous name. The model that selects speakers in a group does not need your profile name.
+
+**Folders and history.** Ordinary bot instructions use a relative working folder. File attachments, tool results, history, memory and text you provide can still include names or full paths. External coding tools use the actual working folder. Changing a setting cannot take back information already included in a conversation or sent to another service.
 
 ## Browser and custom connections
 

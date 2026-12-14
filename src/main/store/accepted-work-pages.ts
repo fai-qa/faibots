@@ -1,6 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto'
 import type { ArtifactProvenance, Entry } from '@shared/domain'
 import type { AcceptedWorkPage, WorkPageRequest } from '@shared/project-content'
+import type { WorkBrief, WorkInputCheck } from '@shared/work-brief'
+import { MAX_ATTACHMENT_BYTES } from '../attachments/attachments'
 import type { Services } from '../contracts'
 import { num, str, transaction, type Row } from './db'
 import { chiefForHandoff, getHandoffCheckpoint } from './escalations'
@@ -20,6 +22,8 @@ type Inputs = {
 }
 const digest = (value: string | Buffer) => createHash('sha256').update(value).digest('hex')
 const unavailable = () => new Error('The evidence for this work is no longer available.')
+class MixedProjects extends Error {}
+class MissingOriginalDigest extends Error {}
 const pages = `select p.id,p.space_id,s.project_id,p.work_id,p.work_revision,p.partial,p.chat_id,p.entry_id,p.inputs,
   p.revision_id,p.created_at,v.sha256,v.provenance,a.name,d.reviewer
   from accepted_work_pages p join artifact_revisions v on v.id=p.revision_id
@@ -42,8 +46,31 @@ function describe(row: Row): AcceptedWorkPage {
   }
 }
 
+/** Only on an explicit check or acceptance. Use live Page access rules, return
+ * counts only, and bound synchronous reads across the entire reference chain. */
+export function checkWorkInputs(store: PlatformStore, source: Authority, brief: WorkBrief): WorkInputCheck {
+  let remaining = MAX_ATTACHMENT_BYTES
+  const attachments: Services['attachments'] = {
+    ingest() { throw unavailable() },
+    read(file, expected = file.sizeBytes) {
+      if (!Number.isSafeInteger(expected) || expected < 0) throw unavailable()
+      remaining -= expected
+      if (remaining < 0) throw unavailable()
+      return source.attachments.read(file, expected)
+    }
+  }
+  try {
+    const pages = acceptedWorkPages(store, { dataDir: source.dataDir, attachments }, { active: new Set(), count: 0 })
+    return pages.check(brief)
+  } catch (error) {
+    if (remaining < 0) return { status: 'too-large' }
+    if (error instanceof MissingOriginalDigest) return { status: 'no-original' }
+    return { status: error instanceof MixedProjects ? 'mixed-projects' : 'unavailable' }
+  }
+}
+
 export function acceptedWorkPages(store: PlatformStore, authority: Authority, pageCheck?: PageCheck) {
-  function inputRefs(chat: string, workId: string, originalId: string, evidenceIds: string[]): Inputs {
+  function inputRefs(chat: string, workId: string, originalId: string, evidenceIds: string[], reviewing = false): Inputs {
     const results = new Set<string>()
     const handoffs = new Set(getHandoffCheckpoint(store, chat, { workId }, authority).map((h) => h.id))
     const attachments: Inputs['attachments'] = []
@@ -62,6 +89,9 @@ export function acceptedWorkPages(store: PlatformStore, authority: Authority, pa
       for (const handoff of getHandoffCheckpoint(store, chat, { userEntryId: entryId }, authority))
         handoffs.add(handoff.id)
       for (const file of entry.attachments) {
+        // A legacy file can be pinned for a new Page, but its present bytes
+        // cannot establish whether it changed since the original request.
+        if (reviewing && !file.sha256) throw new MissingOriginalDigest()
         const sha256 = file.sha256 ?? digest(authority.attachments.read(file, file.sizeBytes))
         attachments.push({ entryId, id: file.id, sha256 })
       }
@@ -113,7 +143,7 @@ export function acceptedWorkPages(store: PlatformStore, authority: Authority, pa
       attachments.set(JSON.stringify(evidence),evidence)
     }
     if (projects.size > 1)
-      throw new Error('This work contains evidence from different projects and cannot be saved to one Space.')
+      throw new MixedProjects('This work contains evidence from different projects and cannot be saved to one Space.')
     return { projectId:[...projects][0], sources:[...sources.values()], attachments:[...attachments.values()], parentPages:[...parentPages.values()] }
   }
 
@@ -164,6 +194,11 @@ export function acceptedWorkPages(store: PlatformStore, authority: Authority, pa
       .map(({ id, name }) => ({ id, name }))
 
   return {
+    check(brief: WorkBrief): WorkInputCheck {
+      const inputs = inputRefs(brief.conversationId, brief.id, brief.userEntryId, brief.evidenceIds, true)
+      const scope = verify(brief.conversationId, inputs)
+      return { status: 'checked', sources: scope.sources.length, attachments: scope.attachments.length, pages: scope.parentPages.length }
+    },
     destinations(req: WorkPageRequest) {
       const { scope } = authorized(req)
       const saved = byWork(req.workId)

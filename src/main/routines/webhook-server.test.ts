@@ -37,6 +37,53 @@ describe('webhook server', () => {
   })
   afterEach(() => server.close())
 
+  it('keeps the listener off when a pending start completes after a stop', async () => {
+    await server.close()
+    const starting = server.listen(port)
+    // Let binding start without waiting for the listening event.
+    await Promise.resolve()
+    await Promise.all([starting, server.close()])
+    expect(server.status()).toEqual({ listening: false })
+    // Prove the socket really closed, including when the status changed first.
+    const probe = createWebhookServer({ triggerWebhook: () => { throw new Error('Unexpected delivery') } })
+    try {
+      expect(await probe.listen(port)).toEqual({ listening: true, port })
+    } finally {
+      await probe.close()
+    }
+  })
+
+  it('shares simultaneous starts and keeps the final request after a stop and restart', async () => {
+    await server.close()
+    const statuses = await Promise.all([server.listen(port), server.listen(port), server.listen(port)])
+    expect(statuses).toEqual(Array(3).fill({ listening: true, port }))
+    await Promise.all([server.close(), server.listen(port), server.close(), server.listen(port)])
+    expect(server.status()).toEqual({ listening: true, port })
+    expect((await post(port, '/routines/a/run', { headers: { authorization: 'Bearer good' } })).status).toBe(202)
+    expect(calls).toHaveLength(1)
+  })
+
+  it('rechecks the current workspace listener choice just before admitting either kind of event', async () => {
+    await server.close()
+    let allowedPort: number | undefined = port
+    const dispatched: string[] = []
+    const receiver = createWebhookServer({
+      accepts: candidate => candidate === allowedPort,
+      triggerWebhook: () => { dispatched.push('routine'); return { id: 'r' } as RoutineRun },
+      triggerWorkflow: () => { dispatched.push('workflow'); return { id: 'w', status: 'running', startedAt: 1 } }
+    })
+    try {
+      expect((await receiver.listen(port)).listening).toBe(true)
+      allowedPort = undefined
+      expect((await post(port, '/routines/a/run')).status).toBe(403)
+      allowedPort = port + 1
+      expect((await post(port, '/workflows/a/run')).status).toBe(403)
+      expect(dispatched).toEqual([])
+    } finally {
+      await receiver.close()
+    }
+  })
+
   it('starts a run with a valid token and passes the body as data', async () => {
     const res = await post(port, '/routines/abc-123/run', {
       headers: { authorization: 'Bearer good', 'content-type': 'application/json' },
@@ -72,9 +119,20 @@ describe('webhook server', () => {
 
   it('reports a port that is taken instead of throwing', async () => {
     const other = createWebhookServer({ triggerWebhook: () => ({}) as RoutineRun })
-    const status = await other.listen(port)
-    expect(status).toMatchObject({ listening: false, port, error: expect.stringContaining('already used') })
-    await other.close()
+    try {
+      const request = other.listen(port)
+      const status = await other.settled()
+      expect(status).toMatchObject({ listening: false, port, error: expect.stringContaining('already used') })
+      expect(await request).toEqual(status)
+      await server.close()
+      expect(await other.listen(port)).toEqual({ listening: true, port })
+      const closing = other.close()
+      expect(other.status().listening).toBe(false)
+      expect(await other.settled()).toEqual({ listening: false })
+      await closing
+    } finally {
+      await other.close()
+    }
   })
 
   it('reads payloads as text, JSON text fields or pretty JSON', () => {

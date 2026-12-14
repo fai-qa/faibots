@@ -164,6 +164,7 @@ export function RelayRow({
       }}
     >
       <button
+        id={`exchange-${row.anchorId}`}
         ref={buttonRef}
         type="button"
         aria-expanded={open}

@@ -2,12 +2,14 @@
 // pass_turn. They are registered into the shared ToolRegistry, so permissions and approval cards
 // work as for any tool (create_bot asks first by default).
 
+import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import type { Bot, Conversation, Id, ModelRoute } from '@shared/domain'
 import { billingRoute, kindInfo, resolveModelId } from '@shared/provider-catalog'
+import { availabilityIssue, botInactive } from '@shared/bot-availability'
 import type { EventBus, SkillService, Store, ToolContext, ToolRegistry } from '../contracts'
 import { defineTool, errorResult, textResult, type PlatformToolDefinition } from '../tools/define'
-import { buildHandleIndex } from './mentions'
+import { buildHandleIndex, handlesOf } from './mentions'
 import { SPECIALIST_JOB_KINDS, type SpecialistJobKind } from '@shared/specialist-work'
 import { comparableRoute, type AssignmentSample, type JobComparison } from '../store/comparable-assignments'
 
@@ -33,10 +35,10 @@ export class CollabError extends Error {
   }
 }
 
-/** A refusal made before any child turn was scheduled: nothing ran, so nothing is unresolved. */
+/** An admission refusal before a child engine or external effect ran. */
 export class CollabRefusal extends CollabError {
-  constructor(message: string) {
-    super(message)
+  constructor(message: string, exchangeConversationId?: Id) {
+    super(message, undefined, exchangeConversationId)
     this.name = 'CollabRefusal'
   }
 }
@@ -49,6 +51,55 @@ export function findBot(bots: Bot[], query: string): Bot | undefined {
   if (byId) return byId
   const id = buildHandleIndex(bots).get(q.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/g, ' '))
   return id ? bots.find((b) => b.id === id) : undefined
+}
+
+type Directory = Pick<Store, 'bots' | 'providers'>
+
+/** Bind both the recipient and where their instructions will be sent. */
+export function recipientRevision(store: Directory, bot: Bot) {
+  const provider = store.providers.get(bot.model.providerId)
+  return createHash('sha256').update(JSON.stringify([
+    bot.id, bot.createdAt, bot.updatedAt, bot.name, bot.handle, bot.model, provider, bot.skillIds, bot.mcpServerIds, bot.toolPermissions, bot.availability
+  ])).digest('hex')
+}
+
+/** Setup readiness can be inspected without starting a provider or probing an account. */
+export function configuredRoute(store: Pick<Store, 'providers'>, route: ModelRoute | null) {
+  if (!route) return undefined
+  const provider = store.providers.get(route.providerId)
+  if (!provider?.enabled || (kindInfo(provider.kind).needsApiKey && !provider.hasApiKey)) return undefined
+  const modelId = resolveModelId(provider, route.modelId)
+  return modelId ? { route, provider, modelId, billing: provider.kind === 'claude-code' ? 'check sign-in' : billingRoute(provider), label: `${modelId} via ${provider.label}` } : undefined
+}
+
+function alreadyNamed(ctx: ToolContext, bot: Bot, directory: Bot[]) {
+  if (!ctx.addressedText || ctx.reviewedHandoff) return false
+  // A quoted or ambiguous name still blocks a duplicate handoff, even though
+  // it cannot route a chat turn. Include the sender when matching longer names.
+  const source = ctx.addressedText.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
+  const index = buildHandleIndex(directory)
+  const handles = [...index.keys()].sort((a, b) => b.length - a.length)
+  const aliases = new Set(handlesOf(bot).map(item => item.handle))
+  for (let at = source.indexOf('@'); at !== -1; at = source.indexOf('@', at + 1)) {
+    const name = handles.find(handle => source.startsWith(handle, at + 1) &&
+      !/^[\p{L}\p{M}\p{N}_-]/u.test(source.slice(at + 1 + handle.length)))
+    if (name && aliases.has(name) && (index.get(name) ?? bot.id) === bot.id) return true
+  }
+  return false
+}
+
+export function reviewRecipient(store: Directory) {
+  return (input: { to: string }, ctx: ToolContext) => {
+    const directory = store.bots.list()
+    const target = findBot(directory.filter(b => b.id !== ctx.bot.id), input.to)
+    if (!target || botInactive(target) || alreadyNamed(ctx, target, directory)) return undefined
+    const provider = store.providers.get(target.model.providerId)
+    const route = provider ? `${resolveModelId(provider, target.model.modelId)} via ${provider.label}` : 'model unavailable'
+    return {
+      label: `${target.name} (@${target.handle}) · ${route}`,
+      revision: recipientRevision(store, target)
+    }
+  }
 }
 
 const directoryLine = (b: Bot) =>
@@ -69,24 +120,14 @@ function comparisonLine(kind: SpecialistJobKind, sample?: AssignmentSample): str
 }
 
 export function collabTools(deps: { store: Pick<Store, 'bots' | 'providers' | 'settings' | 'conversations'>; skills: SkillService; tools: Pick<ToolRegistry, 'forTurn'>; bus: EventBus; runtime: CollabRuntime }): PlatformToolDefinition[] {
-  const others = (self: Id) => deps.store.bots.list().filter((b) => b.id !== self && !b.hidden)
-  const configuredModel = (route: ModelRoute | null) => {
-    if (!route) return undefined
-    const provider = deps.store.providers.get(route.providerId)
-    if (!provider?.enabled || (kindInfo(provider.kind).needsApiKey && !provider.hasApiKey)) return undefined
-    const modelId = resolveModelId(provider, route.modelId)
-    return modelId ? { route, provider, modelId, billing: provider.kind === 'claude-code' ? 'check sign-in' : billingRoute(provider), label: `${modelId} via ${provider.label}` } : undefined
-  }
+  const others = (self: Id) => deps.store.bots.list().filter((b) => b.id !== self && !b.hidden && !botInactive(b))
+  const configuredModel = (route: ModelRoute | null) => configuredRoute(deps.store, route)
   const newBotModel = (creator: Bot) =>
     configuredModel(deps.store.settings.get().defaultModel) ?? configuredModel(creator.model)
 
-  async function missingCapabilities(caller: Bot, bot: Bot, requirements: { requiredTools?: string[] | undefined; requiredSkills?: string[] | undefined }): Promise<string[]> {
+  async function missingCapabilities(caller: Bot, bot: Bot, requirements: { requiredTools?: string[] | undefined; requiredSkills?: string[] | undefined }, cacheOnly = false): Promise<string[]> {
     const missing: string[] = []
     if (!configuredModel(bot.model)) missing.push('model needs setup')
-    if (requirements.requiredSkills?.length) {
-      const available = new Set(deps.skills.list(bot.id).map((skill) => skill.name))
-      for (const skill of requirements.requiredSkills) if (!available.has(skill)) missing.push(`skill ${skill} unavailable`)
-    }
     if (requirements.requiredTools?.length) {
       // Check the tool set that the specialist would actually see in the exchange.
       // Previewing a role for the directory must not open a new conversation.
@@ -94,10 +135,17 @@ export function collabTools(deps: { store: Pick<Store, 'bots' | 'providers' | 's
         id: '', kind: 'exchange', title: '', botIds: [caller.id, bot.id], notes: '',
         lastEntryAt: 0, unreadCount: 0, createdAt: 0, updatedAt: 0
       } satisfies Conversation
-      const available = await deps.tools.forTurn({ bot, conversation: exchange, inGroup: false })
+      const available = await deps.tools.forTurn({ bot, conversation: exchange, inGroup: false, cacheOnly })
       for (const name of requirements.requiredTools) {
         const allowed = available.some((tool) => tool.name === name)
         if (!allowed) missing.push(`tool ${name} unavailable`)
+      }
+    }
+    if (requirements.requiredSkills?.length) {
+      const available = deps.skills.list(bot.id)
+      for (const name of requirements.requiredSkills) {
+        const matches = available.filter(skill => skill.name.toLowerCase() === name.toLowerCase())
+        if (matches.length !== 1) missing.push(`skill ${name} ${matches.length ? 'ambiguous' : 'unavailable'}`)
       }
     }
     return missing
@@ -119,9 +167,11 @@ export function collabTools(deps: { store: Pick<Store, 'bots' | 'providers' | 's
     source: 'faibots',
     defaultPermission: 'always',
     activityLabel: 'Messaging another bot',
+    reviewTarget: reviewRecipient(deps.store),
     summarize: (input) => `Message ${input.to}: ${input.message.slice(0, 300)}`,
     async execute(input, ctx) {
-      const candidates = deps.store.bots.list().filter((b) => b.id !== ctx.bot.id)
+      const directory = deps.store.bots.list()
+      const candidates = directory.filter((b) => b.id !== ctx.bot.id)
       const target = findBot(candidates, input.to)
       if (!target) {
         const known = others(ctx.bot.id).map((b) => `@${b.handle}`).join(', ')
@@ -131,8 +181,20 @@ export function collabTools(deps: { store: Pick<Store, 'bots' | 'providers' | 's
         }
       }
       try {
+        const issue = availabilityIssue(target)
+        if (issue) throw new CollabRefusal(issue)
+        if (alreadyNamed(ctx, target, directory)) throw new CollabRefusal('Use the @ menu to request help from this specialist.')
         if (deps.runtime.jobHistory(target, ctx.conversation.id).remaining === 0) throw new CollabRefusal(`@${target.handle} reached its daily limit for automatic runs.`)
+        const revision = recipientRevision(deps.store, target)
+        const reviewed = ctx.reviewedHandoff?.recipient
+        if (reviewed && (reviewed.botId !== target.id || reviewed.revision !== revision))
+          throw new CollabRefusal('The selected specialist changed. Review this request again.')
         const missing = await missingCapabilities(ctx.bot, target, input)
+        const current = deps.store.bots.get(target.id)
+        if ((ctx.grantsCurrent && !ctx.grantsCurrent()) || (ctx.selectedResultAvailable && !ctx.selectedResultAvailable()))
+          throw new CollabRefusal('Access changed while checking the assignment. Review the current permissions.')
+        if (!current || recipientRevision(deps.store, current) !== revision)
+          throw new CollabRefusal('The recipient or model changed while checking access. Review the current recipient.')
         if (missing.length) throw new CollabRefusal(`Cannot assign this job to @${target.handle}: ${missing.join(', ')}.`)
         const brief = input.deliverable ? `${input.message}\n\nExpected result: ${input.deliverable}` : input.message
         const { reply, exchange } = await deps.runtime.askBot(ctx, target, brief, input.reason, input.jobKind)
@@ -147,6 +209,7 @@ export function collabTools(deps: { store: Pick<Store, 'bots' | 'providers' | 's
             : err.message
           return {
             ...errorResult(body),
+            ...(err instanceof CollabRefusal && { refusedBeforeRun: true }),
             ...(err.exchangeConversationId && {
               display: { title: `Messaged ${target.name}`, exchangeConversationId: err.exchangeConversationId }
             })
@@ -175,7 +238,7 @@ export function collabTools(deps: { store: Pick<Store, 'bots' | 'providers' | 's
         const comparison = input.jobKind && route ? { kind: input.jobKind, ...route } : undefined
         const history = deps.runtime.jobHistory(bot, ctx.conversation.id, comparison)
         const skills = deps.skills.list(bot.id).map((skill) => skill.name)
-        const missing = input.requiredSkills?.length || input.requiredTools?.length ? await missingCapabilities(ctx.bot, bot, input) : []
+        const missing = input.requiredSkills?.length || input.requiredTools?.length ? await missingCapabilities(ctx.bot, bot, input, true) : []
         return [directoryLine(bot), model ? `Model configured: ${model.label}` : 'Model needs setup',
           `Running assignments: ${history.running}`,
           ...(model ? [`Billing configuration: ${model.billing}`] : []),

@@ -1,9 +1,11 @@
-import { cardSeries, chartScale, displayNumber, plottedSegments, type ChartCard } from './chart-model'
+import { cardSeries, chartCaution, chartScale, displayNumber, plottedSegments, type ChartCard } from './chart-model'
+
+import { startsRtl } from '../../lib/export-direction'
 
 export interface DiagramStep { name: string; detail: string }
 export type DiagramStyle = 'process' | 'timeline'
 type Visual = { title: string; caption: string } & (
-  { chart: ChartCard } | { diagram: DiagramStyle; steps: DiagramStep[] }
+  { chart: ChartCard; sourceUnavailable?: boolean } | { diagram: DiagramStyle; steps: DiagramStep[] }
 )
 export interface Artwork { svg: string; pngSvg: string; title: string; description: string; warning: string }
 
@@ -44,6 +46,9 @@ class Figure {
     const { bold, color = ink, align = 'start', lines = 1 } = options
     const label = clean(raw)
     if (!label) return
+    // start and end are relative to text direction. Preserve the physical edge of each box.
+    const rtl = startsRtl(label)
+    const anchor = !rtl || align === 'middle' ? align : align === 'start' ? 'end' : 'start'
     const rows = [label]
     if (lines === 2 && this.measure(label, size, bold) > width) {
       const words = label.split(' ')
@@ -64,7 +69,7 @@ class Figure {
         this.warnings.add('Some labels are shortened. Edit them to show the full text.')
       }
       const y = cy + (i - (rows.length - 1) / 2) * font * 1.12 + font * .34
-      this.parts.push(`<text x="${x}" y="${y}" font-size="${font}" font-weight="${bold ? 700 : 400}" fill="${color}" text-anchor="${align}">${xml(row)}</text>`)
+      this.parts.push(`<text x="${x}" y="${y}" font-size="${font}" font-weight="${bold ? 700 : 400}" fill="${color}" text-anchor="${anchor}"${rtl ? ' direction="rtl"' : ''}>${xml(row)}</text>`)
     })
   }
 }
@@ -229,6 +234,11 @@ export function renderVisual(visual: Visual): Artwork {
       clean(s.name) + ' ' + (s.values[i] == null ? 'unavailable' : displayNumber(s.values[i]!))).join(', '))
     if (chart.chartType === 'donut') donut(fig, chart)
     else graph(fig, chart)
+    const caution = chartCaution(chart, visual.sourceUnavailable)
+    if (caution) {
+      fig.text(caution, 64, 877, 1472, 22, { bold: true, color: muted })
+      data.push(caution)
+    }
   } else {
     const { steps } = visual
     if (steps.length < 2 || steps.length > 6) throw new Error('Include 2 to 6 steps.')

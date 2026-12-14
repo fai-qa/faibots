@@ -9,6 +9,7 @@ import { useAsync } from '../../lib/hooks'
 import { openBot } from '../../store/actions'
 import { useData } from '../../store/data'
 import { confirmDialog, navigate, setDraft, toast, useUi } from '../../store/ui'
+import { appendLiteral } from '../../lib/composer-draft'
 import { activityStateLabel } from '../activity/activity-model'
 import { BotAvatar } from '../avatar/BotAvatar'
 import { Button, IconButton } from '../ui/Button'
@@ -30,7 +31,7 @@ export { AnalyticsPage } from './AnalyticsPage'
 
 function addToDraft(conversationId: string, text: string) {
   const old = useUi.getState().drafts[conversationId] ?? { text: '', attachmentPaths: [] }
-  setDraft(conversationId, { ...old, text: old.text.trim() ? old.text + '\n\n' + text : text })
+  setDraft(conversationId, appendLiteral(old, text))
 }
 
 function AskForCard({ onClose }: { onClose: () => void }) {
@@ -261,7 +262,7 @@ export function DashboardPage() {
     const content = card.content
     if (content.kind !== 'live') return <><SavedContent content={content} title={card.title} />
       {content.kind === 'chart' && <Button size="sm" icon={Download} aria-label={'Export chart ' + card.title}
-        onClick={() => setVisual({ title: card.title, chart: content })}>Export chart</Button>}
+        onClick={() => setVisual({ title: card.title, chart: content, link: card.linkedSource ? card : undefined })}>Export chart</Button>}
       <CardSource card={card} importCsv={() => setImporting(true)} retry={() => void refresh(true, card.id)} checking={refreshing} /></>
     switch (content.feed) {
       case 'tasks': return <QueryResult keepLast query={tasks}>{briefs => <DashboardTaskBoard cardId={card.id}

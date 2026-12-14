@@ -30,6 +30,7 @@ jobs:
       # Database recovery tests share the hosted Windows disk. Run one test file at a time.
       - run: npm test -- --maxWorkers=1
       - run: npm run build
+      - run: npm run build:spelling
       - name: Prepare the native test runtime
         shell: pwsh
         run: |
@@ -43,6 +44,9 @@ jobs:
             throw 'The native tests require the locked Electron runtime.'
           }
           "FAIBOTS_SMOKE_ELECTRON=$electron" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Check offline spelling, editing and personal vocabulary
+        timeout-minutes: 3
+        run: node tests/windows-spelling.cjs
       - name: Check desktop chat, workflows and persistence
         timeout-minutes: 10
         shell: pwsh
@@ -54,6 +58,62 @@ jobs:
         shell: pwsh
         run: |
           node tests/windows-delegation-restart.cjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node tests/windows-bot-availability.cjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Check reviewed specialist requests and draft recovery
+        timeout-minutes: 4
+        shell: pwsh
+        run: |
+          node tests/windows-composer.cjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Check commands, workflow review and restart
+        timeout-minutes: 4
+        shell: pwsh
+        run: |
+          node tests/windows-commands.cjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Check skill invocation, approval, specialist isolation and restart
+        timeout-minutes: 4
+        shell: pwsh
+        run: |
+          node tests/windows-selected-skills.cjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Find a specialist, review its skills and assign work from the original conversation
+        timeout-minutes: 4
+        shell: pwsh
+        run: |
+          node tests/windows-marketplace-journey.cjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Create and inspect local files with no model configured
+        timeout-minutes: 4
+        shell: pwsh
+        run: |
+          node tests/windows-local-documents.cjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Check plugin updates, connector approvals, workflows and removal
+        timeout-minutes: 4
+        shell: pwsh
+        run: |
+          node tests/windows-extension-lifecycle.cjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Check specialist access before and after a connector grant
+        timeout-minutes: 4
+        shell: pwsh
+        run: |
+          node tests/windows-specialist-access.cjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Check selected project results and access withdrawal
+        timeout-minutes: 4
+        shell: pwsh
+        run: |
+          node tests/windows-result-access.cjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Check bot folder ownership across rename, restart and replacement
+        timeout-minutes: 4
+        shell: pwsh
+        run: |
+          node tests/windows-workspace-identity.cjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Check project instructions after reopening
         timeout-minutes: 4

@@ -1,18 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import { FileSpreadsheet, FileText, Presentation, FileDown } from 'lucide-react'
-import type { DashboardReport } from '@shared/dashboard-report'
-import type { FileFormat } from '../../lib/office/download'
+import { documentFormats } from '../../lib/output-options'
+import type { ExportSource, FileFormat } from '../../lib/office/download'
 import { errorMessage } from '../../lib/bridge'
 import { Button } from './Button'
 
-const formats = [
-  ['docx', 'Word', FileText],
-  ['xlsx', 'Excel', FileSpreadsheet],
-  ['pptx', 'PowerPoint', Presentation],
-  ['pdf', 'PDF', FileDown]
-] as const
-
-export function ExportButtons({ source, disabled }: { source: () => string | DashboardReport; disabled?: boolean }) {
+export function ExportButtons({ source, disabled, preferred }: { source: () => ExportSource | Promise<ExportSource>; disabled?: boolean; preferred?: FileFormat }) {
   const [pending, setPending] = useState<FileFormat>()
   const [status, setStatus] = useState<{ text: string; error?: boolean }>()
   const active = useRef<AbortController | null>(null)
@@ -25,7 +17,8 @@ export function ExportButtons({ source, disabled }: { source: () => string | Das
     setPending(format)
     setStatus({ text: 'Preparing ' + name + ' on this computer…' })
     try {
-      const snapshot = source()
+      const snapshot = await source()
+      if (job.signal.aborted) return
       const { downloadDocument } = await import('../../lib/office/download')
       if (job.signal.aborted) return
       await downloadDocument(format, snapshot, job.signal)
@@ -41,7 +34,8 @@ export function ExportButtons({ source, disabled }: { source: () => string | Das
   return <div className="space-y-1.5">
     <div role="group" aria-label="Export on this computer" aria-busy={!!pending} className="flex flex-wrap items-center gap-2">
       <span className="mr-1 text-ui font-medium">Save as</span>
-      {formats.map(([format, name, icon]) => <Button key={format} size="sm" icon={icon}
+      {documentFormats.map(([format, name, icon]) => <Button key={format} size="sm" icon={icon}
+        variant={preferred === format ? 'primary' : 'secondary'}
         title={'Save as ' + name + ' (.' + format + ') on this computer'}
         disabled={disabled || !!pending} onClick={() => void download(format, name)}>{name}</Button>)}
     </div>

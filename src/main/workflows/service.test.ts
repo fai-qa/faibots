@@ -19,6 +19,94 @@ describe('workflow execution', () => {
   })
   afterEach(async () => { await service.shutdown(); await h.runtime.shutdown(); h.cleanup() })
 
+  it('reports a known later connection failure before any earlier model turn and can still skip that branch', async () => {
+    const first = h.bot('First'), last = h.bot('Final')
+    h.engine.script(first.handle, api => api.say('Draft'))
+    const requiredTool = { connection: 'Inbox', name: 'read_summary',
+      binding: { serverId: 'removed', toolKey: 'mcp__inbox__' + 'a'.repeat(32) } }
+    const later = { ...step('report', last.id), requiredTool }
+    const flow = service.save({ name: 'Review', steps: [step('draft', first.id), later] })
+    const blocked = service.start(flow.id, flow.revision, 'sample')
+    await service.idle()
+    expect(service.run(blocked.id)).toMatchObject({ status: 'failed', receipts: [
+      { status: 'skipped' }, { status: 'failed', detail: expect.stringMatching(/connection.*unavailable/) }
+    ] })
+    expect(h.engine.turns).toHaveLength(0)
+    const branch = service.save({ name: 'Select', steps: [step('draft', first.id),
+      { kind: 'condition', id: 'branch', name: 'Choose', contains: 'missing', otherwise: null }, later] })
+    const skipped = service.start(branch.id, branch.revision, '')
+    await service.idle()
+    expect(service.run(skipped.id)).toMatchObject({ status: 'completed', receipts: [
+      { status: 'done' }, { status: 'done' }, { status: 'skipped' }
+    ] })
+    expect(h.engine.turns.map(t => t.botId)).toEqual([first.id])
+  })
+
+  it('rejects a mandatory downstream step without a configured provider before paying for the first step', async () => {
+    const first = h.bot('First'), last = h.bot('Final')
+    const flow = service.save({ name: 'Review', steps: [step('draft', first.id), step('report', last.id)] })
+    store.bots.update(last.id, { model: { ...last.model, providerId: 'missing' } })
+    const run = service.start(flow.id, flow.revision, '')
+    await service.idle()
+    expect(service.run(run.id).receipts[1]?.detail).toMatch(/enabled model/)
+    expect(h.engine.turns).toHaveLength(0)
+  })
+
+  it('preflights unavailable recipients before earlier steps and preserves review during a pause', async () => {
+    const first = h.bot('First'), last = h.bot('Final')
+    h.engine.script(first.handle, api => api.say('Draft'))
+    h.engine.script(last.handle, api => api.say('Checked'))
+    const flow = service.save({ name: 'Review', steps: [step('draft', first.id), gate, step('report', last.id)] })
+    store.bots.update(last.id, { availability: 'paused' })
+    expect(() => service.start(flow.id, flow.revision, '')).toThrow(/paused/)
+    expect(h.engine.turns).toHaveLength(0)
+    store.bots.update(last.id, { availability: 'active' })
+    const run = service.start(flow.id, flow.revision, '')
+    await service.idle()
+    store.bots.update(last.id, { availability: 'archived' })
+    expect(() => service.review(run.id, gate.id, true)).toThrow(/archived/)
+    expect(service.run(run.id).status).toBe('waiting')
+    store.bots.update(last.id, { availability: 'active' })
+    service.review(run.id, gate.id, true)
+    await service.idle()
+    expect(h.engine.turns.map(t => t.botId)).toEqual([first.id, last.id])
+  })
+
+  it.each(['publish', null])('skips an archived task when an approval points to %s', async next => {
+    const skipped = h.bot('Unused'), last = h.bot('Publisher')
+    h.engine.script(last.handle, api => api.say('Published'))
+    const flow = service.save({ name: 'Review', steps: [
+      { ...gate, next }, step('unused', skipped.id), step('publish', last.id)
+    ] })
+    const run = service.start(flow.id, flow.revision, '')
+    await service.idle()
+    store.bots.update(skipped.id, { availability: 'archived' })
+    service.review(run.id, gate.id, true)
+    await service.idle()
+    expect(service.run(run.id)).toMatchObject({ status: 'completed', receipts: [
+      { status: 'done' }, { status: 'skipped' }, { status: next ? 'done' : 'skipped' }
+    ] })
+    expect(h.engine.turns.map(t => t.botId)).toEqual(next ? [last.id] : [])
+  })
+
+  it('checks a paused conditional task only on the path that actually runs it', async () => {
+    const optional = h.bot('Optional')
+    const flow = service.save({ name: 'Route', steps: [
+      { kind: 'condition', id: 'route', name: 'Route', contains: 'urgent', otherwise: null },
+      step('optional', optional.id)
+    ] })
+    store.bots.update(optional.id, { availability: 'paused' })
+    const skipped = service.start(flow.id, flow.revision, 'routine')
+    await service.idle()
+    expect(service.run(skipped.id)).toMatchObject({ status: 'completed', receipts: [{ status: 'done' }, { status: 'skipped' }] })
+    const blocked = service.start(flow.id, flow.revision, 'urgent')
+    await service.idle()
+    expect(service.run(blocked.id)).toMatchObject({ status: 'failed', receipts: [
+      { status: 'done' }, { status: 'failed', detail: expect.stringMatching(/paused/) }
+    ] })
+    expect(h.engine.turns).toHaveLength(0)
+  })
+
   it('runs real bot turns, pauses durably, forwards output, and keeps the original definition and receipts', async () => {
     const a = h.bot('Editor'), b = h.bot('Publisher')
     h.engine.script(a.handle, api => api.say('Checked draft'))

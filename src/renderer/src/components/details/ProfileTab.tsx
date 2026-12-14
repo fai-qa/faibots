@@ -12,6 +12,7 @@ import { Field, TextArea, TextInput } from '../ui/Field'
 import { SettingRow, Toggle } from '../ui/Toggle'
 import { Markdown } from '../chat/Markdown'
 import { confirmDeleteBot, confirmReset } from '../sidebar/SidebarRow'
+import { BotAvailability } from './BotAvailability'
 import { ModelPicker } from './ModelPicker'
 import { SoulDialog } from './SoulDialog'
 import { RecipeExportDialog, RecipeImportDialog } from './RecipeTransfer'
@@ -199,6 +200,7 @@ export function ProfileTab({ bot }: { bot: Bot }) {
         </div>
       </div>
 
+      <BotAvailability bot={bot} />
       {!bot.isPrimary && (
         <div className="grid grid-cols-2 gap-3">
           <BotTextField bot={bot} field="name" label="Name" />

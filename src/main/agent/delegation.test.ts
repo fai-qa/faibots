@@ -13,6 +13,92 @@ describe('durable send_to_agent', () => {
 
   const output = (result: ToolResult) => result.content.map((part) => part.type === 'text' ? part.text : '').join('')
 
+  it.each(['send_to_agent', 'assign_to_agent'])('binds %s to the reviewed recipient and rejects handle reuse', async tool => {
+    const chief = h.bot('fai', { isPrimary: true, toolPermissions: { [tool]: 'ask' } })
+    const first = h.bot('Original reviewer', { handle: 'reviewer' })
+    const dm = h.runtime.openDm(chief.id)
+    let result: ToolResult | undefined
+    h.engine.script('fai', async api => {
+      result = await api.tool(tool, { to: '@reviewer', message: 'Review this private draft.' })
+      api.say('Finished')
+    })
+    const done = h.send(dm.id, 'Review a draft')
+    const card = () => h.services.bus.of('conv:entry').find(e => e.entry.approval)?.entry.approval
+    await vi.waitFor(() => expect(card()).toBeDefined())
+    h.services.store.bots.update(first.id, { handle: 'moved' })
+    h.bot('Replacement', { handle: 'reviewer' })
+    h.services.approvals.resolve(card()!.approvalId, 'always')
+    await done
+    expect(h.engine.turns.map(t => t.handle)).toEqual(['fai'])
+    expect(card()!.summary).toContain('Original reviewer')
+    expect(card()!.summary).toContain('@reviewer')
+    expect(result?.isError).toBe(true)
+    expect(output(result!)).toMatch(/changed/i)
+    expect(h.services.store.bots.get(chief.id)?.toolPermissions[tool]).toBe('ask')
+  })
+
+  it('refuses a different model even for an exact ID while review is open', async () => {
+    const chief = h.bot('fai', { isPrimary: true, toolPermissions: { send_to_agent: 'ask' } })
+    const reader = h.bot('Reader')
+    const dm = h.runtime.openDm(chief.id)
+    h.engine.script('fai', async api => {
+      await api.tool('send_to_agent', { to: reader.id, message: 'Analyze' })
+      api.say('Done')
+    })
+    const done = h.send(dm.id, 'Check the draft')
+    const approval = () => h.services.bus.of('conv:entry').find(e => e.entry.approval)?.entry.approval
+    await vi.waitFor(() => expect(approval()).toBeDefined())
+    h.services.store.bots.update(reader.id, { model: { ...reader.model, modelId: 'another-model' } })
+    h.services.approvals.resolve(approval()!.approvalId, 'allow_once')
+    await done
+    expect(h.engine.turns.map(t => t.handle)).toEqual(['fai'])
+  })
+
+  it('rechecks assignment permission after the inner message approval', async () => {
+    const chief = h.bot('fai', { isPrimary: true, toolPermissions: { assign_to_agent: 'always', send_to_agent: 'ask' } })
+    const reader = h.bot('Reader')
+    const dm = h.runtime.openDm(chief.id)
+    let result: ToolResult | undefined
+    h.engine.script('fai', async api => {
+      result = await api.tool('assign_to_agent', { to: reader.id, message: 'Read this' })
+      api.say('Done')
+    })
+    const done = h.send(dm.id, 'Check the draft')
+    const approval = () => h.services.bus.of('conv:entry').find(e => e.entry.approval)?.entry.approval
+    await vi.waitFor(() => expect(approval()?.toolName).toBe('send_to_agent'))
+    h.services.store.bots.update(chief.id, { toolPermissions: { assign_to_agent: 'never', send_to_agent: 'ask' } })
+    h.services.approvals.resolve(approval()!.approvalId, 'allow_once')
+    await done
+    expect(result?.isError).toBe(true)
+    expect(h.engine.turns.map(t => t.handle)).toEqual(['fai'])
+    expect(h.services.store.conversations.findExchange(chief.id, reader.id)).toBeUndefined()
+  })
+
+  it('retains the exchange for the user but presents only this assignment to the receiving engine', async () => {
+    const chief = h.bot('fai', { isPrimary: true })
+    const reader = h.bot('Reader')
+    const dm = h.runtime.openDm(chief.id)
+    const requests: string[] = []
+    let task = 'First private brief'
+    h.engine.script('fai', async api => {
+      await api.tool('send_to_agent', { to: reader.id, message: task })
+      api.say('Finished')
+    })
+    h.engine.script('reader', api => {
+      requests.push(api.turn.isolatedTrigger?.text ?? 'unrestricted history')
+      api.turn.saveContext({ summary: 'Private summary' })
+      api.say('Private answer')
+    })
+    await h.send(dm.id, 'First')
+    task = 'Second brief'
+    const group = h.group([chief, h.bot('Other')], { turnPolicy: 'mentions', maxRounds: 1 })
+    await h.send(group.id, '@fai second')
+    expect(requests).toEqual(['First private brief', 'Second brief'])
+    const exchange = h.services.store.conversations.findExchange(chief.id, reader.id)!
+    expect(h.transcript(exchange.id)).toEqual(['fai: First private brief', 'reader: Private answer', 'fai: Second brief', 'reader: Private answer'])
+    expect(h.services.store.botContext.get(exchange.id, reader.id).summary).toBe('')
+  })
+
   it('keeps the chief chat responsive, reports nested room work, and delivers only one final result', async () => {
     const chief = h.bot('fai', { isPrimary: true })
     const colleague = h.bot('Colleague')
@@ -116,6 +202,40 @@ describe('durable send_to_agent', () => {
     const reopened = createDelegationRepo(db, entries)
     expect(reopened.reserve('another-child', { ...root, parentAssignmentId: 'child' }, 2)).toBe(false)
     expect(reopened.reserve('unrelated', { ...root, turnId: 'other-root' }, 2)).toBe(true)
+  })
+
+  it.each(['source', 'model', 'sender grant'])('does not start a queued child after the reviewed %s changes', async change => {
+    const chief = h.bot('Chief'), editor = h.bot('Editor')
+    const conversation = h.runtime.openDm(chief.id)
+    let allowed = true
+    const run = h.runtime.askBot({
+      conversation, bot: chief, inGroup: false, callId: 'one', turnId: 'reviewed',
+      signal: new AbortController().signal, workspaceDir: '', chain: [],
+      selectedResultAvailable: () => change !== 'source' || allowed,
+      grantsCurrent: () => change !== 'sender grant' || allowed
+    }, editor, 'Summary of a selected file')
+    allowed = false
+    if (change === 'model') h.services.store.bots.update(editor.id, { model: { ...editor.model, modelId: 'new' } })
+    await expect(run).rejects.toThrow()
+    expect(h.engine.turns).toHaveLength(0)
+    expect(h.services.store.db.prepare('select state from delegations').all()).toEqual([{ state: 'failed' }])
+  })
+
+  it('stops a nested handoff if the original sender revokes access during the child turn', async () => {
+    const chief = h.bot('Chief', { toolPermissions: { send_to_agent: 'always' } })
+    const editor = h.bot('Editor', { toolPermissions: { send_to_agent: 'always' } })
+    const reviewer = h.bot('Reviewer')
+    let next: ToolResult | undefined
+    h.engine.script('chief', async api => {
+      await api.tool('send_to_agent', { to: editor.id, message: 'Review the brief.' })
+    }).script('editor', async api => {
+      h.services.store.bots.update(chief.id, { toolPermissions: { send_to_agent: 'never' } })
+      next = await api.tool('send_to_agent', { to: reviewer.id, message: 'Check this point.' })
+      api.say('Stopped.')
+    })
+    await h.send(h.runtime.openDm(chief.id).id, 'Ask the editor')
+    expect(h.engine.turns.map(t => t.handle)).toEqual(['chief', 'editor'])
+    expect(next).toMatchObject({ isError: true, outcome: 'denied', refusedBeforeRun: true })
   })
 
   it('returns two concurrent assignments from their own child turns and persists the execution identity', async () => {

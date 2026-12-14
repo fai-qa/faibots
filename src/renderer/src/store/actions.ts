@@ -3,8 +3,12 @@
 
 import type { Bot, Conversation, Entry, GroupSettings, Id, Project, ProjectSource } from '@shared/domain'
 import type { InvokeChannel, InvokeMap } from '@shared/ipc'
+import { settingsFields } from '@shared/background-settings'
 import { errorMessage, initBridge, invoke, on } from '../lib/bridge'
 import { findDm, resolveMentions } from '../lib/bots'
+import { addressing, appendLiteral, selectedSkills } from '../lib/composer-draft'
+import { AT_SIGN } from '@shared/mentions'
+import type { TeamRequest } from '@shared/team'
 import { basename, nonce } from '../lib/format'
 import {
   appendDelta,
@@ -69,7 +73,10 @@ function subscribeToEvents(): void {
   on('bot:state', ({ state }) => setLiveState(state))
   on('bots:changed', ({ bots }) => setBots(bots))
   on('settings:changed', ({ settings }) => useData.setState({ settings }))
-  on('skills:changed', () => bump('skills'))
+  on('skills:changed', event => {
+    bump('skills')
+    if (event.cleanupFailed) toast('Bot removed. Some private files or encrypted entries may remain on this computer.', 'error')
+  })
   on('memory:changed', ({ botId }) =>
     useData.setState((s) => ({
       versions: { ...s.versions, memory: { ...s.versions.memory, [botId]: (s.versions.memory[botId] ?? 0) + 1 } }
@@ -80,6 +87,7 @@ function subscribeToEvents(): void {
       versions: { ...s.versions, routines: { ...s.versions.routines, [botId]: (s.versions.routines[botId] ?? 0) + 1 } }
     }))
   )
+  on('projects:changed', () => { void refreshProjects() })
   on('journey:changed', ({ projectId }) =>
     useData.setState((s) => ({
       versions: { ...s.versions, journey: { ...s.versions.journey, [projectId]: (s.versions.journey[projectId] ?? 0) + 1 } }
@@ -184,7 +192,7 @@ export async function openBot(botId: Id, initialDraft?: string): Promise<void> {
   if (!conv) return
   if (!existing) upsertConversation(conv)
   if (initialDraft && !useUi.getState().drafts[conv.id]) {
-    setDraft(conv.id, { text: initialDraft, attachmentPaths: [] })
+    setDraft(conv.id, appendLiteral(undefined, initialDraft))
   }
   navigate({ kind: 'conversation', id: conv.id })
 }
@@ -270,10 +278,20 @@ export async function stopConversation(id: Id): Promise<void> {
 // Sending
 // ---------------------------------------------------------------------------
 
-export async function sendMessage(conv: Conversation, draft: Draft, members: Bot[]): Promise<void> {
-  const text = draft.text.trim()
-  if (!text && draft.attachmentPaths.length === 0) return
+export async function sendMessage(conv: Conversation, draft: Draft, members: Bot[], team?: TeamRequest): Promise<boolean> {
+  const text = draft.text
+  if (!text.trim() && draft.attachmentPaths.length === 0) return false
   const clientNonce = nonce()
+  // Reviewed and literal references are inseparable from their addressing. Never
+  // create a plain-text resend button that can lose this scope or replay a task.
+  if (team || draft.skills?.length || AT_SIGN.test(text) || draft.choices?.length || draft.literals?.length) {
+    const entry = await attempt('conv:send', { conversationId: conv.id, clientNonce, text,
+      attachmentPaths: draft.attachmentPaths, replyToId: draft.replyToId, mentions: [],
+      mentionsEveryone: false, addressing: addressing(draft), team, selectedSkills: selectedSkills(draft) }, 'Message kept in drafts.')
+    if (!entry) return false
+    upsertEntry(entry)
+    return true
+  }
   const { ids, everyone } = resolveMentions(text, members)
   const list = useData.getState().entries[conv.id] ?? []
   const at = Date.now()
@@ -295,6 +313,7 @@ export async function sendMessage(conv: Conversation, draft: Draft, members: Bot
   }
   upsertEntry(optimistic)
   await deliver(optimistic, draft.attachmentPaths)
+  return true
 }
 
 async function deliver(entry: Entry, attachmentPaths: string[]): Promise<void> {
@@ -389,11 +408,18 @@ export async function resolveApproval(approvalId: Id, decision: InvokeMap['appro
 
 export async function saveSettings(patch: InvokeMap['settings:update']['req']): Promise<void> {
   const prev = useData.getState().settings
-  if (prev) useData.setState({ settings: { ...prev, ...patch } })
+  let pending = prev
   try {
-    useData.setState({ settings: await invoke('settings:update', patch) })
+    // Wait for confirmation before advertising a pause or a stopped listener.
+    if (prev && !patch.background && !patch.webhooks) {
+      pending = { ...prev, ...settingsFields(prev, patch) }
+      useData.setState({ settings: pending })
+    }
+    const saved = await invoke('settings:update', patch)
+    // An intervening settings:changed event (including a tray action) wins over a late reply.
+    if (useData.getState().settings === pending) useData.setState({ settings: saved })
   } catch (err) {
-    if (prev) useData.setState({ settings: prev })
+    if (pending !== prev && useData.getState().settings === pending) useData.setState({ settings: prev })
     reportError(err, "Couldn't save.")
   }
 }
@@ -402,9 +428,12 @@ export async function saveSettings(patch: InvokeMap['settings:update']['req']): 
 // Journey (M1b): projects, note sources and artifacts
 // ---------------------------------------------------------------------------
 
+let projectRead = 0
 export async function refreshProjects(): Promise<void> {
+  const read = ++projectRead
   try {
-    setProjects(await invoke('projects:list', undefined))
+    const projects = await invoke('projects:list', undefined)
+    if (read === projectRead) setProjects(projects)
   } catch (err) {
     reportError(err)
   }
@@ -412,17 +441,19 @@ export async function refreshProjects(): Promise<void> {
 
 export async function createProject(name: string, description: string): Promise<Project | undefined> {
   const project = await attempt('projects:create', { name, description }, "Couldn't create the project.")
-  if (project) useData.setState((s) => ({ projects: [...s.projects, project] }))
+  if (project) useData.setState(s => s.projects.some(item => item.id === project.id) ? s : { projects: [...s.projects, project] })
   return project
 }
 
-/** Open the system file picker for text notes. Empty = cancelled. */
-export async function pickNoteFiles(): Promise<string[]> {
+/** A revision takes one file. Initial attachment can include several notes. */
+export async function pickNoteFiles(revision = false): Promise<string[]> {
   try {
     const paths = await invoke('dialog:open-files', {
-      title: 'Attach notes',
-      filters: [{ name: 'Notes (Markdown or text)', extensions: ['md', 'txt'] }]
+      title: revision ? 'Choose the next source revision' : 'Attach notes',
+      single: revision,
+      filters: [{ name: 'Notes (Markdown, text or PDF)', extensions: ['md', 'txt', 'pdf'] }]
     })
+    if (revision && paths.length > 1) throw new Error('Choose just one file for the revision.')
     return paths ?? []
   } catch (err) {
     reportError(err, "Couldn't open the file picker.")
@@ -430,9 +461,18 @@ export async function pickNoteFiles(): Promise<string[]> {
   }
 }
 
-/** Copy the picked note files into the attachment store and record them as sources. */
-export async function attachProjectNotes(projectId: Id, paths: string[]): Promise<ProjectSource[] | undefined> {
-  return attempt('projects:attach-notes', { projectId, paths }, "Couldn't attach those notes.")
+/** Refresh the Library even when the push was missed or the mock bridge is in use. */
+export async function saveProjectSources<T>(projectId: Id, save: () => Promise<T>): Promise<T> {
+  const before = useData.getState().versions.journey[projectId]
+  const result = await save()
+  useData.setState(s => s.versions.journey[projectId] !== before ? s : ({
+    versions: { ...s.versions, journey: { ...s.versions.journey, [projectId]: (before ?? 0) + 1 } }
+  }))
+  return result
+}
+
+export function attachProjectNotes(projectId: Id, paths: string[]): Promise<ProjectSource[]> {
+  return saveProjectSources(projectId, () => invoke('projects:attach-notes', { projectId, paths }))
 }
 
 /** Start a mission run; it continues in the background and pushes journey:changed. */

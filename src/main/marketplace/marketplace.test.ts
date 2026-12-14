@@ -33,13 +33,13 @@ const publishedEntryDigests: Record<string, string> = {
 }
 const link = (entry = first) => `faibots://marketplace/import?id=${entry.id}&version=${entry.version}&sha256=${entry.sha256}`
 const bot = { id: 'synthetic-bot', name: 'Synthetic bot' } as Bot
-function fixture() {
+function fixture(entries?: ReturnType<typeof createMarketplaceCatalog>) {
   const recipes = {
     previewRecipe: vi.fn(recipe => ({ recipe, memory: { profile: 0, log: 0 }, connectors: [], permissions: [], warnings: [] })),
     importRecipe: vi.fn(() => bot), exportRecipe: vi.fn()
   } satisfies RecipeService
   const notify = vi.fn(), focus = vi.fn(), imported = vi.fn()
-  const handoff = createMarketplaceHandoff({ recipes: () => recipes, notify, focus, imported })
+  const handoff = createMarketplaceHandoff({ recipes: () => recipes, notify, focus, imported, catalog: entries })
   return { handoff, recipes, notify, focus, imported }
 }
 
@@ -48,7 +48,11 @@ describe('desktop marketplace browsing', () => {
     const { handoff, recipes } = fixture()
     const list = handoff.listRecipes()
     expect(list).toHaveLength(catalog.size)
-    expect(list[0]).toEqual({ id: first.id, name: first.name, description: bundledCatalog.descriptions['research-brief'], label: first.recipe.profile.label })
+    expect(list[0]).toEqual({
+      id: first.id, name: first.name, description: bundledCatalog.descriptions['research-brief'], label: first.recipe.profile.label,
+      category: 'Research', featured: true, version: first.version, skillNames: ['build-research-brief'],
+      ...bundledCatalog.details['research-brief'], example: bundledCatalog.examples['research-brief']
+    })
     expect(() => handoff.reviewRecipe('unavailable')).toThrow('unavailable')
     handoff.reviewRecipe(first.id)
     expect(handoff.pending()).toMatchObject({ kind: 'recipe', entry: { id: first.id, sha256: first.sha256 } })
@@ -57,8 +61,17 @@ describe('desktop marketplace browsing', () => {
   it('describes every existing role without changing its downloadable file and offers three reusable starting bots', () => {
     const list = fixture().handoff.listRecipes()
     const starters = ['Business User', 'Vibe Coder', 'Product Strategist']
-    const originals = list.filter(entry => !starters.includes(entry.name))
-    expect(originals.map(entry => entry.id).sort()).toEqual(Object.keys(bundledCatalog.descriptions).sort())
+    const ids = list.map(entry => entry.id).sort()
+    expect(ids).toEqual(Object.keys(bundledCatalog.descriptions).sort())
+    expect(ids).toEqual(Object.keys(bundledCatalog.details).sort())
+    expect(ids).toEqual(Object.keys(bundledCatalog.examples).sort())
+    for (const row of list) {
+      expect(row.taskAr).toMatch(/\p{Script=Arabic}/u)
+      expect(row.requirements.length).toBeGreaterThan(20)
+      expect(row.example?.prompt).toBeTruthy()
+      expect(row.example?.result).toBeTruthy()
+      expect(row.skillNames).toEqual(catalog.get(row.id)!.recipe.skills.map(skill => skill.name))
+    }
     for (const name of starters) {
       const row = list.find(entry => entry.name === name)!
       const bot = bundledCatalog.entries.find(entry => entry.id === row.id)!
@@ -68,6 +81,65 @@ describe('desktop marketplace browsing', () => {
       expect(bot.recipe.mcpServers).toEqual([])
       expect(bot.recipe.toolPermissions).toEqual({})
       expect(bundledCatalog.examples[bot.id as keyof typeof bundledCatalog.examples].result.length).toBeGreaterThan(60)
+    }
+  })
+
+  it('lists an added role from its own metadata without returning its private recipe contents', () => {
+    const recipe = { ...first.recipe, profile: { ...first.recipe.profile, name: 'Shipment checker', label: 'Logistics' },
+      soul: 'Private instructions', skills: [{ name: 'check-status', description: 'Private details', content: 'Private content' }],
+      memory: [{ tier: 'profile', content: 'Private notes' }], mcpServers: [{ name: 'Private connector' }] }
+    const extra = { id: 'shipment-checker', name: 'Shipment checker', version: '2.0.0', creator: 'fai',
+      recipe, sha256: createHash('sha256').update(JSON.stringify(recipe)).digest('hex'), category: 'Operations',
+      summary: 'Match shipment IDs against a report.', taskAr: 'متابعة حالة الشحنات', requirements: 'Order numbers and a dated report.',
+      starterPrompt: 'Which shipments have a recorded delivery?', deliverable: 'A list of unmatched orders.', featured: true }
+    const { handoff } = fixture(createMarketplaceCatalog({ ...bundledCatalog, entries: [...bundledCatalog.entries, extra] }))
+    const row = handoff.listRecipes().at(-1)!
+    expect(row).toEqual({ id: extra.id, name: extra.name, label: 'Logistics', category: 'Operations', description: extra.summary,
+      taskAr: extra.taskAr, requirements: extra.requirements, version: extra.version, featured: true, skillNames: ['check-status'],
+      example: { prompt: extra.starterPrompt, deliverable: extra.deliverable } })
+    row.skillNames.length = 0
+    row.example!.prompt = 'Altered'
+    expect(handoff.listRecipes().at(-1)).toMatchObject({ skillNames: ['check-status'], example: { prompt: extra.starterPrompt } })
+    handoff.reviewRecipe(extra.id)
+    expect(handoff.pending()).toMatchObject({ kind: 'recipe', entry: { id: extra.id, sha256: extra.sha256 } })
+  })
+
+  it('handles absent or malformed optional fields without borrowing a bundled example by name or ID', () => {
+    const recipe = { ...first.recipe, profile: { ...first.recipe.profile, label: '', description: 'Private edition for local testing.' },
+      skills: [], soul: 'Changed instructions' }
+    const alternate = { id: first.id, name: first.name, version: first.version, creator: 'fai',
+      sha256: createHash('sha256').update(JSON.stringify(recipe)).digest('hex'), recipe }
+    for (const entry of [alternate, { ...alternate, category: {}, featured: 'yes', taskAr: [], requirements: 12, starterPrompt: 'Missing output' }]) {
+      const { handoff } = fixture(createMarketplaceCatalog({ ...bundledCatalog, entries: [entry] }))
+      expect(handoff.listRecipes()).toEqual([{ id: entry.id, name: entry.name, version: entry.version,
+        label: '', category: 'Other', description: recipe.profile.description, featured: false, taskAr: '', requirements: '', skillNames: [] }])
+    }
+    expect(() => createMarketplaceCatalog({ ...bundledCatalog, entries: [{ ...alternate, sha256: first.sha256 }] })).toThrow(/catalog is invalid/)
+  })
+
+  it('uses the profile label and description for a minimal recipe with no optional browse data', () => {
+    const recipe = { format: 'faibots.bot-recipe', version: 1,
+      profile: { name: 'Cost note', label: 'Reporting', description: 'Explain the cost lines in a supplied table.' } }
+    const entry = { id: 'cost-note', name: recipe.profile.name, version: '1.0.0', creator: 'fai',
+      sha256: createHash('sha256').update(JSON.stringify(recipe)).digest('hex'), recipe }
+    const { handoff } = fixture(createMarketplaceCatalog({ format: 'faibots.marketplace', version: 1, entries: [entry] }))
+    expect(handoff.listRecipes()).toEqual([{ id: entry.id, name: entry.name, version: entry.version,
+      label: 'Reporting', category: 'Reporting', description: recipe.profile.description, featured: false,
+      taskAr: '', requirements: '', skillNames: [] }])
+  })
+
+  it('keeps optional tools and missing evidence visible in high-impact examples', () => {
+    const list = fixture().handoff.listRecipes()
+    const item = (id: string) => list.find(row => row.id === id)!
+    expect(item('business-user').example!.result).not.toMatch(/delayed/i)
+    expect(item('weekly-planner').example!.result).toMatch(/Tuesday/)
+    expect(item('creator-site-desk').requirements).toMatch(/financial dashboard/i)
+    expect(item('meeting-to-slides').description).toMatch(/outline/i)
+    expect(item('outreach-draft-queue').description).toMatch(/flag/i)
+    expect(item('answer-presence').description).toMatch(/sample/i)
+    for (const id of ['footage-finisher', 'frame-kit', 'presenter-cut']) {
+      expect(item(id).requirements).toMatch(/tools/i)
+      expect(item(id).example!.result).toMatch(/plan|specification/i)
     }
   })
 })
@@ -272,9 +344,13 @@ it.each([...catalog.values()])('imports $id through reviewed handoff and portabl
     expect(filePreview.recipe).toEqual(entry.recipe)
     if (entry.id in bundledCatalog.examples) {
       expect(filePreview.example).toEqual(bundledCatalog.examples[entry.id as keyof typeof bundledCatalog.examples])
+      expect(filePreview.guidance).toEqual(bundledCatalog.details[entry.id as keyof typeof bundledCatalog.details])
+      expect(recipes.previewRecipe({ ...downloaded, soul: 'Different local instructions' }).guidance).toBeUndefined()
       expect(recipes.previewRecipe({ ...downloaded, soul: 'Different local instructions' }).example).toBeUndefined()
     }
-    const fromFile = recipes.importRecipe(downloaded)
+    expect(filePreview.duplicates?.matches).toContainEqual(expect.objectContaining({ botId: fromHandoff.id, installedVersion: entry.version }))
+    expect(() => recipes.importRecipe(downloaded)).toThrow(/separate copy/)
+    const fromFile = recipes.importRecipe(downloaded, { copyReview: filePreview.duplicates!.review })
     expect(fromFile.id).not.toBe(fromHandoff.id)
     for (const created of [fromHandoff, fromFile]) {
       expect(created).toMatchObject({
@@ -302,13 +378,13 @@ it.each([...catalog.values()])('imports $id through reviewed handoff and portabl
         },
         others: [], userName: 'Test operator', memoryBlock: '',
         skillsBlock: skills.promptBlock(created.id), mcpInstructions: '',
-        workspaceDir: dir, now: new Date(0), platform: 'win32', engine: 'native'
+        now: new Date(0), platform: 'win32', engine: 'native'
       })
       expect(system.stable).toContain(created.soul)
       for (const skill of expectedSkills) expect(system.stable).toContain(skill.name)
     }
     if (entry.recipe.routines?.length) {
-      const optedIn = recipes.importRecipe(downloaded, { includeRoutines: true })
+      const optedIn = recipes.importRecipe(downloaded, { includeRoutines: true, copyReview: recipes.previewRecipe(downloaded).duplicates!.review })
       expect(store.routines.list(optedIn.id)).toMatchObject(entry.recipe.routines.map(routine => ({
         ...routine, enabled: false, webhookEnabled: false, hasWebhookToken: false
       })))

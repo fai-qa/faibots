@@ -58,6 +58,8 @@ export function TextArea({
   return (
     <textarea
       ref={ref}
+      dir={mono ? 'ltr' : 'auto'}
+      spellCheck={!mono}
       className={clsx(inputBase, 'block resize-y px-2.5 py-2 leading-[1.5]', mono && 'font-mono text-[12.5px]', className)}
       {...rest}
     />

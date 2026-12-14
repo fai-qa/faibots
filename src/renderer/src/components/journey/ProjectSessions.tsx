@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { ProjectAddress, ProjectAnswer, ProjectSession, ProjectSessionView } from '@shared/project-sessions'
 import { errorMessage, invoke } from '../../lib/bridge'
 import { useAsync } from '../../lib/hooks'
+import { distinctNames, projectNames } from '../../lib/distinct-names'
 import { useData } from '../../store/data'
 import { AskFai } from './AskFai'
 import { TurnContext } from '../details/TurnContext'
@@ -135,13 +136,14 @@ function ForkSession({
   const source = useAsync(() => invoke('session:project', { projectId: sourceProjectId }), [sourceProjectId])
   const [id, setId] = useState('')
   const parent = source.data?.sessions.find((s) => s.id === id)
+  const sessions = distinctNames(source.data?.sessions ?? [], s => s.label)
   return (
     <div className="space-y-2">
       <Select aria-label="Parent session" value={id} onChange={(e) => setId(e.target.value)}>
         <option value="">Choose a parent session</option>
         {source.data?.sessions.map((s) => (
           <option key={s.id} value={s.id}>
-            {s.label}
+            {sessions.get(s.id)}
           </option>
         ))}
       </Select>
@@ -236,6 +238,8 @@ function OpenSession({ view, scope }: { view: ProjectSessionView; scope: Project
 export function ProjectSessions({ projectId }: { projectId: string }) {
   const project = useAsync(() => invoke('session:project', { projectId }), [projectId])
   const projects = useData((s) => s.projects)
+  const labels = projectNames(projects)
+  const sessions = distinctNames(project.data?.sessions ?? [], s => s.label)
   const [selected, setSelected] = useState('')
   const [source, setSource] = useState(projectId)
   const [forkOpen, setForkOpen] = useState(false)
@@ -299,7 +303,7 @@ export function ProjectSessions({ projectId }: { projectId: string }) {
                 <option value="">Choose a saved session</option>
                 {project.data.sessions.map((s) => (
                   <option key={s.id} value={s.id}>
-                    {s.label}
+                    {sessions.get(s.id)}
                   </option>
                 ))}
               </Select>
@@ -313,7 +317,7 @@ export function ProjectSessions({ projectId }: { projectId: string }) {
             <Select aria-label="Parent project" value={source} onChange={(e) => setSource(e.target.value)}>
               {projects.map((p) => (
                 <option key={p.id} value={p.id}>
-                  {p.name}
+                  {labels.get(p.id)}
                 </option>
               ))}
             </Select>

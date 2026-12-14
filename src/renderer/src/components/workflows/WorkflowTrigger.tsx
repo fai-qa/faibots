@@ -18,7 +18,8 @@ function TriggerSetup({ workflow, changed, active, checkedRuns, openActive }: Pr
   const [token, setToken] = useState('')
   const [feedback, setFeedback] = useState('')
   const [busy, setBusy] = useState(false)
-  const st = listener.data
+  const st = !listener.loading && !listener.error && listener.data?.port === config?.port &&
+    listener.data?.enabled === config?.enabled ? listener.data : undefined
   const enabled = !!workflow.webhookEnabled
   async function configure(action: Action) {
     setBusy(true); setFeedback('')
@@ -34,7 +35,7 @@ function TriggerSetup({ workflow, changed, active, checkedRuns, openActive }: Pr
     <p role="status">{listener.error || (!st ? 'Checking local listener…' : !st.enabled ? 'Local listener is off.' :
       !st.listening ? st.error || 'Local listener is offline.' : !enabled ? 'Local listener is ready. Enable this workflow to accept events.' :
       active ? (active.status === 'waiting' ? 'Awaiting review. New events must wait for this run to finish.' : 'Run in progress. New events must wait for this run to finish.') :
-      paused ? 'Background runs are paused.' : workflow.paused ? 'This workflow is paused.' :
+      paused ? 'New workflow webhook runs are paused for all bots.' : workflow.paused ? 'This workflow is paused.' :
       workflow.steps.some(step => step.kind === 'task' && step.requiredTool && !step.requiredTool.binding) ? 'Setup needed. Bind the required tools before sending events.' :
       !checkedRuns ? 'Checking whether this workflow can accept a new event…' : 'Ready to receive local events.')}</p>
     <div className="flex flex-wrap gap-2">

@@ -357,6 +357,27 @@ it('recovers a committed unsent selection after reopening, and preserves an inte
   ).toContain('app closed')
 })
 
+it('keeps literal references inert when Reply carries a selected project result', async () => {
+  const { ipc, store, chief, dm, request } = await fixture()
+  const reviewer = h.bot('Reviewer')
+  const outcomes: unknown[] = []
+  h.engine.script(chief.handle, async api => {
+    if (api.turn.isolatedTrigger?.text.includes('@reviewer')) {
+      outcomes.push((await api.tool('send_to_agent', { to: reviewer.id, message: 'Project excerpt' })).outcome)
+    }
+    api.say('Reviewed.')
+  })
+  await ipc['session:ask-fai'](request)
+  await h.runtime.idle()
+  const answer = store.entries.since(dm.id, 0).find(e => e.kind === 'message' && e.author.kind === 'bot')!
+  const follow = await h.runtime.send({ conversationId: dm.id, text: '@reviewer example', replyToId: answer.id,
+    clientNonce: randomUUID(), addressing: { literal: [0], recipients: [] }, attachmentPaths: [], mentions: [], mentionsEveryone: false })
+  await h.runtime.idle()
+  expect(store.entries.get(follow.id)?.meta?.handoffLocked).toBe(true)
+  expect(outcomes).toEqual(['denied'])
+  expect(store.conversations.findExchange(chief.id, reviewer.id)).toBeUndefined()
+})
+
 it('uses the owner’s explicit Reply action for a new instruction and live evidence without carrying the first answer into the model', async () => {
   const { ipc, store, chief, dm, request, source } = await fixture()
   const observations: string[] = []

@@ -1,4 +1,5 @@
 import type { UpdateCheck } from './app-update'
+import type { SettingsPatch } from './background-settings'
 import { CONTENT_LIBRARY_CHANNELS, type ContentLibraryInvoke } from './content-library'
 import { REPORT_CHANNELS, type ReportInvoke } from './dashboard-report'
 import { DASHBOARD_CHANNELS, type DashboardInvoke } from './dashboard'
@@ -14,7 +15,7 @@ import { CONNECTOR_AUTH_CHANNELS, type ConnectorAuthInvoke } from './connector-a
 import type { ActivityInvoke } from './activity'
 import type { RecipePreview, RecipeTransferOptions } from './recipes'
 import { MEETING_CHANNELS, type MeetingInvoke } from './meetings'
-import type { WorkBrief, WorkReply, WorkScope } from './work-brief'
+import type { WorkBrief, WorkInputCheck, WorkInputWarning, WorkReply, WorkScope } from './work-brief'
 // Typed contract between the renderer and the main process.
 // Every request/response channel and every push event is declared here once;
 // the preload bridge only forwards names that appear in INVOKE_CHANNELS / EVENT_CHANNELS.
@@ -72,6 +73,9 @@ export interface AppInfo {
 
 export interface SendMessageRequest {
   conversationId: Id
+  addressing?: import('./team').Addressing
+  team?: import('./team').TeamRequest
+  selectedSkills?: import('./selected-skills').SkillSelection[]
   text: string
   /** Bot ids the composer resolved from @mention chips. */
   mentions: Id[]
@@ -131,12 +135,14 @@ export interface ArtifactWithRevisions {
 export interface InvokeMap extends ContentLibraryInvoke, ReportInvoke, DashboardInvoke, WorkflowInvokeMap, ConnectorAuthInvoke, HtmlPreviewInvoke, MarketplaceInvoke, KnowledgeReviewInvoke, CaptureInvoke, MeetingInvoke, PluginInvoke, ActivityInvoke, TaskMetadataInvoke, SkillReviewInvoke, ContentInvoke, TurnContextInvoke, SessionInvoke, ImprovementInvoke, EscalationInvoke, ExchangeActivityInvoke {
   'work:list': { req: { conversationId: Id }; res: WorkBrief[] }
   'work:scope': { req: { conversationId: Id; id: Id }; res: WorkScope }
-  'work:decide': { req: WorkReply & { conversationId: Id }; res: WorkBrief }
+  'work:check-inputs': { req: { conversationId: Id; id: Id; revision: number }; res: WorkInputCheck }
+  'work:decide': { req: WorkReply & { conversationId: Id }; res: WorkBrief & { inputWarning?: WorkInputWarning } }
   'app:info': { req: void; res: AppInfo }
   'app:check-update': { req: void; res: UpdateCheck }
 
   // Bots
   'bots:list': { req: void; res: Bot[] }
+  'bots:workspace': { req: { id: Id }; res: string }
   'bots:create': { req: NewBot; res: Bot }
   'bots:update': { req: { id: Id; patch: Partial<Omit<Bot, 'id' | 'createdAt' | 'updatedAt'>> }; res: Bot }
   'bots:delete': { req: { id: Id }; res: void }
@@ -149,12 +155,13 @@ export interface InvokeMap extends ContentLibraryInvoke, ReportInvoke, Dashboard
   'conv:open-dm': { req: { botId: Id }; res: Conversation }
   'conv:create-group': { req: { title?: string; botIds: Id[]; settings?: Partial<GroupSettings> }; res: Conversation }
   'conv:update': {
-    req: { id: Id; patch: { title?: string; botIds?: Id[]; group?: Partial<GroupSettings>; notes?: string } }
+    req: { id: Id; patch: { title?: string; botIds?: Id[]; group?: Partial<GroupSettings>; notes?: string }; invite?: import('./team').Recipient }
     res: Conversation
   }
   'conv:delete': { req: { id: Id }; res: void }
   'conv:entries': { req: { conversationId: Id; beforeSeq?: number; limit?: number }; res: EntriesPage }
   'conv:send': { req: SendMessageRequest; res: Entry }
+  'team:directory': { req: void; res: import('./team').DirectoryItem[] }
   /** Stop every running bot turn in the conversation. */
   'conv:stop': { req: { conversationId: Id }; res: void }
   /** Clear history (memory, skills, settings are kept). */
@@ -177,6 +184,7 @@ export interface InvokeMap extends ContentLibraryInvoke, ReportInvoke, Dashboard
   // Skills
   'skills:list': { req: { botId?: Id }; res: Skill[] }
   'skills:get': { req: { id: Id }; res: SkillWithBody }
+  'skills:prepare': { req: import('./selected-skills').SkillPreview; res: import('./selected-skills').SkillSelection }
   'skills:save': {
     req: { id?: Id; name: string; description: string; body: string; ownerBotId?: Id }
     res: Skill
@@ -192,7 +200,7 @@ export interface InvokeMap extends ContentLibraryInvoke, ReportInvoke, Dashboard
   'tools:set-preset': { req: { botId?: Id; preset: import('./permission-presets').PermissionPreset | null }; res: AppSettings }
 
   // MCP connectors
-  'mcp:list': { req: void; res: { server: McpServerConfig; status: McpServerStatus }[] }
+  'mcp:list': { req: void; res: { server: McpServerConfig; status: McpServerStatus; pendingBundle?: import('./plugins').BundleOwner }[] }
   'mcp:save': { req: Omit<McpServerConfig, 'id' | 'createdAt' | 'updatedAt'> & { id?: Id }; res: McpServerConfig }
   'mcp:delete': { req: { id: Id }; res: void }
   'mcp:restart': { req: { id: Id }; res: McpServerStatus }
@@ -235,7 +243,7 @@ export interface InvokeMap extends ContentLibraryInvoke, ReportInvoke, Dashboard
 
   // Settings
   'settings:get': { req: void; res: AppSettings }
-  'settings:update': { req: Partial<AppSettings>; res: AppSettings }
+  'settings:update': { req: SettingsPatch; res: AppSettings }
 
   // Journey: record-only projects, note sources and artifacts (M1b slice)
   'projects:list': { req: void; res: Project[] }
@@ -259,13 +267,15 @@ export interface InvokeMap extends ContentLibraryInvoke, ReportInvoke, Dashboard
   'export:pdf': { req: import('./export-document').ExportDocument; res: Uint8Array }
   /** directories: pick folders instead of files (e.g. importing skill folders). */
   'dialog:open-files': {
-    req: { title?: string; filters?: { name: string; extensions: string[] }[]; directories?: boolean }
+    req: { title?: string; filters?: { name: string; extensions: string[] }[]; directories?: boolean; single?: boolean }
     res: string[]
   }
 }
 
 export interface EventMap {
   'dashboard:changed': Record<string, never>
+  'projects:changed': Record<string, never>
+  'workflows:changed': Record<string, never>
   'workflows:runs-changed': Record<string, never>
   'marketplace:changed': { at: number }
   'meetings:changed': { botId: string }
@@ -281,7 +291,8 @@ export interface EventMap {
   /** Successful assistant post at the end of its turn. IDs only. */
   'turn:replied': { botId: Id; conversationId: Id; entryId: Id; triggerEntryId?: Id }
   'bots:changed': { bots: Bot[] }
-  'skills:changed': { at: number }
+  'skills:changed': { at: number; cleanupFailed?: true }
+  'plugins:changed': { at: number }
   /** A bot's memory changed (the bot used update_memory, or the user edited it). */
   'memory:changed': { botId: Id }
   'mcp:changed': { at: number }
@@ -305,7 +316,7 @@ export const INVOKE_CHANNELS = [
   ...MARKETPLACE_CHANNELS, ...DASHBOARD_CHANNELS, ...REPORT_CHANNELS, ...CONTENT_LIBRARY_CHANNELS, ...WORKFLOW_CHANNELS,
   ...CONNECTOR_AUTH_CHANNELS, ...KNOWLEDGE_CHANNELS, ...CAPTURE_CHANNELS, ...MEETING_CHANNELS, ...PLUGIN_CHANNELS, ...TASK_METADATA_CHANNELS, ...SKILL_REVIEW_CHANNELS, 'activity:list', 'bots:preview-recipe',
   ...CONTENT_CHANNELS,
-  'work:list', 'work:scope', 'work:decide',
+  'work:list', 'work:scope', 'work:check-inputs', 'work:decide',
   'context:turns',
   ...SESSION_CHANNELS,
   ...EXCHANGE_ACTIVITY_CHANNELS,
@@ -313,13 +324,13 @@ export const INVOKE_CHANNELS = [
   ...ESCALATION_CHANNELS,
   'app:info',
   'app:check-update',
-  'bots:list', 'bots:create', 'bots:update', 'bots:delete', 'bots:export-recipe', 'bots:import-recipe',
+  'bots:list', 'bots:workspace', 'bots:create', 'bots:update', 'bots:delete', 'bots:export-recipe', 'bots:import-recipe',
   'conv:list', 'conv:open-dm', 'conv:create-group', 'conv:update', 'conv:delete', 'conv:entries',
-  'conv:send', 'conv:stop', 'conv:reset', 'conv:mark-read', 'conv:live-states',
+  'conv:send', 'conv:stop', 'conv:reset', 'conv:mark-read', 'conv:live-states', 'team:directory',
   'approval:resolve',
   'questions:respond',
   'memory:list', 'memory:add', 'memory:update', 'memory:delete', 'memory:get-profile', 'memory:set-profile',
-  'skills:list', 'skills:get', 'skills:save', 'skills:delete', 'skills:import-files', 'skills:rescan',
+  'skills:list', 'skills:get', 'skills:prepare', 'skills:save', 'skills:delete', 'skills:import-files', 'skills:rescan',
   'tools:list', 'tools:set-permission', 'tools:set-preset',
   'mcp:list', 'mcp:save', 'mcp:delete', 'mcp:restart', 'mcp:tools', 'mcp:import',
   'providers:list', 'providers:save', 'providers:delete', 'providers:test', 'providers:models',
@@ -335,11 +346,11 @@ export const INVOKE_CHANNELS = [
 ] as const satisfies readonly InvokeChannel[]
 
 export const EVENT_CHANNELS = [
-  'dashboard:changed', 'workflows:runs-changed', 'marketplace:changed',
+  'dashboard:changed', 'projects:changed', 'workflows:changed', 'workflows:runs-changed', 'marketplace:changed',
   'meetings:changed',
   'work:changed',
   'app:ready', 'conv:entry', 'conv:delta', 'conv:changed', 'conv:deleted', 'bot:state', 'turn:replied',
-  'bots:changed', 'skills:changed', 'memory:changed', 'mcp:changed', 'routines:changed', 'journey:changed',
+  'bots:changed', 'skills:changed', 'plugins:changed', 'memory:changed', 'mcp:changed', 'routines:changed', 'journey:changed',
   'providers:changed', 'settings:changed',
   'nav:focus-conversation', 'nav:new-chat'
 ] as const satisfies readonly EventChannel[]

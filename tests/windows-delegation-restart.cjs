@@ -5,7 +5,7 @@ const { useProfile, finishSmoke, runElectron } = require('./fixtures/windows-ele
 const { mkdtempSync, mkdirSync, readFileSync, writeFileSync } = require('node:fs')
 const { createServer } = require('node:http')
 const { tmpdir } = require('node:os')
-const { join } = require('node:path')
+const { join, dirname } = require('node:path')
 const { pathToFileURL } = require('node:url')
 const { setTimeout: delay } = require('node:timers/promises')
 const { DatabaseSync } = require('node:sqlite')
@@ -32,9 +32,9 @@ function electronStage(mode, profile, style, url) {
           const chief = (await invoke('bots:list')).find((bot) => bot.isPrimary && bot.name === 'fai')
           assert(chief)
           await invoke('bots:update', { id: chief.id, patch: { model: { providerId: provider.id, modelId: 'chief-test' } } })
-          await invoke('bots:create', { name: 'Child Test', handle: 'child-test', model: { providerId: provider.id, modelId: 'child-test' } })
+          const bot = await invoke('bots:create', { name: 'Child Test', handle: 'child-test', model: { providerId: provider.id, modelId: 'child-test' } })
           const dm = await invoke('conv:open-dm', { botId: chief.id })
-          writeFileSync(checkpoint, JSON.stringify({ conversationId: dm.id }))
+          writeFileSync(checkpoint, JSON.stringify({ conversationId: dm.id, folder: await invoke('bots:workspace', { id: bot.id }) }))
           await invoke('conv:send', { conversationId: dm.id, text: 'Delegate a test.', clientNonce: 'only-request', mentions: [], mentionsEveryone: false, attachmentPaths: [] })
           return
         }
@@ -94,7 +94,9 @@ async function smoke(style) {
       if (chief) chiefCalls++
       else { assert.equal(model, 'child-test'); childCalls++ }
       if (!chief && messages.some((message) => message.role === 'tool')) {
-        assert.equal(readFileSync(join(profile, 'workspaces', 'child-test', 'marker.txt'), 'utf8'), marker)
+        const { folder } = JSON.parse(readFileSync(join(profile, 'test-parent.json'), 'utf8'))
+        assert.equal(dirname(folder), join(profile, 'workspaces'))
+        assert.equal(readFileSync(join(folder, 'marker.txt'), 'utf8'), marker)
         assert.equal(injectedCrash, false)
         if (style === 'assign_to_agent') {
           const db = new DatabaseSync(join(profile, 'faibots.db'), { readOnly: true })

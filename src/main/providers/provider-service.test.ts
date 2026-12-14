@@ -77,6 +77,36 @@ describe('ProviderService', () => {
   })
   afterEach(() => store.close())
 
+  it.each(['openai-compatible', 'openai', 'google', 'xai', 'anthropic'] as const)(
+    'checks the current input grant before %s retries a request', async kind => {
+      let attempts = 0, sent = 0
+      const service = make({
+        anthropicClient: undefined, languageModel: undefined,
+        fetch: async () => {
+          sent++
+          return new Response(JSON.stringify({ error: { message: 'Busy' } }), {
+            status: 503, headers: { 'content-type': 'application/json', 'retry-after-ms': '5' }
+          })
+        }
+      })
+      const provider = save(service, { kind, baseUrl: 'http://127.0.0.1:1/v1', apiKey: 'local-fixture' })
+      const adapter = service.adapterFor(provider, () => {
+        attempts++
+        // Even if access is restored later, the interrupted request must stay stopped.
+        if (attempts === 2) throw new Error('Selection withdrawn')
+      })
+      const turn = adapter.startTurn({
+        modelId: 'test-model', system: { stable: 'Test', volatile: '' },
+        messages: [{ role: 'user', content: [{ type: 'text', text: 'Test item' }] }], tools: []
+      })
+      const noop = () => {}
+      await expect(turn.step({ onTextDelta: noop, onTextEnd: noop, onThinking: noop, onToolInputStart: noop },
+        new AbortController().signal)).rejects.toThrow()
+      expect(attempts).toBeGreaterThan(1)
+      expect(sent).toBe(1)
+    }
+  )
+
   it('stores keys in the vault only, never in what it returns', () => {
     const service = make()
     const saved = save(service, { kind: 'openai', apiKey: '  sk-test-1234  ' })

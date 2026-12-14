@@ -4,6 +4,7 @@ import type { Bot, Conversation, Entry } from '@shared/domain'
 import type { Store, ToolContext, ToolRegistry, ToolResult } from '../contracts'
 import { type createDelegationRepo, type DelegationLease } from '../store/delegations'
 import { nativeActionId } from '../tools/action-executor'
+import { reviewRecipient } from './collab-tools'
 import { defineTool, errorResult, textResult } from '../tools/define'
 
 type Repo = ReturnType<typeof createDelegationRepo>
@@ -99,7 +100,12 @@ export class BackgroundAssignments {
     const unavailable = () => refuse('No background assignment with that ID belongs to this bot and conversation.')
     return [
       defineTool({ ...common, name: 'assign_to_agent', description: 'Start a background assignment through normal specialist checks. Return its ID now and continue chatting. The result is delivered here.',
-        activityLabel: 'Assigning background work', schema: job, execute: (input, ctx) => this.assign(input, ctx) }),
+        activityLabel: 'Assigning background work', schema: job, reviewTarget: reviewRecipient(this.store),
+        // A reviewed deliverable waits for its durable result so the coordinator
+        // can include it in the same answer. The outer call owns the action ID.
+        execute: (input, ctx) => ctx.reviewedHandoff
+          ? this.registry.execute('send_to_agent', input, { ...ctx, actionId: undefined })
+          : this.assign(input, ctx) }),
       defineTool({ ...common, name: 'assignment_status', description: 'Read one background assignment by its original ID, or list recent assignments in this chat.',
         activityLabel: 'Checking assignments', schema: z.object({ id: workId.optional() }), execute: async (input, ctx) => {
           if (input.id) { const work = scoped(input.id, ctx); return work ? textResult(summary(work)) : unavailable() }

@@ -6,6 +6,7 @@ import type { MemoryFact } from '@shared/domain'
 import type { SkillService } from '../../contracts'
 import type { PlatformMemoryService } from '../../memory/memory'
 import { slugifySkillName } from '../../skills/naming'
+import { selectedInstructions, selectedVersion, skillRevision } from '../../skills/identity'
 import { defineTool, errorResult, textResult } from '../define'
 
 const day = (ms: number) => new Date(ms).toISOString().slice(0, 10)
@@ -99,9 +100,31 @@ export function skillTools(deps: { skills: SkillService }) {
     source: 'faibots',
     defaultPermission: 'always',
     activityLabel: 'Reading a skill',
+    reviewTarget(input, ctx) {
+      try {
+        const choice = ctx.selectedSkill?.choice
+        const found = choice ? selectedVersion(skills, ctx.bot.id, choice) : skills.findForBot(ctx.bot.id, input.name)
+        if (choice && choice.name !== input.name) return
+        const source = choice && found ? ` · ${found.source} · ${found.id.slice(-6)}` : ''
+        return found && { label: `${ctx.bot.name} · ${found.name}${source}`, revision: skillRevision(found) }
+      } catch { return undefined }
+    },
     summarize: (input) => `Load skill ${input.name}`,
     async execute(input, ctx) {
-      const found = skills.findForBot(ctx.bot.id, input.name)
+      if (ctx.selectedSkill) {
+        const { choice, deliver } = ctx.selectedSkill
+        if (input.name !== choice.name) return errorResult('Choose this skill again.')
+        let item
+        try { item = selectedVersion(skills, ctx.bot.id, choice) }
+        catch { return { ...errorResult('This skill changed. Choose it again.'), outcome: 'denied', refusedBeforeRun: true } }
+        deliver(selectedInstructions(item))
+        return textResult(`Loaded $${item.name} for @${ctx.bot.handle} on this turn. ${item.source} · ${item.id.slice(-6)}`)
+      }
+      let found
+      try { found = skills.findForBot(ctx.bot.id, input.name) }
+      catch {
+        return errorResult('This skill changed or its name is ambiguous. Check the assigned skills and choose a unique name.')
+      }
       if (!found) {
         const names = skills.list(ctx.bot.id).map((s) => s.name)
         return errorResult(`You have no skill named "${input.name}".${names.length ? ` Your skills: ${names.join(', ')}.` : ''}`)
@@ -128,6 +151,15 @@ export function skillTools(deps: { skills: SkillService }) {
     source: 'faibots',
     defaultPermission: 'always',
     activityLabel: 'Updating a skill',
+    reviewTarget(input, ctx) {
+      const name = slugifySkillName(input.name)
+      const own = skills.list(ctx.bot.id).find(s => s.ownerBotId === ctx.bot.id && s.name === name)
+      if (!name || (input.action === 'delete' && !own)) return undefined
+      try {
+        return { label: `${ctx.bot.name} · ${own ? 'private skill' : 'new skill'}`,
+          revision: own ? skillRevision(skills.get(own.id)) : 'new' }
+      } catch { return undefined }
+    },
     summarize: (input) => `${input.action === 'delete' ? 'Delete' : 'Save'} skill ${input.name}`,
     async execute(input, ctx) {
       const botId = ctx.bot.id
@@ -159,5 +191,6 @@ export function skillTools(deps: { skills: SkillService }) {
     }
   })
 
-  return [skill, updateSkill]
+  // Access to personal instructions must not survive revocation via a cached action receipt.
+  return [{ ...skill, requiresLiveRead: true }, updateSkill]
 }

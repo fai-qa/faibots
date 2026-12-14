@@ -65,13 +65,14 @@ function send(res: ServerResponse, status: number, body: Record<string, unknown>
 }
 
 export function createWebhookServer(deps: {
+  accepts?(port: number): boolean
   triggerWebhook(id: Id, token: string, payload: string): RoutineRun
   triggerWorkflow?(id: Id, token: string, payload: string, eventKey: string): { id: string; status: string; startedAt: number }
 }): WebhookHost {
   let server: Server | undefined
   let state: WebhookStatus = { listening: false }
 
-  const handle = async (req: IncomingMessage, res: ServerResponse, port: number) => {
+  const handle = async (req: IncomingMessage, res: ServerResponse, port: number, listener: Server) => {
     const host = (req.headers.host ?? '').toLowerCase()
     if (host !== `127.0.0.1:${port}` && host !== `localhost:${port}`) return send(res, 403, { error: 'Unknown host.' })
     if (req.headers.origin) return send(res, 403, { error: 'Web pages cannot start routines.' })
@@ -90,6 +91,8 @@ export function createWebhookServer(deps: {
       if (err instanceof BodyTooLarge) return send(res, 413, { error: `The body is limited to ${MAX_BODY_BYTES / 1024} KB.` })
       return send(res, 400, { error: 'Could not read the request.' })
     }
+    if (server !== listener || !state.listening || deps.accepts?.(port) === false)
+      return send(res, 403, { error: 'This webhook listener is no longer active.' })
     const payload = payloadFromBody(body, req.headers['content-type']).slice(0, MAX_WEBHOOK_PAYLOAD_CHARS + 1)
     try {
       const key = req.headers['idempotency-key']
@@ -102,38 +105,64 @@ export function createWebhookServer(deps: {
     }
   }
 
-  const close = () =>
+  const stop = (listener: Server) =>
     new Promise<void>((resolve) => {
-      const current = server
-      server = undefined
-      state = { listening: false }
-      if (!current) return resolve()
-      current.close(() => resolve())
-      current.closeAllConnections()
+      listener.close(() => resolve())
+      listener.closeAllConnections()
     })
 
-  return {
-    async listen(port) {
-      if (server && state.listening && state.port === port) return state
-      await close()
+  let desiredPort: number | undefined
+  let generation = 0
+  let transition = Promise.resolve()
+
+  // A settings change can arrive while the old port is closing or the new one is binding.
+  // Revoke admission immediately. Never let a superseded bind publish itself or keep its socket.
+  function configure(port?: number) {
+    if (port === desiredPort && !state.error) return transition
+    desiredPort = port
+    const request = ++generation
+    state = { listening: false }
+    transition = transition.then(async () => {
+      const previous = server
+      server = undefined
+      if (previous) await stop(previous)
+      if (port === undefined || request !== generation) return
+
       const next = createServer((req, res) => {
-        handle(req, res, port).catch(() => {
+        handle(req, res, port, next).catch(() => {
           if (!res.headersSent) send(res, 500, { error: 'The run could not start.' })
         })
       })
       next.requestTimeout = 15_000
-      state = await new Promise<WebhookStatus>((resolve) => {
-        next.once('error', (err: NodeJS.ErrnoException) => {
-          const error =
-            err.code === 'EADDRINUSE' ? `Port ${port} is already used by another app. Pick another port.` : `The webhook server could not start: ${err.message}`
-          resolve({ listening: false, port, error })
-        })
+      const bound = await new Promise<WebhookStatus>((resolve, reject) => {
+        next.once('error', reject)
         next.listen(port, '127.0.0.1', () => resolve({ listening: true, port }))
-      })
-      if (state.listening) server = next
-      return state
+      }).catch((err: NodeJS.ErrnoException) => ({
+        listening: false, port,
+        error: err.code === 'EADDRINUSE'
+          ? `Port ${port} is already used by another app. Pick another port.`
+          : `The webhook server could not start: ${err.message}`
+      }))
+      if (request !== generation) {
+        if (bound.listening) await stop(next)
+        return
+      }
+      if (bound.listening) server = next
+      state = bound
+    })
+    return transition
+  }
+
+  return {
+    async listen(port) {
+      await configure(port)
+      return { ...state }
     },
-    close,
+    close: () => configure(),
+    async settled() {
+      await transition
+      return { ...state }
+    },
     status: () => ({ ...state }),
     url: (routineId, port) => `http://127.0.0.1:${port}/routines/${routineId}/run`
   }

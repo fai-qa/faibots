@@ -27,9 +27,13 @@ function fixture() {
   const b = store.projects.create({ name: 'Conference' })
   const attachments = createAttachmentStore({ dataDir: root })
   const complete = vi.fn(async () => 'The signed notice says Tuesday [notice.md r1 line 1].')
+  let beforeRequest: (() => void) | undefined
   const providers = {
     resolve: () => ({ engine: 'native', provider: { id: 'fixture-provider' }, modelId: 'test' }),
-    adapterFor: () => ({ complete })
+    adapterFor: (_provider: unknown, check?: () => void) => {
+      beforeRequest = check
+      return { complete }
+    }
   }
   const services = { dataDir: root, attachments, providers } as unknown as Services
   const handlers = projectSessionHandlers(services, store)
@@ -52,7 +56,7 @@ function fixture() {
       useModel,
       requestId: randomUUID()
     })
-  return { a, b, scope, attach, start, ask, complete, services, handlers }
+  return { a, b, scope, attach, start, ask, complete, services, handlers, dispatch: () => beforeRequest?.() }
 }
 
 it('finds lines in selected PDF text, cites the original revision and explains unreadable scans', async () => {
@@ -158,6 +162,74 @@ it('forks just selected, currently granted results and never moves ownership or 
     history: [],
     omittedHistory: 1
   })
+})
+
+it('stops a model retry when only the originating project of a fork withdraws an earlier answer', async () => {
+  const { a, b, scope, attach, start, ask, handlers, complete, dispatch } = fixture()
+  const source = attach(a.id, 'earlier.md', 'Venue: Cedar')
+  const item = store.projectContent.pin(a.id, source.id).itemId
+  const prior = await ask(a.id, start(a.id).id, 'Venue')
+  store.projectContent.share(a.id, item, b.id)
+  store.projectContent.select(b.id, item, true)
+  attach(b.id, 'new.md', 'Weather: Sunny')
+  const { session } = handlers['session:open']({
+    ...scope(b.id), mode: 'fork', parentProjectId: a.id, parentId: prior.sessionId, answerIds: [prior.id]
+  })
+  const deliveries: string[] = []
+  complete.mockImplementationOnce(async () => {
+    dispatch()
+    deliveries.push('first request')
+    await Promise.resolve()
+    store.projectContent.select(a.id, item, false)
+    dispatch()
+    deliveries.push('retry')
+    return 'Late answer'
+  })
+  await expect(ask(b.id, session.id, 'Weather', true)).rejects.toThrow(/selection/)
+  expect(deliveries).toEqual(['first request'])
+  expect(store.db.prepare('select id from project_answers').all()).toEqual([{ id: prior.id }])
+})
+
+it.each([false, true])('keeps revoked fork history out of later summaries across restarts (legacy %s)', async legacy => {
+  const { a, b, scope, start, ask, handlers, services, attach, complete } = fixture()
+  const c = store.projects.create({ name: 'Final' })
+  const source = attach(a.id, 'earlier.md', 'Office: North')
+  const item = store.projectContent.pin(a.id, source.id).itemId
+  for (const project of [b, c]) {
+    store.projectContent.share(a.id, item, project.id)
+    store.projectContent.select(project.id, item, true)
+  }
+  const fork = (target: string, from: { id: string; projectId: string; sessionId: string }) =>
+    handlers['session:open']({ ...scope(target), mode: 'fork', parentId: from.sessionId,
+      parentProjectId: from.projectId, answerIds: [from.id] }).session
+  const marker = 'confidential original question'
+  const first = await ask(a.id, start(a.id).id, 'Office ' + marker)
+  complete.mockResolvedValue(marker)
+  const second = await ask(b.id, fork(b.id, first).id, 'Office', true)
+  expect(JSON.stringify(complete.mock.calls.at(-1))).toContain(marker)
+  const last = fork(c.id, second)
+  const third = await ask(c.id, last.id, 'Office', true)
+  expect(third.modelReply).toBe(marker)
+  if (legacy) store.db.exec("update project_answers set payload=json_remove(payload, '$.summaryInputs')")
+  const address = scope(c.id)
+  store.close()
+  store = openStore(join(root, 'fixture.db'), { homeDir: root })
+  const restart = projectSessionHandlers(services, store)
+  const history = () => restart['session:history']({ ...address, sessionId: last.id })
+  const reads = vi.spyOn(services.attachments, 'read')
+  expect(history().history).toHaveLength(2)
+  expect(reads).toHaveBeenCalledOnce()
+  expect(JSON.stringify(history())).not.toContain('summaryInputs')
+  expect(reads).toHaveBeenCalledTimes(2)
+  store.projectContent.select(a.id, item, false)
+  expect(history()).toEqual({ history: [], omittedHistory: 2 })
+  complete.mockResolvedValue('New evidence only')
+  const fresh = await restart['session:lookup']({ ...address, sessionId: last.id,
+    requestId: randomUUID(), query: 'Office', useModel: true })
+  expect(JSON.stringify(complete.mock.calls.at(-1))).not.toContain(marker)
+  expect(history().history).toEqual([fresh])
+  store.projectContent.select(a.id, item, true)
+  expect(history().history).toHaveLength(3)
 })
 
 it('links conflicting local source lines and detects missing bytes, a stale revision, and private sources', async () => {

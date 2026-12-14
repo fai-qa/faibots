@@ -1,6 +1,7 @@
 // Mirror of backend state, kept fresh by the bridge's push events.
 
 import { create } from 'zustand'
+import { pruneMeetingDrafts } from './meeting-drafts'
 import type {
   AppSettings,
   Bot,
@@ -19,6 +20,7 @@ import { ACTIVITY_FRESH_MS as LIVE_STATUS_MAX_AGE_MS } from '@shared/activity-co
 export interface McpRow {
   server: McpServerConfig
   status: McpServerStatus
+  pendingBundle?: import('@shared/plugins').BundleOwner
 }
 
 export type DisplayLiveState = BotLiveState & { stale?: boolean }
@@ -83,7 +85,9 @@ export function setProjects(projects: Project[]): void {
 }
 
 export function setBots(bots: Bot[]): void {
-  useData.setState({ bots, botMap: new Map(bots.map((b) => [b.id, b])) })
+  const botMap = new Map(bots.map((b) => [b.id, b]))
+  pruneMeetingDrafts(botId => botMap.has(botId))
+  useData.setState({ bots, botMap })
 }
 
 export function upsertConversation(conv: Conversation): void {

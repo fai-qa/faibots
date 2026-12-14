@@ -75,7 +75,8 @@ export function toolStatus(result: ToolResult, aborted: boolean): ToolCallInfo['
 }
 
 export function resultPreview(result: ToolResult): string {
-  const text = result.content
+  const receipt = !result.isError && !result.outcome && !result.recovery ? result.display?.fileReceipt : undefined
+  const text = receipt ?? result.content
     .map((c) => (c.type === 'text' ? c.text : `[image ${c.mediaType}]`))
     .join('\n')
     .trim()

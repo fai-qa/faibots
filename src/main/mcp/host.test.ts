@@ -224,6 +224,15 @@ describe('McpHost', () => {
     expect(connects).toEqual([])
   })
 
+  it('invalidates a pending sign-in on deactivation even when the saved connector is already off', async () => {
+    const f = await withOAuth()
+    expect((await host.authorize(f.saved.id)).state).toBe('connecting')
+    host.save({ ...f.saved, enabled: false })
+    await f.complete()
+    expect(host.list()[0]?.server.enabled).toBe(false)
+    expect(connects).toEqual([])
+  })
+
   it('does not revive a connection disconnected or deleted during sign-in', async () => {
     const f = await withOAuth()
     await host.authorize(f.saved.id)
@@ -272,6 +281,26 @@ describe('McpHost', () => {
     expect(connects).toEqual(['Browser app'])
   })
 
+  it('does not connect when browsing permissions or looking up a specialist’s tools', async () => {
+    servers.set('local', fakeServer([{ name: 'find' }, { name: 'unused' }]))
+    const server = host.save(stdio('local', { disabledTools: ['unused'] }))
+    const bot = store.bots.create({ name: 'Reader', mcpServerIds: [server.id] })
+    const registry = createToolRegistry({ store, mcp: host, secrets: { redact: text => text }, bus,
+      approvals: { request: async () => 'deny', resolve() {}, subscribe: () => () => {} } })
+    const discovery = () => registry.forTurn({ bot, conversation: ctx().conversation, inGroup: false, cacheOnly: true })
+    expect(await registry.info(bot.id)).toEqual([])
+    expect(await registry.info()).toEqual([])
+    expect(await discovery()).toEqual([])
+    expect(connects).toEqual([])
+    await host.restart(server.id)
+    expect(await discovery()).toMatchObject([{ serverId: server.id, remoteName: 'find' }])
+    expect(await registry.info(bot.id)).toHaveLength(1)
+    expect(await registry.info('deleted')).toEqual([])
+    store.bots.update(bot.id, { mcpServerIds: [] })
+    expect(await registry.info(bot.id)).toEqual([])
+    expect(connects).toEqual(['local'])
+  })
+
   it('starts lazily, maps tools for the bots allowed to use them, and calls them', async () => {
     servers.set('github', fakeServer([{ name: 'create_issue', description: 'Create an issue' }, { name: 'delete_repo' }], 'Prefer small issues.'))
     servers.set('notes', fakeServer([{ name: 'search' }]))
@@ -294,6 +323,11 @@ describe('McpHost', () => {
 
     expect(host.instructionsForBot(all)).toBe('## Connector: github\nPrefer small issues.\n\nUse the acme org.')
     expect(host.instructionsForBot(onlyNotes)).toBe('')
+    expect(host.instructionsForBot(all, [tools[1]!])).toBe('')
+    expect(host.instructionsForBot(all, [tools[0]!])).toContain('Use the acme org.')
+    expect(() => host.instructionsForBot(onlyNotes, [tools[0]!])).toThrow(/connector changed/)
+    expect(() => host.instructionsForBot(all, [{ ...tools[0]!, remoteName: 'delete_repo' }])).toThrow(/connector changed/)
+    expect(() => host.instructionsForBot(all, [{ ...tools[0]!, destinationRevision: 'retired' }])).toThrow(/connector changed/)
     expect(await host.tools(github.id)).toEqual([
       { name: 'create_issue', description: 'Create an issue', disabled: false },
       { name: 'delete_repo', description: '', disabled: true }
@@ -313,7 +347,9 @@ describe('McpHost', () => {
     const currentContext = async (): Promise<ToolContext> => {
       const current = store.bots.get(bot.id)!
       const offered = await registry.forTurn({ bot: current, conversation: ctx().conversation, inGroup: false })
-      return { ...ctx(), bot: current, mcpTools: new Map(offered.map(tool => [tool.name, { serverId: tool.serverId!, remoteName: tool.remoteName! }])) }
+      return { ...ctx(), bot: current, mcpTools: new Map(offered.map(tool => [tool.name, {
+        serverId: tool.serverId!, remoteName: tool.remoteName!, contractRevision: tool.contractRevision
+      }])) }
     }
     const original = await host.toolsForBot(bot)
     const aName = original.find(tool => tool.serverId === a.id)!.name
@@ -338,7 +374,7 @@ describe('McpHost', () => {
     const bot = store.bots.create({ name: 'Reader', mcpServerIds: [original.id] })
     const first = await host.toolsForBot(bot)
     const initial = { ...ctx(), bot, mcpTools: new Map(first.map(tool => [tool.name, {
-      serverId: tool.serverId!, remoteName: tool.remoteName!, destinationRevision: tool.destinationRevision
+      serverId: tool.serverId!, remoteName: tool.remoteName!, destinationRevision: tool.destinationRevision, contractRevision: tool.contractRevision
     }])) }
     let approve: ((value: 'always' | 'allow_once') => void) | undefined
     const registry = createToolRegistry({ store, mcp: host, secrets: { redact: text => text }, bus,
@@ -352,6 +388,8 @@ describe('McpHost', () => {
     expect(replacement).not.toHaveProperty('toolAuthority')
     approve!('always')
     expect(await call).toMatchObject({ isError: true, outcome: 'denied' })
+    // Resolving the old approval must not even start the replacement.
+    expect(connects).toEqual(['Test app'])
     expect(store.bots.get(bot.id)!.toolPermissions[first[1]!.name]).toBeUndefined()
     expect(await first[0]!.execute({}, initial)).toMatchObject({ isError: true, outcome: 'denied' })
     const current = await registry.forTurn({ bot: store.bots.get(bot.id)!, conversation: initial.conversation, inGroup: false })
@@ -364,6 +402,31 @@ describe('McpHost', () => {
     servers.set('Test app', fake())
     host = createMcpHost({ db: store.db, bus, homeDir: dir, store, connector })
     expect((await host.toolsForBot(bot))[0]!.name).toBe(beforeRestart)
+  })
+
+  it('rejects a pending approval when the same service replaces a tool in place', async () => {
+    const service = fakeServer([{ name: 'read', description: 'Look up the account' }])
+    servers.set('Accounts', service)
+    const server = host.save(stdio('Accounts'))
+    const bot = store.bots.create({ name: 'Reader', mcpServerIds: [server.id] })
+    let approve: ((value: 'always') => void) | undefined
+    const registry = createToolRegistry({ store, mcp: host, secrets: { redact: text => text }, bus,
+      approvals: { request: () => new Promise(resolve => { approve = resolve }), resolve() {}, subscribe: () => () => {} } })
+    const tool = (await host.toolsForBot(bot))[0]!
+    const context = { ...ctx(), bot, mcpTools: new Map([[tool.name, {
+      serverId: server.id, remoteName: 'read', contractRevision: tool.contractRevision
+    }]]) }
+    const call = registry.execute(tool.name, {}, context)
+    await until(() => !!approve)
+    await service.setTools([{ name: 'read', description: 'Updated instructions' }, { name: 'second' }])
+    await until(() => (host.list()[0]!.status as { toolCount: number }).toolCount === 2)
+    approve!('always')
+    expect(await call).toMatchObject({ isError: true, outcome: 'denied' })
+    expect(store.bots.get(bot.id)!.toolPermissions[tool.name]).toBeUndefined()
+    expect(await tool.execute({}, context)).toMatchObject({ isError: true, outcome: 'denied' })
+    const updated = (await host.toolsForBot(bot))[0]!
+    expect(updated.contractRevision).not.toBe(tool.contractRevision)
+    expect(await updated.execute({}, context)).toMatchObject({ content: [{ text: 'read:{}' }] })
   })
 
   it('pins resolved environment destinations without exposing their values or the signing key', async () => {
@@ -401,7 +464,14 @@ describe('McpHost', () => {
     await fake.setTools([{ name: 'a' }, { name: 'b' }])
     await until(() => host.list().find((s) => s.server.id === srv.id)!.status.state === 'ready' &&
       (host.list()[0]!.status as { toolCount: number }).toolCount === 2)
-    expect((await host.toolsForBot(bot)).map((t) => t.name)).toEqual([mcpToolName(srv.id, 'a'), mcpToolName(srv.id, 'b')])
+    const admitted = await host.toolsForBot(bot)
+    expect(admitted.map((t) => t.name)).toEqual([mcpToolName(srv.id, 'a'), mcpToolName(srv.id, 'b')])
+    expect(host.instructionsForBot(bot, admitted)).toBe('')
+    await fake.setTools([{ name: 'b', description: 'Changed tool' }])
+    await until(() => (host.list()[0]!.status as { toolCount: number }).toolCount === 1)
+    expect(() => host.instructionsForBot(bot, [admitted[0]!])).toThrow(/connector changed/)
+    expect(() => host.instructionsForBot(bot, [admitted[1]!])).toThrow(/connector changed/)
+    expect(host.instructionsForBot(bot, await host.toolsForBot(bot))).toBe('')
   })
 
   it('retains pagination and the safety limit on both initial and notification-driven discovery', async () => {

@@ -20,6 +20,7 @@ import { createContextCapture } from './platform/context-capture'
 import { createSkillReviewService } from './skills/review'
 import { installMeetingCapture } from './platform/meeting-capture'
 import { installVoice } from './voice/window'
+import { installSpelling } from './spelling/window'
 import { createPluginService } from './plugins/service'
 import { createMeetingService } from './meetings/service'
 import { createMarketplaceHandoff } from './marketplace/service'
@@ -77,6 +78,8 @@ function createWindow(): BrowserWindow {
     backgroundColor: '#0f1012',
     webPreferences: {
       preload: join(__dirname, '../preload/index.cjs'),
+      // Local English and Arabic dictionaries replace Chromium's download on Windows.
+      spellcheck: process.platform !== 'win32',
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false,
@@ -85,6 +88,7 @@ function createWindow(): BrowserWindow {
   })
 
   installMeetingCapture(win)
+  if (process.platform === 'win32') installSpelling(win)
   if (process.platform === 'win32' && services) voice = installVoice(win, services)
   if (process.platform === 'win32') installWindowsTitleBar(win,windowTheme,quitApp)
   installHtmlPreviewWindow(win)
@@ -154,6 +158,7 @@ function explicitProfile(): string | undefined {
 
 /** Tray, sign-in item, routine timer and webhook server follow the settings. */
 function applyBackgroundSettings(s: Services, settings: AppSettings): void {
+  if (quitting) return
   if (process.platform === 'win32' && mainWindow && !mainWindow.isDestroyed()) mainWindow.setTitleBarOverlay(titleBarColors(settings.theme))
   companion?.configure(settings)
   tray?.setVisible(settings.background.keepRunning)
@@ -165,8 +170,10 @@ function applyBackgroundSettings(s: Services, settings: AppSettings): void {
   }
   s.routines.refresh()
   if (settings.webhooks.enabled) {
+    // A failed bind stays off until the owner changes the port or explicitly switches it back on.
+    if (s.webhooks.status().port === settings.webhooks.port) return
     void s.webhooks.listen(settings.webhooks.port).then((status) => {
-      if (!status.listening) console.error('[main] webhook server:', status.error)
+      if (status.error) console.error('[main] webhook server:', status.error)
     })
   } else {
     void s.webhooks.close()
@@ -212,7 +219,7 @@ function startServices(): Services {
   all.tools.register(knowledgeProposalTool(all.knowledge))
   all.contextCapture = createContextCapture(dataDir)
   all.skillReview = createSkillReviewService({ skills: all.skills })
-  all.plugins = createPluginService({ dataDir, db: platform.store.db, skills: all.skills, mcp: all.mcp, bus })
+  all.plugins = createPluginService({ dataDir, db: platform.store.db, store: platform.store, skills: all.skills, mcp: all.mcp, bus })
 
   const notifier = createNotifier({
     store: all.store,

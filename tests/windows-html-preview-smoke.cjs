@@ -3,8 +3,9 @@ const assert = require('node:assert/strict')
 const { useProfile, finishSmoke, runElectron } = require('./fixtures/windows-electron.cjs')
 const { mkdtempSync, readFileSync, writeFileSync } = require('node:fs')
 const { createServer } = require('node:http')
+const { DatabaseSync } = require('node:sqlite')
 const { tmpdir } = require('node:os')
-const { join, resolve } = require('node:path')
+const { join, resolve, dirname, basename } = require('node:path')
 const { setTimeout: delay } = require('node:timers/promises')
 const { pathToFileURL } = require('node:url')
 const { personalizeForCoding, approvePreviewSteps } = require('./fixtures/workspace-personalization.cjs')
@@ -38,6 +39,7 @@ try{navigator.sendBeacon('${probeUrl}/beacon','fictional')}catch{}
 
 async function fixture() {
   const forbiddenRequests = []
+  const reads = []
   let html
   const server = createServer(async (req, res) => {
     if (req.url.startsWith('/probe/')) {
@@ -58,12 +60,16 @@ async function fixture() {
     const requestText = JSON.stringify(messages[lastUser]?.content ?? '')
     const fileOutput = requestText.includes('file snapshot')
     const revised = requestText.includes('second file snapshot')
-    const toolResults = messages.slice(lastUser + 1).filter(message => message.role === 'tool').length
+    const outputs = messages.slice(lastUser + 1).filter(message => message.role === 'tool')
+    const toolResults = outputs.length
+    if (fileOutput && (toolResults === 1 || toolResults === 3)) reads.push(outputs.at(-1).content)
     res.writeHead(200, { 'content-type': 'text/event-stream' })
     const reply = 'Here is the fictional working page.\n\n```html\n' + html + '\n```'
-    const tool = toolResults === 0 ? { name: 'write_file', arguments: JSON.stringify({ path: 'index.html', content: revised ? html.replace('Fictional HTML output', 'Revised HTML output') : html }) }
-      : { name: 'preview_html', arguments: JSON.stringify({ path: 'index.html' }) }
-    const deltas = fileOutput && toolResults < 2
+    // Check the same file before and after each approved write. The first read
+    // is a genuine miss and must not block the subsequent read in this chat.
+    const tool = toolResults === 1 ? { name: 'write_file', arguments: JSON.stringify({ path: 'index.html', content: revised ? html.replace('Fictional HTML output', 'Revised HTML output') : html }) }
+      : { name: toolResults === 3 ? 'preview_html' : 'read_file', arguments: JSON.stringify({ path: 'index.html' }) }
+    const deltas = fileOutput && toolResults < 4
       ? [[{ role: 'assistant', tool_calls: [{ index: 0, id: 'file-tool-' + toolResults, type: 'function', function: tool }] }, null], [{}, 'tool_calls']]
       : [[{ role: 'assistant', content: fileOutput ? 'The file snapshot is ready.' : reply }, null], [{}, 'stop']]
     for (const [delta, finish_reason] of deltas) {
@@ -75,7 +81,7 @@ async function fixture() {
   await new Promise((done, fail) => server.once('error', fail).listen(0, '127.0.0.1', done))
   const base = `http://127.0.0.1:${server.address().port}`
   html = documentHtml(base + '/probe')
-  return { server, base, html, forbiddenRequests }
+  return { server, base, html, forbiddenRequests, reads }
 }
 
 async function until(check, description, timeout = 20_000) {
@@ -186,7 +192,10 @@ function runDesktop() {
         assert.equal(snapshots[0].toolCall.htmlPreview.html, documentHtml(base + '/probe'))
         assert.notEqual(snapshots[0].toolCall.htmlPreview.sha256, snapshots[1].toolCall.htmlPreview.sha256)
         assert.equal(snapshots[0].toolCall.htmlPreview.sourcePath, 'index.html')
-        assert.equal(readFileSync(join(workspace, chief.handle, 'index.html'), 'utf8'), snapshots[1].toolCall.htmlPreview.html)
+        const folder = await invoke('bots:workspace', { id: chief.id })
+        assert.equal(dirname(folder), workspace)
+        assert.notEqual(basename(folder), chief.handle)
+        assert.equal(readFileSync(join(folder, 'index.html'), 'utf8'), snapshots[1].toolCall.htmlPreview.html)
         const ready = new Promise(done => win.webContents.once('did-finish-load', done))
         win.webContents.reload(); await ready
         await until(() => evaluate(`Boolean(document.querySelector('[aria-label="Open fai"]'))`), 'reopen bot')
@@ -223,6 +232,20 @@ async function runSmoke() {
     writeFileSync(join(profile, 'fixture.html'), source.html)
     await runElectron(__filename, profile, [profile, source.base], { timeout: 95_000 })
     assert.deepEqual(source.forbiddenRequests, [], 'Preview content made forbidden network requests')
+    assert.equal(source.reads.length, 4)
+    assert.match(source.reads[0], /does not exist/)
+    assert.match(source.reads[1], /Fictional HTML output/)
+    assert.match(source.reads[2], /Fictional HTML output/)
+    assert.match(source.reads[3], /Revised HTML output/)
+    for (const result of source.reads) assert.doesNotMatch(result, /outcome is unknown|action is unresolved/i)
+    // The model can say "ready" even when the host marks a turn unresolved.
+    const db = new DatabaseSync(join(profile, 'faibots.db'), { readOnly: true })
+    try {
+      const turns = db.prepare("select status, error from turns where trigger = 'user'").all()
+      assert.equal(turns.length, 3)
+      assert(turns.every(turn => turn.status === 'sent' && turn.error === null), 'All three turns must finish successfully')
+      assert.equal(db.prepare("select count(*) as n from actions where tool_name = 'read_file'").get().n, 0)
+    } finally { db.close() }
     const proof = JSON.parse(readFileSync(join(profile, 'html-preview-proof.json'), 'utf8'))
     console.log(JSON.stringify({ status: 'passed', profile, networkRequests: source.forbiddenRequests.length, ...proof }))
   } finally {

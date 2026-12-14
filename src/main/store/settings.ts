@@ -1,6 +1,8 @@
 import { join } from 'node:path'
 import type { AppSettings } from '@shared/domain'
+import { nameSharingAfter } from '@shared/profile-name'
 import { PERMISSION_PRESETS } from '@shared/permission-presets'
+import { validWebhookPort } from '@shared/background-settings'
 import type { SettingsRepo } from '../contracts'
 import { parseJson, type Db } from './db'
 
@@ -14,6 +16,7 @@ export function defaultSettings(homeDir: string, userName = '', workspaceRoot = 
     notifications: { enabled: true, sound: true },
     compactAt: 0.7,
     userName,
+    shareNameWithModels: false,
     // Off by default: closing the window quits, as people expect. Routines ask to turn it on.
     background: { keepRunning: false, openAtLogin: false, routinesPaused: false, activityCompanion: true, activityPreviews: true },
     webhooks: { enabled: false, port: DEFAULT_WEBHOOK_PORT }
@@ -37,7 +40,7 @@ function validate(s: AppSettings): void {
   if (!THEMES.includes(s.theme)) throw new Error(`Unknown theme "${s.theme}"`)
   if (!(s.compactAt >= 0.1 && s.compactAt <= 0.95)) throw new Error('compactAt must be between 0.1 and 0.95')
   if (!s.workspaceRoot.trim()) throw new Error('Workspace folder cannot be empty')
-  if (!Number.isInteger(s.webhooks.port) || s.webhooks.port < 1024 || s.webhooks.port > 65535) {
+  if (!validWebhookPort(s.webhooks.port)) {
     throw new Error('The webhook port must be a number from 1024 to 65535')
   }
 }
@@ -65,7 +68,8 @@ export function createSettingsRepo(db: Db, defaults: AppSettings): SettingsRepo 
   return {
     get,
     update(patch) {
-      const next: AppSettings = { ...get(), ...patch }
+      const current = get()
+      const next: AppSettings = { ...current, ...patch, shareNameWithModels: nameSharingAfter(current, patch) }
       validate(next)
       write.run(JSON.stringify(next))
       return next

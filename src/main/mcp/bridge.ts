@@ -10,6 +10,7 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
 import type { ToolBridge, ToolContext, ToolDefinition, ToolRegistry, ToolResult } from '../contracts'
+import { checkSelectedOutput, turnAccessIssue } from '../tools/selected-result'
 
 const PATH = '/mcp'
 const CONNECTOR_PATH = PATH + '/apps'
@@ -44,8 +45,10 @@ export function createToolBridge(deps: { registry: ToolRegistry }): ToolBridge {
     const bot = connectors ? connectors.currentBot() : ctx.bot
     const exposed = new Map<string, ToolDefinition>()
     if (!bot || bot.id !== ctx.bot.id || ctx.signal.aborted) return exposed
-    const current = await deps.registry.forTurn({ ...ctx, bot })
-    if (ctx.signal.aborted) return exposed
+    // A bridge listing rechecks the turn's existing tools. It must not start
+    // services added after the model received its initial tool set.
+    const current = await deps.registry.forTurn({ ...ctx, bot, cacheOnly: true })
+    if (ctx.signal.aborted || turnAccessIssue(ctx)) return exposed
     if (!apps) {
       for (const tool of current) {
         if (!tool.name.startsWith('mcp__') && (!ctx.admittedTools || ctx.admittedTools.has(tool.name))) exposed.set(tool.name, tool)
@@ -59,7 +62,8 @@ export function createToolBridge(deps: { registry: ToolRegistry }): ToolBridge {
       if (ctx.admittedTools?.has(offered.name) && pin && live?.source === 'mcp' &&
           offered.serverId === pin.serverId && live.serverId === pin.serverId &&
           offered.remoteName === pin.remoteName && live.remoteName === pin.remoteName &&
-          offered.destinationRevision === pin.destinationRevision && live.destinationRevision === pin.destinationRevision) exposed.set(alias, offered)
+          offered.destinationRevision === pin.destinationRevision && live.destinationRevision === pin.destinationRevision &&
+          offered.contractRevision === pin.contractRevision && live.contractRevision === pin.contractRevision) exposed.set(alias, offered)
     }
     return exposed
   }
@@ -84,11 +88,12 @@ export function createToolBridge(deps: { registry: ToolRegistry }): ToolBridge {
         }
         return { content: [{ type: 'text' as const, text: `Unknown tool "${name}".` }], isError: true }
       }
-      const result = await deps.registry.execute(offered.name, args ?? {}, {
+      const reply = await deps.registry.execute(offered.name, args ?? {}, {
         ...ctx,
         callId: randomUUID(),
         signal: AbortSignal.any([ctx.signal, extra.signal])
       })
+      const result = checkSelectedOutput(ctx, reply)
       return { ...toMcpResult(result), ...(apps && result.isError && { _meta: { 'faibots/status': result.outcome ?? 'error' } }) }
     })
     return server

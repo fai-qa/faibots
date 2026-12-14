@@ -2,19 +2,23 @@
 
 Your AI team. One conversation.
 
-faibots is an open-source (MIT) Windows x64 app. Use a supported AI provider or a local model, and give the work to a team of specialist bots in one conversation.
+faibots is a Windows x64 desktop app for working with a team of specialist bots. Connect a model you already use, or start offline with a document, spreadsheet, presentation or chart.
 
 [![faibots 1.3.0 demo showing the Dashboard and a connected product launch workflow](docs/media/faibots-dashboard-workflows-v1-3.gif)](https://fai-qa.github.io/faibots/assets/proof/faibots-dashboard-workflows-v1-3.mp4)
 
-**New in 1.3.0** · Build a workflow on the canvas. Drag a line from a bot step, add an approval, then choose which app action runs after you approve. You can test a saved step with sample input and see its result before running the whole workflow. [Try it with a short delivery brief](docs/WORKSPACE.md#try-it-with-a-short-brief)
+[Download faibots for Windows](https://github.com/fai-qa/faibots/releases/latest) · [Watch the workflow demo](https://fai-qa.github.io/faibots/assets/proof/faibots-dashboard-workflows-v1-3.mp4) · [Try the delivery example](docs/client-kit/README.md)
 
-**Give any repeatable work an AI team.**
+The demo shows a fictional launch in 1.3.0. Build a workflow on the canvas, add an approval and test a saved step with sample input. [Try it with a short delivery brief](docs/WORKSPACE.md#try-it-with-a-short-brief)
 
-See the Dashboard and follow the work through specialist bots, conditions, checks and human approval. The demo shows a fictional product launch in faibots 1.3.0.
+## What's new in 1.3.1
 
-[Download faibots for Windows](https://github.com/fai-qa/faibots/releases/latest) · [Watch the full demo](https://fai-qa.github.io/faibots/assets/proof/faibots-dashboard-workflows-v1-3.mp4)
+- **Write in English and Arabic together.** Right-click an underlined word for suggestions or choose **Learn Spelling**. Both dictionaries work locally. Remove saved words in **Settings → General → Personal dictionary**.
+- **Ask someone outside the chat.** Type `@`, choose a specialist and review its brief and files. Use `$` to choose an assigned skill or `/` to find an action or saved workflow. [Try a reviewed assignment](#ask-a-specialist)
+- **Make a file without an account.** Type `/file` for [Word, Excel, PowerPoint or PDF](docs/OFFICE-EXPORT.md). Export [charts and diagrams](docs/VISUAL-EXPORT.md) as PNG or SVG, or include them in a document or presentation.
+- **Talk to fai.** Enable [push-to-talk](docs/VOICE.md) in a direct chat and hold **Ctrl+Space**. Local Whisper runs on your computer after a one-time model download. Optional OpenAI transcription uses your own API key and may incur charges.
+- **Check and resume work.** See missing values and stale data before publishing a report. Reopen the exact workflow run from **Threads → Task activity**. A failed database upgrade or interrupted restore now has a [recovery path](docs/PACKAGING.md#database-ownership-during-upgrades).
 
-The Windows installer is unsigned, so Windows SmartScreen may warn you: choose **More info**, then **Run anyway**. You can check your download against the release’s [SHA-256 checksums](https://github.com/fai-qa/faibots/releases/latest/download/SHA256SUMS.txt).
+New specialists start without connector access. Review grants in the bot's profile. Your local display name stays off model requests by default. Keep private names, file paths and sensitive data out of anything you choose to send.
 
 Your chosen model receives your messages and the context included with them. When a bot calls a connected service, that service receives the data used in the action. [Connection permissions and data](docs/CONNECTIONS.md#your-credentials-and-data)
 
@@ -29,25 +33,24 @@ Your chosen model receives your messages and the context included with them. Whe
   <img alt="platform: Windows" src="https://img.shields.io/badge/platform-Windows-2868F0?labelColor=222222">
 </p>
 
-**Keep the AI you already use. Give the work to a team.**
-
-Build a small app, research a question or improve a draft. Bring specialist bots together in one Windows conversation, with the AI connection you choose. Choose their roles and tools, then keep useful code, research and interactive pages.
-
-Connect Codex with an eligible ChatGPT account, use a supported API provider, or connect a compatible local model.
-
 ## Download
 
 The app runs on Windows x64. Open the [latest release](https://github.com/fai-qa/faibots/releases/latest) and choose the installer or portable ZIP from Assets.
 
-1. Run the installer, then open faibots.
-2. For the portable version, extract the entire ZIP and run `Open faibots.cmd`. Keep the `app` folder beside it.
-3. Connect your model and give your first task to fai.
+- **Install or update.** Quit faibots from the tray and run the Setup executable. You can upgrade the installed app in place. Keep your existing workspace.
+- **Portable.** Extract the entire ZIP and run `Open faibots.cmd`. Keep the `app` folder beside it. The portable app uses a separate workspace.
+
+These downloads are unsigned. Windows may show a warning. Use the official GitHub release and compare your file with its [SHA-256 checksums](https://github.com/fai-qa/faibots/releases/latest/download/SHA256SUMS.txt) before opening it. For example, run the following in PowerShell in the folder containing the 1.3.1 installer.
+
+```powershell
+Get-FileHash -Algorithm SHA256 -LiteralPath .\faibots-Setup-1.3.1.exe
+```
 
 [Installation help](https://fai-qa.github.io/faibots/#docs/getting-started) · [Website](https://fai-qa.github.io/faibots/)
 
 In the desktop app, open **Settings → About → Check for updates** to compare your installed version with the latest stable GitHub release. If a newer version is available, choose **View update** to open the release page and download the Windows installer or portable ZIP.
 
-Hosted providers apply their own prices and limits. Running a model on your own computer incurs no provider charge.
+For chat, connect Codex with an eligible ChatGPT account, use a supported API provider or connect a compatible local model. Hosted providers apply their own prices and limits.
 
 ## What you can do
 
@@ -75,17 +78,24 @@ The fai character identifies the Windows app, installer, shortcuts and tray icon
 
 For developers, see the [character component and integration notes](src/renderer/src/components/avatar/fai/README.md). The renderer and motion source are included in this repository. The character and other brand assets retain the terms in [Notice](NOTICE.md).
 
-## Give your next task a team
-
-Bring a project you want to move forward. Ask your team to build a small app, research a question or improve a draft. Keep their work together, review the result and save what you need.
-
 ## Quick start
 
-1. [Download faibots for Windows](https://github.com/fai-qa/faibots/releases/latest).
-2. Connect a model in **Settings → Models & providers** and choose it in your bot’s **Profile**.
-3. Give fai a task, then bring in specialists for the parts you want researched, created or reviewed.
+1. In a chat, type `/file` and choose **Create a file → New PowerPoint presentation**. You can also press **Ctrl+K** and search for PowerPoint.
+2. Choose **Use example** and edit the outline. Start each section with `## ` followed by a heading.
+3. Choose **Review contents**, check the text, then choose **PowerPoint** under **Save as**. Save before closing the editor. The file draft is temporary.
+
+Use `/export` to select existing chat messages instead. Review private information before saving or sharing any output.
 
 You do not need Git or Node.js to use the packaged app. [Setup guide](https://fai-qa.github.io/faibots/#docs) · [Website](https://fai-qa.github.io/faibots/)
+
+## Ask a specialist
+
+1. [Connect a model](#start-with-fai) for fai and choose a default for new bots. In chat, type `/marketplace`, choose **Marketplace** and search for **Business User**. Review the bot and choose **Create and return to chat**.
+2. Type `@`, select Business User and choose **Assign a task**. Write “We delivered 196 of 200 orders. Check the percentage and suggest one next step.”
+3. Type a space, then `$`. Select **prepare-decision-brief** for Business User. Press Enter to review the task, the expected answer and the files you want that specialist to receive.
+4. Choose **Send requests**. Open the request in the original chat to check progress and read the result. The delivery rate is 98%. Check the four-order shortfall against the source before acting.
+
+The coordinator receives your original message and attachments. Each specialist gets its own reviewed brief and checked files, with its existing memory and tool permissions. Asking a specialist does not permanently add it to the conversation. Each bot may use a separate model turn.
 
 ## Start with fai
 
@@ -143,6 +153,8 @@ npm ci
 npm run dev
 ```
 
+For local spelling and voice in a source checkout, run `npm run build:spelling` and `npm run build:whisper` after installing dependencies. See [Windows build prerequisites](docs/PACKAGING.md#prerequisites). Windows downloads include the native engines.
+
 Model availability and sign-in depend on your provider. For the exact source behind a published download, use the commit or tag named in that release; the default branch may include newer changes.
 
 ## Checks
@@ -155,7 +167,7 @@ npm run build
 
 The desktop app uses Electron. The optional browser UI preview uses example data. Routines require the desktop process to be running. Installers and portable ZIPs are published in [Releases](https://github.com/fai-qa/faibots/releases).
 
-Windows CI also checks the built desktop runtime with fictional data and disposable profiles. Dedicated native checks cover HTML interaction and isolation, plus reviewed marketplace import and persistence. They require no real model account; synthetic protocol events do not prove browser-to-installed-app dispatch.
+Windows CI also checks the desktop app with fictional data and disposable profiles. It exercises bilingual spelling, reviewed assignments and skills, offline file creation, Marketplace, HTML isolation, workflows and restart recovery. The installer workflow tests upgrades and reopens the app with the same sample workspace. Scripted replies exercise application behavior without measuring a live model's accuracy.
 
 See [Packaging and release checks](docs/PACKAGING.md) for native test commands, installer and ZIP assembly, and the additional checks needed before publishing a build. Test results describe the checked revision and scope, not the quality of every model response.
 

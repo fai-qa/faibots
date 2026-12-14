@@ -61,8 +61,9 @@ export function DashboardTaskBoard({ cardId, briefs, primaryId }: { cardId: stri
     {visible.length ? <ul className="divide-y divide-line-soft">
       {visible.slice(0, limit).map(brief => <li key={brief.id}>
         <button type="button" onClick={() => setSelected(brief.id)} className="flex w-full items-center gap-2 rounded-control px-1 py-2 text-left hover:bg-hover">
-          <span className="min-w-0 flex-1"><span className="block break-words text-[13px] font-medium">{brief.objective}</span>
-            <span className="block text-[11.5px] text-fg-2">{state[brief.state][1]} · {formatFull(brief.updatedAt)}</span>
+          <span className="min-w-0 flex-1"><span dir="auto" className="block break-words text-[13px] font-medium">{brief.objective}</span>
+            <span className="block text-[11.5px] text-fg-2">{state[brief.state][1]}
+              {brief.partial && (brief.state === 'review' || brief.state === 'accepted') && ' · Partial result'} · {formatFull(brief.updatedAt)}</span>
           </span><ArrowRight aria-hidden size={14} className="shrink-0 text-fg-3" /></button>
       </li>)}</ul> : <p className="py-1 text-[13px] text-fg-2">{briefs.length ? 'No work briefs in this state.' : 'Ask fai to manage a task. Its work brief will appear here.'}</p>}
     <div className="flex flex-wrap items-center justify-between gap-2">

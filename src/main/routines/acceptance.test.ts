@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { mkdirSync, mkdtempSync, rmSync, rmdirSync, renameSync, writeFileSync, symlinkSync } from 'node:fs'
 import { join } from 'node:path'
+import { workspaceFor } from '../store/workspaces'
 import { tmpdir } from 'node:os'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { RoutineInput } from '@shared/domain'
@@ -20,7 +21,7 @@ describe('host-verified routine acceptance', () => {
     store = openStore(join(dir, 'test.db'), { homeDir: dir })
     const bot = store.bots.create({ name: 'Writer' })
     store.settings.update({ workspaceRoot: join(dir, 'workspaces') })
-    workspace = join(dir, 'workspaces', bot.handle); mkdirSync(workspace, { recursive: true })
+    workspace = workspaceFor(store.settings.get(), bot.id); mkdirSync(workspace, { recursive: true })
     input = { botId: bot.id, name: 'Report', prompt: 'Create report.txt', schedule: { kind: 'manual' },
       acceptance: { checks: [{ path: 'report.txt', contains: 'Revenue: 42' }] } }
     service = createRoutineService({ store, bus: fakeBus(), runtime: {
@@ -31,6 +32,26 @@ describe('host-verified routine acceptance', () => {
   })
   afterEach(async () => { await service.shutdown(); store.close(); rmSync(dir, { recursive: true, force: true }) })
   const done = async (result: Partial<AutomatedRunResult> = {}) => { finish(result); await service.idle(); return service.runs({})[0]! }
+
+  it('keeps a redirected folder from breaking other tasks or starting a run', async () => {
+    const outside = join(dir, 'other')
+    mkdirSync(outside)
+    rmdirSync(workspace)
+    symlinkSync(outside, workspace, 'junction')
+    const r = service.save(input)
+    const refused = service.runNow(r.id)
+    expect(refused).toMatchObject({ status: 'error', error: expect.stringMatching(/folder/) })
+    expect(store.routines.runs({})[0]).toMatchObject({ id: refused.id, status: 'error' })
+    expect(service.runNow(r.id).status).toBe('error')
+  })
+
+  it('rejects an otherwise matching file after a workspace change', async () => {
+    const r = service.save(input)
+    service.runNow(r.id)
+    store.settings.update({ workspaceRoot: join(dir, 'other') })
+    writeFileSync(join(workspace, 'report.txt'), 'Revenue: 42')
+    expect((await done()).acceptance).toMatchObject({ status: 'failed', checks: [{ status: 'failed' }] })
+  })
 
   it('does not accept successful prose without an owner contract', async () => {
     const r = service.save({ ...input, acceptance: undefined }); service.runNow(r.id)
@@ -124,7 +145,7 @@ it.each([false, true])('runtime to acceptance integration with uncertain action 
   const service = createRoutineService({ store: h.services.store, bus: h.services.bus, runtime: h.runtime })
   try {
     const bot = h.bot('Writer', { dailyRunLimit: 1 })
-    const workspace = join(h.services.store.settings.get().workspaceRoot, bot.handle)
+    const workspace = workspaceFor(h.services.store.settings.get(), bot.id)
     mkdirSync(workspace, { recursive: true })
     h.services.tools.register({ name: 'write_report', source: 'builtin', description: '', inputSchema: {},
       defaultPermission: 'always', activityLabel: 'Writing test report', execute: async () => {
@@ -147,7 +168,7 @@ it('a coalesced failed turn cannot lend its partial reply and artifact to succes
   const service = createRoutineService({ store: h.services.store, bus: h.services.bus, runtime: h.runtime })
   try {
     const bot = h.bot('Writer', { dailyRunLimit: 1 })
-    const workspace = join(h.services.store.settings.get().workspaceRoot, bot.handle)
+    const workspace = workspaceFor(h.services.store.settings.get(), bot.id)
     mkdirSync(workspace, { recursive: true })
     h.engine.script('writer', (api) => { writeFileSync(join(workspace, 'report.txt'), 'partial output'); api.say('partial'); throw new Error('execution failed') })
     const definition: RoutineInput = { botId: bot.id, name: 'First', prompt: 'write report', schedule: { kind: 'manual' },

@@ -96,10 +96,10 @@ export function unverifiedAcceptance(evidence: RoutineAcceptanceEvidence, reason
     checks: evidence.checks.map((check) => ({ ...check, status: 'unverified', reason })) }
 }
 
-export function verifyAcceptance(root: string, evidence: RoutineAcceptanceEvidence, at: number): RoutineAcceptanceEvidence {
+export function verifyAcceptance(root: string, evidence: RoutineAcceptanceEvidence, at: number, folderCurrent = true): RoutineAcceptanceEvidence {
   if (evidence.status !== 'pending') return { ...evidence, checkedAt: at }
   let locationMatches = false
-  try { locationMatches = !!evidence.workspacePath && realpathSync(root) === evidence.workspacePath } catch { /* missing or unreadable */ }
+  try { locationMatches = folderCurrent && !!evidence.workspacePath && realpathSync(root) === evidence.workspacePath } catch { /* missing or unreadable */ }
   if (!locationMatches) {
     const reason = 'Workspace is unavailable or its location changed during the run.'
     return { ...evidence, status: 'failed', checkedAt: at, reason,

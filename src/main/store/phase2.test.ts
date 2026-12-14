@@ -137,7 +137,9 @@ describe('phase 2 repos', () => {
   })
 })
 
-it('keeps synchronous FULL when Vitest is unset even if the test sync env is set', () => {
+// This test deliberately pays for real WAL flushes on a shared Windows disk.
+// Match the migration rehearsal budget without relaxing other tests or durability.
+it('keeps synchronous FULL when Vitest is unset even if the test sync env is set', { timeout: 20_000 }, () => {
   const dir = mkdtempSync(join(tmpdir(), 'faibots-sync-default-'))
   const path = join(dir, 'app.db')
   const vitest = process.env.VITEST
@@ -145,14 +147,23 @@ it('keeps synchronous FULL when Vitest is unset even if the test sync env is set
   delete process.env.VITEST
   process.env.FAIBOTS_TEST_SQLITE_SYNCHRONOUS = 'OFF'
   try {
-    const db = openDatabase(path)
-    expect(db.prepare('pragma synchronous').get()).toEqual({ synchronous: 2 })
-    db.close()
+    const check = () => {
+      const db = openDatabase(path)
+      try {
+        expect(db.prepare('pragma synchronous').get()).toEqual({ synchronous: 2 })
+        expect(db.prepare('pragma journal_mode').get()).toEqual({ journal_mode: 'wal' })
+        expect(schemaVersion(db)).toBe(MIGRATIONS.length)
+      } finally {
+        db.close()
+      }
+    }
+    check()
+    check() // Reopen the database with the same production settings.
   } finally {
     if (vitest === undefined) delete process.env.VITEST
     else process.env.VITEST = vitest
     if (sync === undefined) delete process.env.FAIBOTS_TEST_SQLITE_SYNCHRONOUS
     else process.env.FAIBOTS_TEST_SQLITE_SYNCHRONOUS = sync
-    rmSync(dir, { recursive: true, force: true })
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
   }
 })

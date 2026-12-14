@@ -41,7 +41,8 @@ export function createProviderRepo(db: Db): ProviderRepo {
       const existing = input.id ? get(input.id) : undefined
       if (input.id && !existing) throw new Error('Provider not found')
       if (existing && existing.kind !== input.kind) throw new Error('A provider cannot change kind; add a new one')
-      const now = Date.now()
+      // A new endpoint or key must invalidate existing confirmations even within one clock tick.
+      const now = Math.max(Date.now(), (existing?.updatedAt ?? 0) + 1)
       const provider: ProviderConfig = {
         id: existing?.id ?? randomUUID(),
         kind: input.kind,

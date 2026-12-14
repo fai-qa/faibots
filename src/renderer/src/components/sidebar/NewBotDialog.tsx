@@ -53,7 +53,7 @@ function NewBotDialog() {
   return (
     <Dialog
       title="Create New Bot"
-      description="Give it a name now. You can write its soul, pick its model and add skills next."
+      description="Start with a name. Choose a model and skills next. This bot starts without app connections. You can allow them in Connectors."
       onClose={close}
       width={460}
       footer={
@@ -82,7 +82,7 @@ function NewBotDialog() {
               setName(e.target.value)
               setError(null)
             }}
-            onKeyDown={(e) => e.key === 'Enter' && void create()}
+            onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && void create()}
             placeholder="Researcher"
             data-autofocus
           />

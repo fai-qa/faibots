@@ -123,7 +123,7 @@ export type TestServices = Omit<Services, 'providers' | 'runtime' | 'routines' |
 export function createTestServices(opts: { homeDir?: string; databasePath?: string } = {}): TestServices & { cleanup(): void } {
   const homeDir = opts.homeDir ?? mkdtempSync(join(tmpdir(), 'faibots-runtime-'))
   const store = openStore(opts.databasePath ?? ':memory:', { homeDir, userName: 'Alex' })
-  store.settings.update({ workspaceRoot: join(homeDir, 'workspaces'), userName: 'Alex' })
+  store.settings.update({ workspaceRoot: join(homeDir, 'workspaces'), userName: 'Alex', shareNameWithModels: true })
   const bus = fakeBus()
   const secrets = fakeSecrets()
   const mcp = stubMcp()

@@ -3,6 +3,7 @@
 // every screen: bots stream replies with conv:delta, groups run rounds where some bots pass,
 // a bot asks another bot for help in an exchange, and risky tools wait for approval cards.
 import { CONNECTOR_DEFAULT_PERMISSION, resolveToolAccess } from '@shared/permission-presets'
+import { nameForModels, nameSharingAfter } from '@shared/profile-name'
 
 import {
   DEFAULT_GROUP_SETTINGS,
@@ -35,6 +36,7 @@ import {
 } from '@shared/domain'
 import type { ExchangeMessage, ExchangeSummary } from '@shared/exchange-activity'
 import { nextRunAfter, normalizeSchedule, onceScheduleIssue } from '@shared/routines'
+import { settingsFields } from '@shared/background-settings'
 import type {
   EventChannel,
   EventMap,
@@ -305,7 +307,7 @@ export function createMockBridge(): FaiBotsBridge {
   }
 
   async function shellFlow(c: Conversation, bot: Bot, command: string, signal: AbortSignal): Promise<void> {
-    const cwd = `${db.settings.workspaceRoot}\\${bot.handle}`
+    const cwd = `${db.settings.workspaceRoot}\\bot.${bot.id}`
     const call = append(c.id, {
       kind: 'tool-call',
       author: { kind: 'bot', botId: bot.id },
@@ -420,7 +422,7 @@ export function createMockBridge(): FaiBotsBridge {
       await stream(c.id, bot.id, replyFor(bot, userText, 'dm'), signal)
       return
     }
-    const message = `${db.settings.userName || 'The user'} asked: "${topicOf(userText)}". Can you look into it and send me a short summary?`
+    const message = `${nameForModels(db.settings) || 'The user'} asked: "${topicOf(userText)}". Can you look into it and send me a short summary?`
     setLive(bot.id, c.id, 'tool', `Checking with ${peer.name}`)
     const call = append(c.id, {
       kind: 'tool-call',
@@ -846,7 +848,7 @@ export function createMockBridge(): FaiBotsBridge {
     'skills:read-for-edit': desktopContent, 'skills:preview-edit': desktopContent, 'skills:apply-edit': desktopContent, 'skills:delete-reviewed': desktopContent,
     'activity:list': () => ({ records: [] }),
     'bots:preview-recipe': desktopContent,
-    'plugins:list': () => [], 'plugins:catalog': () => [], 'plugins:preview': desktopContent, 'plugins:preview-action': desktopContent, 'plugins:apply': desktopContent,
+    'plugins:directory': () => [], 'plugins:list': () => [], 'plugins:catalog': () => [], 'plugins:preview': desktopContent, 'plugins:preview-action': desktopContent, 'plugins:apply': desktopContent,
     'meetings:list': () => [], 'meetings:start': desktopContent, 'meetings:append': desktopContent, 'meetings:stop': desktopContent,
     'meetings:transcribe': desktopContent, 'meetings:transcript': desktopContent, 'meetings:summarize': desktopContent,
     'meetings:review': desktopContent, 'meetings:cancel': desktopContent, 'meetings:delete-audio': desktopContent,
@@ -865,6 +867,10 @@ export function createMockBridge(): FaiBotsBridge {
 
     // Bots ------------------------------------------------------------------
     'bots:list': () => db.bots,
+    'bots:workspace': ({ id }) => {
+      if (!db.bots.some(bot => bot.id === id)) throw new Error('Bot not found.')
+      return `${db.settings.workspaceRoot}\\bot.${id}`
+    },
     'bots:create': (input) => {
       if (!input.name?.trim()) throw new Error('Name can’t be empty')
       if (input.name.trim().toLowerCase() === 'fai') throw new Error('The name fai belongs to the main bot.')
@@ -886,7 +892,7 @@ export function createMockBridge(): FaiBotsBridge {
         model: input.model ?? db.settings.defaultModel ?? { providerId: '', modelId: '' },
         isPrimary: false,
         toolPermissions: input.toolPermissions ?? {},
-        mcpServerIds: input.mcpServerIds ?? 'all',
+        mcpServerIds: input.mcpServerIds ?? [],
         skillIds: input.skillIds ?? [],
         notify: input.notify ?? true,
         dailyRunLimit: input.dailyRunLimit ?? 0,
@@ -1037,6 +1043,7 @@ export function createMockBridge(): FaiBotsBridge {
       const start = Math.max(0, end - size)
       return { messages: messages.slice(start, end), ...(start > 0 && { before: messages[start]!.id }) }
     },
+    'team:directory': () => [],
     'conv:send': (req) => {
       const c = mustConv(req.conversationId)
       if (c.kind === 'exchange') throw new Error('This chat is view-only')
@@ -1148,6 +1155,7 @@ export function createMockBridge(): FaiBotsBridge {
       const list = bot ? db.skills.filter((s) => bot.skillIds.includes(s.id) || s.ownerBotId === bot.id) : db.skills
       return list.map(skillHead).sort((a, b) => a.name.localeCompare(b.name))
     },
+    'skills:prepare': () => { throw new Error('Open the desktop app to use a skill in chat.') },
     'skills:get': ({ id }) => {
       const s = db.skills.find((x) => x.id === id)
       if (!s) throw new Error('Skill not found')
@@ -1461,7 +1469,9 @@ export function createMockBridge(): FaiBotsBridge {
     // Settings --------------------------------------------------------------
     'settings:get': () => db.settings,
     'settings:update': (patch) => {
-      const next = { ...db.settings, ...patch }
+      if (Object.hasOwn(patch, 'workspaceOrigins')) throw new Error('Bot folder ownership is managed by faibots.')
+      const fields = settingsFields(db.settings, patch)
+      const next = { ...db.settings, ...fields, shareNameWithModels: nameSharingAfter(db.settings, fields) }
       if (!next.workspaceRoot.trim()) throw new Error('Workspace folder cannot be empty')
       if (!(next.compactAt >= 0.1 && next.compactAt <= 0.95)) throw new Error('compactAt must be between 0.1 and 0.95')
       db.settings = next
@@ -1472,6 +1482,7 @@ export function createMockBridge(): FaiBotsBridge {
     // Journey (M1b preview) -------------------------------------------------
     'work:list': () => [],
     'work:scope': desktopContent,
+    'work:check-inputs': desktopContent,
     'work:decide': () => { throw new Error('Open the desktop app to review a work brief.') },
     'projects:list': () => journeyProjects,
     'projects:get': ({ id }) => {
@@ -1489,7 +1500,7 @@ export function createMockBridge(): FaiBotsBridge {
     'projects:attach-notes': ({ projectId, paths }) => {
       if (!journeyProjects.some((p) => p.id === projectId)) throw new Error('Project not found')
       if (!Array.isArray(paths) || paths.length === 0) throw new Error('Pick at least one note file')
-      return paths.map((path): ProjectSource => {
+      const added = paths.map((path): ProjectSource => {
         const name = basename(path)
         const ext = name.split('.').pop()?.toLowerCase() ?? ''
         if (ext !== 'md' && ext !== 'txt' && ext !== 'pdf') {
@@ -1505,9 +1516,10 @@ export function createMockBridge(): FaiBotsBridge {
           kind: ext as NoteKind,
           createdAt: now()
         }
-        journeySources.push(source)
         return source
       })
+      journeySources.push(...added)
+      return added
     },
     'projects:list-sources': ({ projectId }) => journeySources.filter((s) => s.projectId === projectId),
     'artifacts:list': ({ projectId }) => journeyArtifacts.filter((a) => a.artifact.projectId === projectId),

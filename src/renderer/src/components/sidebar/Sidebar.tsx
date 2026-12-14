@@ -1,10 +1,11 @@
 import clsx from 'clsx'
-import { ChevronRight, Folder, PanelLeftClose, PanelLeftOpen, Plus, Search, Settings, SquarePen } from 'lucide-react'
+import { Archive, ChevronRight, EyeOff, Folder, PanelLeftClose, PanelLeftOpen, Plus, Search, Settings, SquarePen } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Project } from '@shared/domain'
 import { useData } from '../../store/data'
 import { openSettings, navigate, toggleSidebar, useUi } from '../../store/ui'
 import { sidebarSections, type SidebarItem } from '../../lib/sidebar'
+import { projectNames } from '../../lib/distinct-names'
 import { Character } from '../avatar/BotAvatar'
 import { IconButton } from '../ui/Button'
 import { Kbd } from '../ui/Badge'
@@ -26,9 +27,9 @@ export function Sidebar() {
   const bots = useData((s) => s.bots)
   const conversations = useData((s) => s.conversations)
   const projects = useData((s) => s.projects)
+  const labels = useMemo(() => projectNames(projects), [projects])
   const userName = useData((s) => s.settings?.userName)
   const [query, setQuery] = useState('')
-  const [showHidden, setShowHidden] = useState(false)
   const searchRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
@@ -50,7 +51,9 @@ export function Sidebar() {
   }, [focusSearch])
 
   const sections = useMemo(() => sidebarSections(bots, conversations, query), [bots, conversations, query])
-  const empty = (Boolean(query.trim()) || !sections.main) && !sections.pinned.length && !sections.bots.length && !sections.groups.length
+  const searching = Boolean(query.trim())
+  const empty = (searching || !sections.main) && !sections.pinned.length && !sections.bots.length &&
+    !sections.groups.length && !sections.hidden.length && !sections.archived.length
 
   const renderList = (items: SidebarItem[]) => items.map((item) => <SidebarRow key={item.key} item={item} compact={compact} />)
 
@@ -160,28 +163,15 @@ export function Sidebar() {
           )}
           <div className={clsx('flex flex-col', compact ? 'items-center gap-1' : 'gap-px')}>
             {projects.map((project) => (
-              <ProjectRow key={project.id} project={project} compact={compact} />
+              <ProjectRow key={project.id} project={project} label={labels.get(project.id)!} compact={compact} />
             ))}
           </div>
           {projects.length === 0 && !compact && (
             <p className="px-3 py-1.5 text-[12px] text-fg-4">No projects yet.</p>
           )}
         </section>
-        {sections.hidden.length > 0 && !compact && (
-          <div className="pt-3">
-            <button
-              type="button"
-              onClick={() => setShowHidden((v) => !v)}
-              className="flex w-full items-center gap-1 px-2 py-1 text-[12px] font-semibold text-fg-3 hover:text-fg-2"
-              aria-expanded={showHidden}
-            >
-              <ChevronRight size={13} className={clsx('transition-transform', showHidden && 'rotate-90')} />
-              Hidden Bots
-              <span className="font-normal text-fg-4">{sections.hidden.length}</span>
-            </button>
-            {showHidden && renderList(sections.hidden)}
-          </div>
-        )}
+        <BotCollection items={sections.hidden} compact={compact} searching={searching} kind="hidden" />
+        <BotCollection items={sections.archived} compact={compact} searching={searching} kind="archived" />
         {empty && !compact && (
           <p className="px-3 py-6 text-center text-[12.5px] text-fg-3">{query ? 'No matching specialists or groups' : 'No Bots yet. Create one to get started.'}</p>
         )}
@@ -223,6 +213,45 @@ export function Sidebar() {
   </>
 }
 
+function BotCollection({ items, compact, searching, kind }: {
+  items: SidebarItem[]
+  compact: boolean
+  searching: boolean
+  kind: 'hidden' | 'archived'
+}) {
+  const [open, setOpen] = useState(false)
+  if (!items.length) return null
+  const title = kind === 'hidden' ? 'Hidden Bots' : 'Archived bots'
+  const Icon = kind === 'hidden' ? EyeOff : Archive
+  const label = `${title} (${items.length})`
+  const listId = `sidebar-${kind}-bots`
+  const expanded = open || (searching && !compact)
+  return (
+    <section className="pt-3" aria-label={title}>
+      {searching && !compact ? (
+        <h2 className="px-2.5 pb-1 text-[12px] font-semibold text-fg-3">{label}</h2>
+      ) : (
+        <button
+          type="button"
+          onClick={() => setOpen((v) => !v)}
+          className={clsx('flex items-center gap-1 rounded-control text-[12px] font-semibold text-fg-3 hover:bg-hover hover:text-fg',
+            compact ? 'mx-auto size-11 justify-center' : 'h-8 w-full px-2')}
+          aria-label={label}
+          title={label}
+          aria-expanded={open}
+          aria-controls={listId}
+        >
+          <ChevronRight size={13} className={clsx('transition-transform', open && 'rotate-90')} aria-hidden="true" />
+          {compact ? <Icon size={16} aria-hidden="true" /> : <>{title} <span className="font-normal text-fg-4">{items.length}</span></>}
+        </button>
+      )}
+      <div id={listId} className={clsx(expanded ? 'flex flex-col' : 'hidden', compact && 'items-center gap-1')}>
+        {expanded && items.map(item => <SidebarRow key={item.key} item={item} compact={compact} />)}
+      </div>
+    </section>
+  )
+}
+
 function SidebarToggle({ compact }: { compact: boolean }) {
   return <IconButton icon={compact ? PanelLeftOpen : PanelLeftClose}
     label={`${compact ? 'Expand' : 'Collapse'} sidebar (${modKey}+B)`}
@@ -253,7 +282,7 @@ function Section({ title, compact, children }: { title: string; compact: boolean
   )
 }
 
-function ProjectRow({ project, compact }: { project: Project; compact: boolean }) {
+function ProjectRow({ project, label, compact }: { project: Project; label: string; compact: boolean }) {
   const route = useUi((s) => s.route)
   const active = route.kind === 'project' && route.id === project.id
   const open = () => navigate({ kind: 'project', id: project.id })
@@ -262,8 +291,8 @@ function ProjectRow({ project, compact }: { project: Project; compact: boolean }
       <button
         type="button"
         onClick={open}
-        title={project.name}
-        aria-label={project.name}
+        title={label}
+        aria-label={label}
         aria-current={active ? 'page' : undefined}
         className={clsx(
           'relative flex size-11 items-center justify-center rounded-control transition-[background-color,translate] duration-150 hover:-translate-y-[2px] hover:z-[1]',
@@ -278,6 +307,8 @@ function ProjectRow({ project, compact }: { project: Project; compact: boolean }
     <button
       type="button"
       onClick={open}
+      title={label}
+      aria-label={label}
       aria-current={active ? 'page' : undefined}
       className={clsx(
         'relative flex h-[34px] w-full items-center gap-2.5 rounded-control px-2.5 text-left transition-[background-color,translate] duration-150 hover:-translate-y-[2px] hover:z-[1]',
@@ -285,7 +316,8 @@ function ProjectRow({ project, compact }: { project: Project; compact: boolean }
       )}
     >
       <Folder size={15} className="shrink-0 text-fg-3" />
-      <span className="truncate text-ui font-medium text-fg">{project.name}</span>
+      <bdi className="truncate text-ui font-medium text-fg">{project.name}</bdi>
+      {label !== project.name && <span className="shrink-0 text-xs text-fg-3">{label.slice(project.name.length)}</span>}
     </button>
   )
 }

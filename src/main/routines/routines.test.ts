@@ -1,9 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Bot } from '@shared/domain'
 import { EVERY_MONTH } from '@shared/routines'
 import type { AutomatedRunResult, Runtime } from '../contracts'
 import { openStore, type PlatformStore } from '../store'
 import { fakeBus } from '../store/test-helpers'
+import * as acceptance from './acceptance'
 import { routineTools, toSchedule } from './routine-tools'
 import { CATCH_UP_WINDOW_MS, createRoutineService, WEBHOOK_RUNS_PER_HOUR, WebhookError } from './routines'
 
@@ -35,11 +38,13 @@ describe('routine service', () => {
   let bus: ReturnType<typeof fakeBus>
   let service: ReturnType<typeof createRoutineService>
 
+  let wake: (() => void) | undefined
   const make = () =>
-    createRoutineService({ store, runtime, bus, now: () => clock, setTimer: () => 1, clearTimer: () => {} })
+    createRoutineService({ store, runtime, bus, now: () => clock,
+      setTimer: fn => { wake = fn; return 1 }, clearTimer: () => { wake = undefined } })
 
   beforeEach(() => {
-    store = openStore(':memory:', { homeDir: '/tmp/faibots-test' })
+    store = openStore(':memory:', { homeDir: join(tmpdir(), 'faibots-test') })
     bot = store.bots.create({ name: 'Stark' })
     clock = at(7, 0)
     runtime = fakeRuntime()
@@ -47,6 +52,7 @@ describe('routine service', () => {
     service = make()
   })
   afterEach(async () => {
+    vi.restoreAllMocks()
     await service.shutdown()
     store.close()
   })
@@ -275,6 +281,73 @@ describe('routine service', () => {
     // Run now still works.
     service.runNow(r.id)
     expect(runtime.calls[0]!.via).toBe('manual')
+  })
+
+  describe.each(['paused', 'archived'] as const)('when the bot is %s', availability => {
+    it('refuses manual and authenticated webhook runs before recording data or using quota', async () => {
+      const r = service.save({ botId: bot.id, name: 'Hook', prompt: 'Read the event', schedule: { kind: 'manual' }, webhookEnabled: true })
+      const token = service.newWebhookToken(r.id)
+      const before = store.routines.get(r.id)
+      store.bots.update(bot.id, { availability })
+      const capture = vi.spyOn(acceptance, 'captureAcceptance')
+      expect(() => service.runNow(r.id)).toThrow(availability)
+      expect(() => service.triggerWebhook(r.id, 'wrong', '')).toThrow(expect.objectContaining({ status: 401 }))
+      for (let i = 0; i <= WEBHOOK_RUNS_PER_HOUR; i++) {
+        expect(() => service.triggerWebhook(r.id, token, 'Event details')).toThrow(expect.objectContaining({
+          status: 409, message: expect.not.stringContaining(bot.name)
+        }))
+      }
+      expect(capture).not.toHaveBeenCalled()
+      expect(runtime.calls).toHaveLength(0)
+      expect(service.runs({ routineId: r.id })).toEqual([])
+      expect(store.routines.get(r.id)).toEqual(before)
+      store.bots.update(bot.id, { availability: 'active' })
+      expect(service.triggerWebhook(r.id, token, 'New event').trigger).toBe('webhook')
+      runtime.calls[0]!.finish()
+      await service.idle()
+    })
+
+    it.each(['schedule', 'catch-up'] as const)('skips a one-time %s and rearms recurring work without replay', async trigger => {
+      const due = clock + 5 * MIN
+      const draft = { botId: bot.id, name: 'Task', prompt: 'Review the day' }
+      const once = service.save({ ...draft, schedule: { kind: 'once', at: due } })
+      const recurring = service.save({ ...draft, schedule: { kind: 'interval', everyMinutes: 5 } })
+      const peer = store.bots.create({ name: 'Sam' })
+      service.save({ ...draft, botId: peer.id, schedule: { kind: 'once', at: due } })
+      if (trigger === 'schedule') service.start()
+      store.bots.update(bot.id, { availability })
+      clock = due
+      if (trigger === 'schedule') wake!()
+      else service.start()
+      expect(runtime.calls.map(call => call.botId)).toEqual([peer.id])
+      expect(store.routines.get(once.id)?.nextRunAt).toBeUndefined()
+      expect(store.routines.get(once.id)?.lastRunAt).toBeUndefined()
+      expect(service.runs({ botId: bot.id })).toMatchObject([{
+        routineId: once.id, status: 'skipped', summary: expect.stringContaining(availability), trigger, endedAt: clock
+      }])
+      expect(store.routines.get(recurring.id)?.lastRunAt).toBeUndefined()
+      expect(store.routines.get(recurring.id)?.nextRunAt).toBe(due + 5 * MIN)
+      runtime.calls[0]!.finish()
+      await service.idle()
+      store.bots.update(bot.id, { availability: 'active' })
+      clock += 5 * MIN
+      wake!()
+      expect(runtime.calls.map(call => call.botId)).toEqual([peer.id, bot.id])
+      expect(service.runs({ routineId: once.id })).toHaveLength(1)
+      expect(service.runs({ routineId: recurring.id })[0]?.status).toBe('running')
+      runtime.calls[1]!.finish()
+      await service.idle()
+    })
+  })
+
+  it('retains the global pause reason even when the bot is inactive and catch-up is late', () => {
+    const r = service.save({ botId: bot.id, name: 'Review', prompt: 'Check the day', schedule: { kind: 'once', at: clock + MIN } })
+    store.settings.update({ background: { ...store.settings.get().background, routinesPaused: true } })
+    store.bots.update(bot.id, { availability: 'archived' })
+    clock += CATCH_UP_WINDOW_MS + 2 * MIN
+    service.start()
+    expect(service.runs({ routineId: r.id })).toMatchObject([{ status: 'skipped', summary: 'Skipped: scheduled runs were paused.' }])
+    expect(runtime.calls).toHaveLength(0)
   })
 
   it('maps a limited run to skipped with the reason', async () => {

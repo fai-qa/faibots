@@ -1,3 +1,5 @@
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { Bot, RoutineRun } from '@shared/domain'
 import type { AutomatedRunResult, Runtime } from '../contracts'
@@ -23,7 +25,7 @@ describe('explicit routine retry', () => {
     }
   } })
   beforeEach(() => {
-    store = openStore(':memory:', { homeDir: '/tmp/faibots-retry-test' })
+    store = openStore(':memory:', { homeDir: join(tmpdir(), 'faibots-retry-test') })
     bot = store.bots.create({ name: 'Worker' })
     calls = []
     service = make()
@@ -51,6 +53,24 @@ describe('explicit routine retry', () => {
     expect(() => store.db.prepare('update routine_runs set task_prompt = ? where id = ?').run('tampered', retry.id)).toThrow(/immutable/)
     complete({ status: 'done' }); await service.idle()
     expect(store.routines.getRun(retry.id)?.retryOfRunId).toBe(run.id)
+  })
+
+  it.each(['paused', 'archived'] as const)('blocks a new retry when %s and preserves an existing receipt', async availability => {
+    const { r, run } = await failed()
+    const before = store.routines.get(r.id)
+    store.bots.update(bot.id, { availability })
+    expect(() => service.retry(run.id, true)).toThrow(availability)
+    expect(store.routines.retryFor(run.id)).toBeUndefined()
+    expect(store.routines.getRun(run.id)).toEqual(run)
+    expect(store.routines.get(r.id)).toEqual(before)
+    expect(calls).toHaveLength(1)
+    store.bots.update(bot.id, { availability: 'active' })
+    const child = service.retry(run.id, true)
+    complete({ status: 'done' })
+    await service.idle()
+    store.bots.update(bot.id, { availability })
+    expect(service.retry(run.id, true)).toMatchObject({ id: child.id, status: 'done' })
+    expect(calls).toHaveLength(2)
   })
 
   it('returns one retry for duplicate requests, including after completion and service restart', async () => {

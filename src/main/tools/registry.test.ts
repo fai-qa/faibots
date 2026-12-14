@@ -4,6 +4,11 @@ import type { ToolContext, ToolDefinition, ToolRegistry } from '../contracts'
 import { openStore, type PlatformStore } from '../store'
 import { fakeBus } from '../store/test-helpers'
 import { createApprovalService } from './approvals'
+import { createSkillService } from '../skills/skills'
+import { skillTools } from './builtin/memory-skills'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { defineTool, textResult } from './define'
 import { createToolRegistry, MAX_RESULT_CHARS, truncateText, type McpToolSource } from './registry'
 import { z } from 'zod'
@@ -93,10 +98,66 @@ describe('ToolRegistry', () => {
   })
   afterEach(() => store.close())
 
+  it('refuses a replacement skill during review and cannot replay a private read after revocation', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'skill-gate-'))
+    try {
+      const skills = createSkillService({ dataDir: join(dir, 'data'), homeDir: dir, store, bus })
+      const [read] = skillTools({ skills })
+      registry.register(read!)
+      const skill = skills.save({ name: 'review', description: 'Analyze the draft', body: 'Original instructions' })
+      store.bots.update(bot.id, { skillIds: [skill.id], toolPermissions: { skill: 'ask' } })
+      const load = () => registry.execute('skill', { name: skill.name }, ctx({ actionId: 'same-read' }))
+      const pending = load()
+      expect(lastApproval().approval?.summary).toContain('review')
+      skills.save({ ...skill, body: 'Changed instructions' })
+      await answer('always')
+      expect(await pending).toMatchObject({ isError: true, outcome: 'denied' })
+      expect(store.bots.get(bot.id)?.toolPermissions.skill).toBe('ask')
+      store.bots.update(bot.id, { toolPermissions: { skill: 'always' } })
+      expect(JSON.stringify(await load())).toContain('Changed instructions')
+      store.bots.update(bot.id, { skillIds: [] })
+      const revoked = await load()
+      expect(revoked.isError).toBe(true)
+      expect(JSON.stringify(revoked)).not.toContain('Changed instructions')
+    } finally { rmSync(dir, { recursive: true, force: true }) }
+  })
+
+  it('binds an approved delete to the exact reviewed private instructions', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'skill-edit-'))
+    try {
+      const skills = createSkillService({ dataDir: join(dir, 'data'), homeDir: dir, store, bus })
+      registry.register(skillTools({ skills })[1]!)
+      const first = skills.save({ name: 'plans', description: 'Plan work', body: 'Old draft', ownerBotId: bot.id })
+      store.bots.update(bot.id, { toolPermissions: { update_skill: 'ask' } })
+      const pending = registry.execute('update_skill', { action: 'delete', name: 'plans' }, ctx())
+      expect(lastApproval().approval?.status).toBe('pending')
+      skills.delete(first.id)
+      const replacement = skills.save({ name: 'plans', description: 'Plan work', body: 'New draft', ownerBotId: bot.id })
+      await answer('allow_once')
+      expect(await pending).toMatchObject({ outcome: 'denied' })
+      expect(skills.get(replacement.id).body).toContain('New draft')
+    } finally { rmSync(dir, { recursive: true, force: true }) }
+  })
+
   it('rejects bad and duplicate names', () => {
     expect(() => registry.register(echo('free', 'always'))).toThrow(/already/)
     expect(() => registry.register(echo('has space', 'always'))).toThrow(/Invalid/)
     expect(() => registry.register(echo('mcp__x__y', 'always'))).toThrow(/reserved/)
+  })
+
+  it('does not dispatch or save an always grant for a folder replaced during approval', async () => {
+    let current = true
+    let ran = false
+    registry.register(echo('file_check', 'ask', {
+      execute: async () => { ran = true; return textResult('unexpected') }
+    }))
+    const pending = registry.execute('file_check', { text: 'work' }, ctx({ workspaceCurrent: () => current }))
+    expect(lastApproval().approval?.status).toBe('pending')
+    current = false
+    await answer('always')
+    expect(await pending).toMatchObject({ outcome: 'denied', refusedBeforeRun: true })
+    expect(ran).toBe(false)
+    expect((await registry.info(bot.id)).find(t => t.name === 'file_check')?.effectivePermission).toBe('ask')
   })
 
   it('reviews workspace writes, keeps read exceptions and respects existing denials', async () => {

@@ -42,7 +42,7 @@ describe('local plugin lifecycle', () => {
     const bus = fakeBus()
     skills = createSkillService({ dataDir: dir, homeDir: join(dir, 'home'), store, bus })
     mcp = createMcpHost({ db: store.db, store, bus, homeDir: dir, connector: connect })
-    plugins = createPluginService({ dataDir: dir, db: store.db, skills, mcp, bus })
+    plugins = createPluginService({ dataDir: dir, db: store.db, store, skills, mcp, bus })
   }
   const install = (manifest = bundle()) => plugins.apply(plugins.preview(JSON.stringify(manifest)).token)
   const skillFile = () => join(dir, 'skills/plugin-local-review-review/SKILL.md')
@@ -67,6 +67,53 @@ describe('local plugin lifecycle', () => {
     expect(connect).not.toHaveBeenCalled()
   })
 
+  it('keeps discovery passive, listing only metadata and the owner of each inactive connection', () => {
+    install()
+    const server = mcp.list()[0]!.server
+    expect(plugins.pendingActivation().get(server.id)).toEqual({ id: 'local-review', name: 'Local review' })
+    expect(plugins.directory()).toEqual([{
+      id: 'local-review', name: 'Local review', description: bundle().description, version: '1.0.0', active: false,
+      resources: expect.arrayContaining([
+        { kind: 'connector', name: server.name, serverId: server.id },
+        { kind: 'skill', name: 'plugin-local-review-review' }
+      ])
+    }])
+    expect(JSON.stringify(plugins.directory())).not.toMatch(/node|notes-mcp|list open questions/i)
+    plugins.apply(plugins.previewAction('local-review', 'activate').token)
+    expect(plugins.pendingActivation().size).toBe(0)
+    plugins.apply(plugins.previewAction('local-review', 'deactivate').token)
+    expect(plugins.pendingActivation().has(server.id)).toBe(true)
+    plugins.apply(plugins.previewAction('local-review', 'remove').token)
+    expect(plugins.directory()).toEqual([])
+    expect(plugins.pendingActivation().size).toBe(0)
+    expect(connect).not.toHaveBeenCalled()
+  })
+
+  it('binds activation to actual, current grants including inactive bots and explicit connections', () => {
+    install()
+    const { id, name } = mcp.list()[0]!.server
+    const all = store.bots.create({ name: 'Team', mcpServerIds: 'all' })
+    const chosen = store.bots.create({ name: 'Team', mcpServerIds: [id], availability: 'paused' })
+    const other = store.bots.create({ name: 'Other', mcpServerIds: [] })
+    const preview = plugins.previewAction('local-review', 'activate')
+    expect(preview.grants).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: all.id, all: true, connectors: [{ id, name }] }),
+      expect.objectContaining({ id: chosen.id, all: false, inactive: 'paused', connectors: [{ id, name }] })
+    ]))
+    expect(preview.grants?.some(b => b.id === other.id)).toBe(false)
+    store.bots.update(other.id, { mcpServerIds: 'all' })
+    // Changing a returned preview cannot rewrite the review kept by the host.
+    preview.grants = plugins.previewAction('local-review', 'activate').grants
+    expect(() => plugins.apply(preview.token)).toThrow(/Bot access changed/)
+    const current = plugins.previewAction('local-review', 'activate')
+    store.bots.update(all.id, { mcpServerIds: [id] })
+    expect(() => plugins.apply(current.token)).toThrow(/Bot access changed/)
+    expect(mcp.list()[0]!.server.enabled).toBe(false)
+    plugins.apply(plugins.previewAction('local-review', 'activate').token)
+    expect(mcp.list()[0]!.server.enabled).toBe(true)
+    expect(connect).not.toHaveBeenCalled()
+  })
+
   it('updates owned resources with stable connector identity, disables them, rejects downgrades and escalations', () => {
     install()
     const connectorId = mcp.list()[0]!.server.id
@@ -83,6 +130,45 @@ describe('local plugin lifecycle', () => {
       expect(preview.conflicts.length).toBeGreaterThan(0)
       expect(() => plugins.apply(preview.token)).toThrow('blocked')
     }
+  })
+
+  it('reviews and keeps local tool and instruction choices across activation without claiming them on removal', () => {
+    install()
+    const server = mcp.list()[0]!.server
+    const overrides = { disabledTools: ['write'], customInstructions: 'Read the chosen page.' }
+    mcp.save({ ...server, ...overrides })
+    const first = plugins.previewAction('local-review', 'activate')
+    expect(first.conflicts).toEqual([])
+    expect(first.warnings.join(' ')).toContain('write')
+    expect(first.warnings.join(' ')).toContain(overrides.customInstructions)
+    mcp.save({ ...server, ...overrides, enabled: true }) // switched on separately by an earlier release
+    expect(() => plugins.apply(first.token)).toThrow(/changed after the preview/)
+    const legacy = plugins.previewAction('local-review', 'activate')
+    expect(legacy.warnings.join(' ')).toContain('already on')
+    plugins.apply(legacy.token)
+    expect(mcp.list()[0]!.server).toMatchObject({ ...overrides, enabled: true })
+    plugins.apply(plugins.previewAction('local-review', 'deactivate').token)
+    expect(mcp.list()[0]!.server).toMatchObject({ ...overrides, enabled: false })
+    plugins.apply(plugins.previewAction('local-review', 'remove').token)
+    expect(mcp.list()[0]!.server).toMatchObject({ ...overrides, enabled: false })
+    expect(connect).not.toHaveBeenCalled()
+  })
+
+  it('can always turn off edited connectors, never enabling an altered command under the old review', () => {
+    install()
+    plugins.apply(plugins.previewAction('local-review', 'activate').token)
+    const original = mcp.list()[0]!.server
+    mcp.save({ ...original, args: ['different.mjs'] })
+    const remove = plugins.previewAction('local-review', 'remove')
+    expect(remove.warnings.join(' ')).toContain('stay enabled')
+    plugins.apply(plugins.previewAction('local-review', 'deactivate').token)
+    expect(mcp.list()[0]!.server).toMatchObject({ args: ['different.mjs'], enabled: false })
+    const preview = plugins.previewAction('local-review', 'activate')
+    expect(() => plugins.apply(preview.token)).toThrow(/different connection settings/)
+    mcp.save({ ...original, enabled: false })
+    plugins.apply(plugins.previewAction('local-review', 'activate').token)
+    expect(mcp.list()[0]!.server).toMatchObject({ args: original.args, enabled: true })
+    expect(connect).not.toHaveBeenCalled()
   })
 
   it('removes only unchanged owned resources and preserves unrelated settings, connectors and skills', () => {
@@ -163,6 +249,9 @@ describe('local plugin lifecycle', () => {
     const before = readFileSync(skillFile(), 'utf8'), after = 'Interrupted new contents'
     store.db.prepare('insert into plugin_file_journal(id,data) values (?,?)').run('crashed', JSON.stringify([{ path: 'skills/plugin-local-review-review/SKILL.md', before, after, directoryExisted: true }]))
     writeFileSync(skillFile(), after)
+    expect(() => plugins.directory()).toThrow(/recovery/i)
+    expect(readFileSync(skillFile(), 'utf8')).toBe(after)
+    expect(store.db.prepare('select id from plugin_file_journal').all()).toHaveLength(1)
     await mcp.shutdown(); store.close(); setup()
     expect(readFileSync(skillFile(), 'utf8')).toBe(before)
     expect(plugins.list()[0]!.version).toBe('1.0.0')

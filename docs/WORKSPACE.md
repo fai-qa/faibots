@@ -28,6 +28,12 @@ A pending approval shows the active permission mode. Select it to open **Setting
 
 To add public documentation, a work account or a plugin to that bot, follow [Connect your work apps](CONNECTIONS.md).
 
+## Find a bot’s files
+
+In **Settings → Workspace**, choose the bot, select **Copy path** and paste it into File Explorer. A folder appears when the bot first needs it. Existing folders may still have the original handle as their name. New folders have a stable identifier so another bot cannot inherit files by taking an old handle.
+
+Renaming a bot keeps its folder. Changing the workspace location leaves files in the previous location. Choose that location again to get back to them. Copy the path before deleting a bot if you need its files later. Deleting the bot leaves those files on disk. Keep using **Review actions** for sensitive work and check any request for access outside the bot’s folder.
+
 ## Arrange the sidebar
 
 Open **All modules** beside the Workspace heading. Toggle a pin or select a module name to open it. **Restore default pins** restores all eight workspace shortcuts. An unpinned module stays available through **All modules** or **Ctrl+K**. Pin choices are saved locally.
@@ -75,7 +81,9 @@ Use the **Workflows** menu to switch workflows, open templates or import a defin
 
 Select the **Run input** card on a saved canvas, then open **Trigger settings → Enable workflow webhook**. If the listener is off, select **Open webhook settings** and enable **Accept webhook calls**. Copy the **Workflow event URL** and use **Copy token** while the new token is displayed. Keep faibots open.
 
-Send a local HTTP `POST` to that URL. Supply `Authorization: Bearer <token>`, an `Idempotency-Key` for this event, and the run input as text or JSON. Repeating the same key and input within 24 hours returns the original run. Use a new key for a new event. Rotate the token in **Trigger settings** if you need a replacement. A paused workflow or the workspace’s **Pause all routines** setting prevents new workflow webhook runs.
+Send a local HTTP `POST` to that URL. Supply `Authorization: Bearer <token>`, an `Idempotency-Key` for this event, and the run input as text or JSON. Repeating the same key and input within 24 hours returns the original run. Use a new key for a new event. Rotate the token in **Trigger settings** if you need a replacement. Pausing a workflow blocks new webhook runs for that workflow.
+
+**Settings → Background & routines → Pause schedules and workflow webhooks** applies to all bots. It skips scheduled times, including one-time runs, and blocks new workflow events. An accepted event can still return its original receipt. Work already running continues. **Run now**, manual retries and configured routine webhooks remain available. To stop all incoming webhook calls, turn off **Accept webhook calls**. Turning it back on leaves the pause in place.
 
 ## Schedule a delivery review
 
@@ -106,6 +114,10 @@ A **Saved snapshot** keeps the figures last saved by you or a bot. To update a b
 ## Import data and publish a report
 
 Open **Dashboard → Import CSV** to paste data or choose a local file. Pick a category column and up to four numeric series. Choose how to combine repeated categories and filter rows before publishing a chart. Check the matched row count and per-series totals in the preview. Blank measurements stay unavailable. A local CSV import creates a saved chart with its source and transformation details.
+
+Check each column before using a total. For example, two sales can match your filters even if only one has a cost. The chart and report then show “Costs available for 1 of 2 rows.” A blank is excluded and a zero counts. Averages use individual rows. If a total would lose digits, adjust the filter or round the source values yourself. Review the filename and filter details before sharing. You can omit the filter values when you import.
+
+If a linked file fails to refresh, choose **Retry source** after correcting the file. You can still report the last saved values with a warning. If the chart or its refresh status changes during review, reopen the preview. Published reports keep their original values. For older imports without column counts, refresh the linked chart or import the original CSV again.
 
 Use the type filters or search by title to find cards. **Publish report** opens a page preview with the matching saved cards. Give the report a title, write an optional executive summary and choose the cards to include. **Publish to Library** freezes those values. Later dashboard edits leave that report intact. A bot can also publish its own saved cards from its current chat using the workspace permission prompt.
 

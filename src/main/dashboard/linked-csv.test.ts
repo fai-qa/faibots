@@ -95,6 +95,55 @@ it('retains the previous chart through missing, invalid, oversized or mismatched
   expect(restored.card?.linkedSource?.error).toBeUndefined()
 })
 
+it('keeps the last valid figures if a refresh would round away a cent and recomputes coverage on recovery', async () => {
+  const handlers = linked(), first = await create(handlers)
+  const ref = { id: first.id, updatedAt: first.updatedAt }
+  writeFileSync(file, 'Week,Market,Planned,Delivered\nOne,Doha,1e15,5\nOne,Doha,0.01,')
+  const failure = await handlers['dashboard:refresh-linked'](ref)
+  expect(failure).toMatchObject({ status: 'failed', message: expect.stringContaining('precision'), card: { ...ref, content: first.content } })
+  writeFileSync(file, 'Delivered,Market,Week,Planned\n0,Doha,One,12\n,Doha,One,3\n4,Oslo,One,80')
+  const updated = await handlers['dashboard:refresh-linked'](ref)
+  expect(updated).toMatchObject({ status: 'updated', card: { content: {
+    importInfo: { matchedRows: 2, inputRows: 3, observations: [2, 1] },
+    points: [{ label: 'One', value: 15 }], series: [{ name: 'Delivered', values: [0] }]
+  } } })
+  expect(updated.card?.linkedSource?.error).toBeUndefined()
+  expect(JSON.stringify(updated.card)).not.toMatch(/Doha|Oslo/)
+})
+
+it('adds counts once to an older link without rewriting prior snapshots', async () => {
+  const handlers = linked(), first = await create(handlers)
+  const ref = { id: first.id, updatedAt: first.updatedAt }
+  const reports = reportHandlers(db, bus)
+  db.prepare("update dashboard_cards set content=json_remove(content,'$.importInfo.observations') where id=?").run(first.id)
+  const saved = reports['reports:publish']({ requestId: crypto.randomUUID(), title: 'Before refresh', summary: '', cards: [ref] })
+  const updated = await handlers['dashboard:refresh-linked'](ref)
+  expect(updated).toMatchObject({ status: 'updated', card: { content: { importInfo: { observations: [3, 3] } } } })
+  expect((await handlers['dashboard:refresh-linked']({ ...ref, updatedAt: updated.card!.updatedAt })).status).toBe('unchanged')
+  expect(JSON.stringify(reports['reports:get']({ id: saved.id }))).not.toContain('observations')
+})
+
+it('requires review of the last saved values if a refresh failed even without a change to the revision', async () => {
+  const handlers = linked(), first = await create(handlers)
+  const ref = { id: first.id, updatedAt: first.updatedAt }
+  const reports = reportHandlers(db, bus)
+  const request = { requestId: crypto.randomUUID(), title: 'Dispatch', summary: '', cards: [ref] }
+  writeFileSync(file, 'Week,Market,Planned,Delivered\nOne,Doha,not-a-number,5')
+  expect((await handlers['dashboard:refresh-linked'](ref)).status).toBe('failed')
+  expect(() => reports['reports:publish'](request)).toThrow(/refresh/i)
+  const reviewed = { ...request, useLastSaved: [first.id] }
+  const saved = reports['reports:publish'](reviewed)
+  writeFileSync(file, original)
+  expect((await handlers['dashboard:refresh-linked'](ref)).status).toBe('unchanged')
+  expect(() => reports['reports:publish']({ ...reviewed, requestId: crypto.randomUUID() })).toThrow(/refresh/i)
+  expect(reports['reports:publish'](reviewed)).toEqual(saved) // retry returns the same snapshot
+  const snapshot = reports['reports:get']({ id: saved.id })
+  expect(snapshot.cards[0]).toMatchObject({ sourceUnavailable: true, content: first.content })
+  expect(JSON.stringify(snapshot)).not.toMatch(/not-a-number|Doha|number format/)
+  const current = reports['reports:publish']({ ...request, requestId: crypto.randomUUID() })
+  expect(reports['reports:get']({ id: current.id }).cards[0]).not.toHaveProperty('sourceUnavailable')
+})
+
 it('requires an exact, current picker token and never accepts a path in an IPC request', async () => {
   const handlers = linked()
   expect(await linkedCsvHandlers(db,bus,async()=>undefined)['dashboard:choose-csv'](undefined)).toBeNull()

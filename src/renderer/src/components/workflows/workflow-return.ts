@@ -31,9 +31,9 @@ export function rememberWorkflowReturn(value: WorkflowReturn, origin: WorkflowRo
   local.delete(value.key)
   local.set(value.key, { value, origin })
 }
-export function clearWorkflowReturn(key?: string) {
+export function clearWorkflowReturn(key?: string, submitted?: WorkflowDraft) {
   if (key === undefined) drafts.clear()
-  else currentDrafts().delete(key)
+  else if (!submitted || currentDrafts().get(key)?.value.draft === submitted) currentDrafts().delete(key)
 }
 
 export function readWorkflowReturn(route?: WorkflowRoute): WorkflowReturn | undefined {

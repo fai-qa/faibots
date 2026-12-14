@@ -63,6 +63,8 @@ The **Dashboard** can show fai’s open work briefs alongside saved client chart
 
 **Activity** shows stored work briefs, model turns, tool actions, assignments and routine runs. Filter by type, recorded status, tag or search text. **Open chat** takes you to the related conversation to review or stop current work.
 
+In **Threads → Task activity**, choose **Workflow runs**. Use **Review run** to inspect a waiting step or **Open run** to see its recorded result. Opening a run never starts it again. Check the saved name, version and short run reference. Each workflow keeps its latest 30 runs, including step tests. Deleting it removes those runs. Workflow runs appear only in global activity and do not have tags or pull request links.
+
 Cancelled work and unknown outcomes remain visible after reopening. An unknown outcome needs review before retrying the action. **Load older activity** pauses automatic refresh so older records stay in place; **Refresh** returns to the latest activity.
 
 Use **Manage tags** to create, rename, recolor or delete local tags. Use **Edit tags & links** on an activity to apply tags and add pull request references. Each reference can include an HTTPS URL, title, number and status. Status is maintained manually; faibots does not query the repository. Opening a reference opens its website.
@@ -83,13 +85,17 @@ In your direct chat with fai, select the microphone and choose **Enable voice**.
 
 1. Open **Meetings**, enter a title, and choose microphone, computer audio or both. Confirm that everyone has agreed to recording, then choose **Start recording**. Computer audio also requires a fresh capture confirmation.
 2. Choose **Stop recording** when finished. Leaving the tab stops recording too. One recording can run at a time, with a 25 MB limit. If computer audio is unavailable on the device, choose the microphone source.
-3. Select a saved recording. To transcribe it, choose an enabled transcription provider, enter its transcription model, and choose **Transcribe**. The confirmation identifies the provider and model before audio is sent. A local transcription server can be used when configured; the selected provider must support audio transcription.
+3. Select a saved recording. Choose an enabled provider that supports audio transcription, enter the model and choose **Transcribe**. Check the server and model before confirming. This sends the original audio, including words you might have removed from an earlier transcript. You can use a configured local transcription server. The voice button in chat has separate settings.
 4. Correct the transcript and choose **Save transcript revision**. You can also enter the transcript yourself. Write a summary manually, or choose a direct model connection under **Summary provider** and optionally enter a **Summary model**. The default is the bot’s chat model when that route is supported; Codex and Claude Code routes cannot draft meeting summaries. Choose **Draft summary** and review the actual provider and model before confirming the transcript transfer. This selection applies to the summary only and does not change the bot’s chat model. Missing or unsupported model setup is explained before submission; manual summaries remain available.
 5. Review the summary against the saved transcript and choose **Accept reviewed summary**. Select a project and choose **Save reviewed Page to project**. The Page includes the reviewed summary and transcript. Later edits require another review; an already saved Page keeps its original content.
 
+**Unsaved edits** stay with each recording when you switch tabs or recordings. Save before closing or reloading the window. **Discard edits** restores the saved text. When both fields have changed, **Reset transcript edits** keeps your summary edits. Saving a new transcript clears the saved summary and its approval. The summary text stays in this window for a fresh review. A recording holds up to 100 transcript revisions.
+
+If two providers have the same name and server, match their short references in **Settings → Models & providers**. Use **Edit** there to check the full address. After changing a provider or recording, check the latest details before confirming again. A new generated summary replaces the previous summary only on success and needs another review.
+
 Audio stays on this computer until you confirm transcription. **Cancel processing** keeps the local recording. After an interruption, reopen the saved recording and review its state before retrying.
 
-**Delete audio** removes the local audio while keeping the transcript and saved Pages. **Delete recording** removes the recording and its transcript; Pages already saved to projects remain. These controls do not retract data already sent to a provider.
+**Delete audio** keeps the transcript and saved Pages. **Delete recording** removes the audio, transcript, summary and unsaved edits. Deleting a bot removes all its recordings and notes. Copies already saved in projects remain. These controls cannot retract data already sent to a provider.
 
 ## Install local plugin bundles
 

@@ -14,6 +14,7 @@ import { createProjectContentRepo } from './project-content'
 import { createJourneyRunRepo, type JourneyRunRepo } from './journey-runs'
 import { createRoutineRepo } from './routines'
 import { createSettingsRepo, defaultSettings } from './settings'
+import { rememberWorkspaceOwners } from './workspaces'
 import { createTurnLogRepo } from './turns'
 import { createActionRepo } from './actions'
 
@@ -66,6 +67,12 @@ export function openStore(path: string, opts: { homeDir: string; userName?: stri
   const db = openDatabase(path)
   const listeners = new Set<(deletion: BotDeletion) => void>()
   const settings = createSettingsRepo(db, defaultSettings(opts.homeDir, opts.userName, opts.defaultWorkspaceRoot))
+  try {
+    rememberWorkspaceOwners(db, settings)
+  } catch (error) {
+    db.close()
+    throw error
+  }
 
   const projectSources = createProjectSourceRepo(db)
   const bots = createBotRepo(db, settings, (deletion) => {

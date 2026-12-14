@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { openStore, type PlatformStore } from '../store'
+import { workflowRepository } from '../workflows/repository'
 import { listActivity } from './activity'
 
 describe('persisted Activity', () => {
@@ -28,6 +29,17 @@ describe('persisted Activity', () => {
     store.routines.startRun({ botId: worker.id, routineId: routine.id, trigger: 'manual', status: 'cancelled', startedAt: 900, endedAt: 1000, conversationId: chat.id })
     return { chief, worker, chat }
   }
+
+  it('marks partial results and shows the new question in place of a superseded draft', () => {
+    fixture()
+    const summary = () => listActivity(store.db, { kind: 'work' }).records[0]?.summary
+    store.db.prepare("update chief_work set state='review', result='First attempt', partial=1").run()
+    expect(summary()).toBe('Partial result · First attempt')
+    store.db.prepare("update chief_work set state='needs_input', question='Which gate?'").run()
+    expect(summary()).toBe('Which gate?')
+    store.db.prepare("update chief_work set state='active'").run()
+    expect(summary()).not.toContain('First attempt')
+  })
 
   it('reads every existing record kind in a stable order without mutating or exposing action inputs', () => {
     fixture()
@@ -56,6 +68,65 @@ describe('persisted Activity', () => {
     for (const bad of [{ limit: 0 }, { limit: 101 }, { status: 'invented' }, { search: 'x'.repeat(201) }, { before: { at: -1, key: 'x' } }]) {
       expect(() => listActivity(store.db, bad as never)).toThrow()
     }
+  })
+
+  it('shows exact workflow runs only in global history without exposing the task or changing dashboard limits', () => {
+    const { worker } = fixture()
+    const dashboard = listActivity(store.db, { limit: 4 })
+    const scoped = listActivity(store.db, { botId: worker.id })
+    const repo = workflowRepository(store.db)
+    const steps = [{ id: 'check', kind: 'review', name: 'Private review title' }] as const
+    const first = repo.save({ name: 'تقرير الدوحة', steps: [...steps] })
+    const second = repo.save({ name: first.name, steps: [...steps] })
+    const run = repo.start(first, 'Private run input')
+    repo.persist({ ...run, status: 'completed', output: 'Private run output' })
+    const test = repo.start(first, 'Private test input', undefined, 'check')
+    repo.persist({ ...test, status: 'interrupted' })
+    const pending = repo.start(second, 'Private incoming request', { eventHash: 'event', payloadHash: 'payload' })
+    repo.persist({ ...pending, status: 'waiting' })
+    repo.save({ ...first, name: 'Later name' })
+    store.db.prepare('update workflow_runs set updated_at=1000').run()
+    const before = store.db.prepare('select total_changes() n').get()!.n
+    const all = { includeWorkflowRuns: true }
+    expect(listActivity(store.db, { limit: 4 })).toEqual(dashboard)
+    expect(listActivity(store.db, { ...all, botId: worker.id })).toEqual(scoped)
+    expect(listActivity(store.db, { kind: 'workflow', botId: worker.id }).records).toEqual([])
+    expect(listActivity(store.db, { ...all, tagId: 'any' }).records).toEqual([])
+    const page = listActivity(store.db, { ...all, search: 'الدوحة' })
+    expect(page.records).toHaveLength(3)
+    expect(JSON.stringify(page)).not.toMatch(/Private|Later name|payload/)
+    expect(page.records.find(row => row.id === run.id)).toMatchObject({
+      key: 'workflow:' + run.id, kind: 'workflow', title: first.name, status: 'completed',
+      workflow: { id: first.id, revision: 1, origin: 'manual' }
+    })
+    const attention = listActivity(store.db, { kind: 'workflow', status: 'attention' }).records
+    expect(attention).toHaveLength(2)
+    expect(attention.find(row => row.id === pending.id)).toMatchObject({ state: 'waiting', workflow: { id: second.id, origin: 'webhook' } })
+    expect(attention.find(row => row.id === test.id)).toMatchObject({ state: 'interrupted', workflow: { id: first.id, origin: 'test' } })
+    const head = listActivity(store.db, { ...all, limit: 2 })
+    const tail = listActivity(store.db, { ...all, before: head.before })
+    const complete = listActivity(store.db, all).records
+    expect([...head.records, ...tail.records]).toEqual(complete)
+    expect(complete).toHaveLength(8)
+    expect(store.db.prepare('select total_changes() n').get()!.n).toBe(before)
+  })
+
+  it('follows run status, retention and deletion without maintaining a second history', () => {
+    const repo = workflowRepository(store.db)
+    const flow = repo.save({ name: 'Dispatch', steps: [{ id: 'check', kind: 'review', name: 'Check' }] })
+    const history = () => listActivity(store.db, { kind: 'workflow' }).records
+    const first = repo.start(flow, 'Synthetic note')
+    for (const [state, status] of [
+      ['running', 'active'], ['cancelling', 'active'], ['failed', 'attention'], ['cancelled', 'cancelled']
+    ] as const) {
+      repo.persist({ ...first, status: state })
+      expect(history()[0]).toMatchObject({ id: first.id, state, status })
+    }
+    for (let i = 0; i < 30; i++) repo.persist({ ...repo.start(flow, ''), status: 'completed' })
+    expect(history()).toHaveLength(30)
+    expect(history().some(row => row.id === first.id)).toBe(false)
+    repo.remove(flow.id, flow.revision)
+    expect(history()).toEqual([])
   })
 
   it('preserves cancellation and unknown outcomes after closing and reopening the database', () => {

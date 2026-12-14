@@ -52,7 +52,7 @@ async function comparePixels(svg, png) {
 
 async function verifyVisualExport({ view, profile, chartTitle, click, fill, evaluate, invoke, screenshot }) {
   const { BrowserWindow, nativeImage } = require('electron')
-  async function download(button, file) {
+  async function download(button, file, title = file.startsWith('chart-') ? chartTitle : 'Delivery plan') {
     let state, suggested
     const target = join(profile, file)
     view.session.once('will-download', (_event, item) => {
@@ -63,7 +63,7 @@ async function verifyVisualExport({ view, profile, chartTitle, click, fill, eval
     await click('Export ' + button)
     await until(() => state, button + ' visual download')
     assert.equal(state, 'completed')
-    assert.equal(suggested, (file.startsWith('chart-') ? chartTitle : 'Delivery plan') + '.' + file.split('.').at(-1))
+    assert.equal(suggested, title + '.' + file.split('.').at(-1))
     return readFileSync(target)
   }
   const ready = () => until(() => evaluate(`(() => {
@@ -122,6 +122,32 @@ async function verifyVisualExport({ view, profile, chartTitle, click, fill, eval
   assert.deepEqual(nativeImage.createFromBuffer(Buffer.from(media[1])).getSize(), bitmap.getSize())
   const slide = Buffer.from(deck['ppt/slides/slide1.xml']).toString()
   assert(slide.includes('Prepare &amp; check') && slide.includes('Record acceptance'))
+  // The initial Arabic word belongs on the right. Compare the actual saved SVG
+  // geometry to the independently positioned Latin phrase inside the same title.
+  const mixedTitle = 'نتائج Doha Q4 — 98%، الملخص'
+  await fill('Visual title', mixedTitle)
+  await ready()
+  const bilingual = (await download('SVG', 'mixed.svg', mixedTitle)).toString('utf8')
+  assert(!/<script|<foreignObject|<image|<[^>]*\bhref=/i.test(bilingual))
+  const bounds = await evaluate(`(() => {
+    const root = new DOMParser().parseFromString(${JSON.stringify(bilingual)}, 'image/svg+xml').documentElement
+    const text = root.querySelector('text')
+    root.style.cssText = 'position:fixed;left:0;top:0;opacity:0;pointer-events:none'
+    document.body.appendChild(root)
+    try {
+      const box = text.getBBox()
+      const x = index => text.getStartPositionOfChar(index).x
+      return { text: text.textContent, left: box.x, right: box.x + box.width,
+        start: x(0), latin: x(text.textContent.indexOf('D')), end: x(text.textContent.length - 1) }
+    } finally { root.remove() }
+  })()`)
+  assert.equal(bounds.text, mixedTitle)
+  assert(bounds.start > bounds.latin && bounds.latin > bounds.end, 'Arabic reading order across the Latin phrase')
+  assert(bounds.left >= 60 && bounds.right <= 1540, 'RTL title stays inside the chart')
+  const arabicPng = await download('PNG', 'mixed.png', mixedTitle)
+  const arabicDeck = unzipSync(await download('PowerPoint', 'mixed.pptx', mixedTitle))
+  assert(Object.entries(arabicDeck).some(([name, bytes]) => name.startsWith('ppt/media/') && arabicPng.equals(bytes)))
+  await fill('Visual title', 'Delivery plan')
   await click('Timeline')
   await ready()
   await click('Enlarge')

@@ -8,6 +8,8 @@ import { Button } from '../ui/Button'
 import { Field, TextArea } from '../ui/Field'
 import { recordedInput } from './run-input'
 import { WorkflowTrigger } from './WorkflowTrigger'
+import { workflowParticipants } from '../../lib/workflow-participants'
+import { useData } from '../../store/data'
 
 const LABELS = { running: 'Running', waiting: 'Awaiting review', cancelling: 'Stopping', completed: 'Completed',
   failed: 'Failed', cancelled: 'Stopped', interrupted: 'Interrupted', pending: 'Pending', done: 'Done', skipped: 'Skipped' } as const
@@ -35,7 +37,7 @@ function RunDetail({ runId, updatedAt, changed }: { runId: string; updatedAt?: n
   return <section className="mt-3 space-y-3 rounded-xl border border-line bg-pane p-4" aria-label="Run details">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <div><h4 className="font-semibold text-fg" aria-live="polite">{LABELS[run.status]}</h4>
-        <p className="text-[12px] text-fg-3">{run.testStepId ? 'Step test' : run.via === 'webhook' ? 'Local webhook' : 'Manual start'} · Version {run.revision} · {new Date(run.startedAt).toLocaleString()}</p></div>
+        <p className="break-words text-[12px] text-fg-3"><bdi>{run.name}</bdi> · Version {run.revision} · {run.testStepId ? 'Step test' : run.via === 'webhook' ? 'Incoming event' : 'Manual run'} · {run.id.slice(0, 8)} · Started {new Date(run.startedAt).toLocaleString()}</p></div>
       {(run.status === 'running' || run.status === 'cancelling') && <Button size="sm" icon={Square} disabled={busy || run.status === 'cancelling'} onClick={() => void act(() => invoke('workflows:cancel', { runId }))}>Stop run</Button>}
     </div>
     {run.input && <details><summary className="cursor-pointer text-[12.5px] text-fg-2">Original input</summary><p className="max-h-48 overflow-auto whitespace-pre-wrap break-words py-2 text-[13px] selectable">{run.input}</p></details>}
@@ -67,9 +69,9 @@ function RunDetail({ runId, updatedAt, changed }: { runId: string; updatedAt?: n
 
 export type RunPanel = 'run' | 'history' | 'trigger'
 
-export function WorkflowRuns({ workflow, changed, panel, testStepId, openRunId, inspect }: {
+export function WorkflowRuns({ workflow, changed, panel, testStepId, openRunId, inspect, reviewRequired }: {
   workflow: Workflow; changed: (value: Workflow) => void; panel: RunPanel; testStepId?: string
-  openRunId?: string; inspect: (id: string) => void
+  openRunId?: string; inspect: (id: string) => void; reviewRequired?: boolean
 }) {
   const history = useAsync(() => invoke('workflows:runs', { id: workflow.id }), [workflow.id])
   const [input, setInput] = useState('')
@@ -79,6 +81,14 @@ export function WorkflowRuns({ workflow, changed, panel, testStepId, openRunId, 
   const active = recent.find(run => workflowIsActive(run.status))
   const previous = recent.find(run => !workflowIsActive(run.status) && (!run.testStepId || run.testStepId === testStepId))
   const testStep = workflow.steps.find(step => step.id === testStepId)
+  const bots = useData(s => s.botMap)
+  const providers = useData(s => s.providers)
+  const connections = useData(s => s.mcp)
+  const settings = useData(s => s.settings)
+  const steps = testStep ? [testStep] : workflow.steps
+  const participants = workflowParticipants(steps, { bots, providers, settings, connections })
+  const startBlocked = reviewRequired || workflow.paused || !history.data || !!history.error || !!active || busy ||
+    (!!testStepId && !testStep) || participants.some(p => p.mandatory && !!p.issue)
   useEffect(() => on('workflows:runs-changed', history.reload), [history.reload])
   useEffect(() => {
     const running = active && active.status !== 'waiting'
@@ -88,6 +98,7 @@ export function WorkflowRuns({ workflow, changed, panel, testStepId, openRunId, 
   }, [active?.id, active?.status, workflow.webhookEnabled, history.reload])
 
   async function start() {
+    if (startBlocked) return
     setBusy(true); setError('')
     try {
       const run = await invoke('workflows:start', { id: workflow.id, revision: workflow.revision, input,
@@ -129,6 +140,17 @@ export function WorkflowRuns({ workflow, changed, panel, testStepId, openRunId, 
     {picked && <RunDetail key={picked.id} runId={picked.id} updatedAt={picked.updatedAt} changed={history.reload}/>}
   </section>
   return <section className="space-y-3" aria-label="Start a run">
+    {participants.length > 0 && <div className="space-y-2 text-[12.5px] text-fg-2">
+      <p>Each step uses the assigned model and its usual permissions. Provider charges may apply.</p>
+      <ul className="divide-y divide-line-soft rounded-control border border-line px-2.5">
+        {participants.map(({ step, bot, route, tool, issue, mandatory }) => <li key={step.id} className="break-words py-2">
+          <bdi className="font-medium text-fg">{step.name}</bdi>{!mandatory && ' · Conditional'}
+          <div>{bot && <bdi>@{bot.handle} · </bdi>}{route}</div>
+          {tool && <div>Requires <bdi>{tool.connection} · {tool.name}</bdi></div>}
+          {issue && <p role="status" className="text-warn-fg">{issue}</p>}
+        </li>)}
+      </ul>
+    </div>}
     {testStep && <p className="text-[13px] text-fg-2">Test <strong>{testStep.name}</strong> with the input below. Only this step runs, with its usual permissions.</p>}
     <Field label={testStep ? 'Step input' : 'Run input'} hint={testStep ? 'Use the text this step would receive.' : 'Optional starting text for the workflow.'}>
       <TextArea value={input} disabled={busy} maxLength={WORKFLOW_TEXT_LIMIT} rows={5} placeholder="Paste a request or notes" onChange={e => setInput(e.target.value)} /></Field>
@@ -136,7 +158,8 @@ export function WorkflowRuns({ workflow, changed, panel, testStepId, openRunId, 
       {previous && <Button size="sm" disabled={busy} onClick={() => void useLastInput()}>Use last input</Button>}
       {recent.some(entry => entry.via === 'webhook' && !workflowIsActive(entry.status)) && <Button size="sm" disabled={busy} onClick={() => void useLastInput(true)}>Use last event</Button>}</div>
     {active && <Button size="sm" onClick={() => inspect(active.id)}>{active.status === 'waiting' ? 'Review active run' : 'View active run'}</Button>}
-    <Button variant="primary" icon={Play} disabled={workflow.paused || !history.data || !!active || busy} onClick={() => void start()}>{testStep ? 'Run this step' : 'Start run'}</Button>
+    <Button variant="primary" icon={Play} disabled={startBlocked} onClick={() => void start()}>{testStepId ? 'Run this step' : 'Start run'}</Button>
+    {testStepId && !testStep && <p role="status">This step was removed. Choose another step to test.</p>}
     {workflow.paused && <p role="status">Resume this workflow to start a run.</p>}
     {error && <p role="alert" className="text-danger-fg">{error}</p>}{failure}
   </section>

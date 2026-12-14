@@ -2,10 +2,11 @@ import { unified } from 'unified'
 import remarkParse from 'remark-parse'
 import remarkGfm from 'remark-gfm'
 import type { Nodes, RootContent } from 'mdast'
-import type { DashboardReport } from '@shared/dashboard-report'
+import { LAST_SAVED_NOTE, type DashboardReport } from '@shared/dashboard-report'
 import { checkedDocument, type ExportDocument, type ExportRow, type ExportRun, type ExportSection } from '@shared/export-document'
-import { maskShareCredentials } from '../../components/chat/chat-share'
-import { cardSeries, type ChartCard } from '../../components/insights/chart-model'
+import { parseCsv, tableDelimiter } from '@shared/dashboard-csv'
+import { maskShareCredentials, sensitiveTableCell } from '../../components/chat/chat-share'
+import { cardSeries, coverageNote, type ChartCard } from '../../components/insights/chart-model'
 import { officeText } from '../imageOffice'
 
 const parser = unified().use(remarkParse).use(remarkGfm)
@@ -31,9 +32,28 @@ export function cellValue(text: string): string | number {
   return Number(text)
 }
 
+/** Use the original cells. Converting to Markdown or chart data can lose pipes,
+ * line breaks, duplicate rows and leading zeros. Never infer executable formulas. */
+export function fromPastedTable(source: string): ExportDocument {
+  const { headers, rows } = parseCsv(source, tableDelimiter(source))
+  if (headers.length > 24 || rows.length >= 4000 || (rows.length + 1) * headers.length > 16_000)
+    throw new Error('Use up to 24 columns, 4,000 rows including the header and 16,000 cells in total.')
+  const cells = [headers, ...rows.map(row => row.cells)]
+  // Masking a delimited string could merge cells or remove a quote. Ask for
+  // cleaned input instead of silently changing a spreadsheet.
+  for (const row of cells) for (const cell of row) {
+    if (cell.length > 32_767) throw new Error('Use up to 32,767 characters per table cell.')
+    if (cell !== officeText(cell)) throw new Error('Remove unsupported control characters from the table.')
+    if (sensitiveTableCell(cell))
+      throw new Error('This table may contain a password or key. Remove sensitive fields before exporting.')
+  }
+  const table = [headers, ...rows.map(row => row.cells.map(cellValue))]
+  return checkedDocument({ title: 'faibots', sections: [{ heading: '', blocks: [{ kind: 'table', rows: table }] }] })
+}
+
 export function fromMarkdown(markdown: string): ExportDocument {
   if (!markdown.trim()) throw new Error('Add some text before exporting.')
-  if (markdown.length > 180_000) throw new Error('Choose fewer messages or save Markdown for this long draft.')
+  if (markdown.length > 180_000) throw new Error('Split your text or choose fewer messages. Use up to 180,000 characters per file.')
   const reviewed = maskShareCredentials(officeText(markdown))
   const tree = parser.parse(reviewed)
   const first = tree.children[0]
@@ -72,11 +92,11 @@ export function fromMarkdown(markdown: string): ExportDocument {
   return checkedDocument({ title, sections })
 }
 
-export function fromReport(report: DashboardReport, draw?: (chart: ChartCard) => string): ExportDocument {
+export function fromReport(report: DashboardReport, draw?: (chart: ChartCard, sourceUnavailable?: boolean) => string): ExportDocument {
   const sections: ExportSection[] = []
   const paragraph = (text: string) => ({ kind: 'paragraph' as const, runs: [{ text: officeText(text) }] })
   if (report.summary) sections.push({ heading: '', blocks: [paragraph(report.summary)] })
-  for (const { title, content } of report.cards) {
+  for (const { title, content, sourceUnavailable } of report.cards) {
     const section: ExportSection = { heading: officeText(title), blocks: [] }
     if (content.kind === 'note') section.blocks.push(paragraph(content.text))
     else if (content.kind === 'number') {
@@ -91,7 +111,10 @@ export function fromReport(report: DashboardReport, draw?: (chart: ChartCard) =>
       const info = content.importInfo
       const caption = info && officeText([info.source, info.matchedRows + ' of ' + info.inputRows + ' rows',
         info.aggregation + ' by ' + info.category, info.filter].filter(Boolean).join(' · '))
-      if (draw) section.blocks.push({ kind: 'figure', data: draw(content), caption })
+      if (draw) section.blocks.push({ kind: 'figure', data: draw(content, sourceUnavailable), caption })
+      if (sourceUnavailable) section.blocks.push(paragraph(LAST_SAVED_NOTE))
+      const coverage = coverageNote(content)
+      if (coverage) section.blocks.push(paragraph(coverage))
       section.blocks.push({ kind: 'table', rows })
       if (caption && !draw) section.blocks.push(paragraph(caption))
     }

@@ -10,6 +10,7 @@ import type { BotContextState, ToolContext, ToolDefinition, ToolResult } from '.
 import type { ResolvedRoute } from '../providers/provider-service'
 import type { SystemPrompt, ToolCallRequest } from '../providers/types'
 import type { TurnRecorder } from './turn-recorder'
+import { turnAccessIssue } from '../tools/selected-result'
 
 export interface EngineTurn {
   turnId: Id
@@ -28,6 +29,11 @@ export interface EngineTurn {
   upToSeq: number
   /** A project request, mission step or its delegated question runs with only its own input. */
   isolatedTrigger?: Entry
+  /** The one explicitly scoped user input eligible for this turn's history. */
+  currentRequestId?: Id
+  /** Revalidate at dispatch after any asynchronous engine setup or retry. */
+  verifySkills?: () => void
+  verifyConnections?: () => void
   /** Per-turn instructions for the end of the newest message ('' = none). */
   turnNote: string
   recorder: TurnRecorder
@@ -41,6 +47,13 @@ export interface EngineTurn {
   runTool(call: ToolCallRequest): Promise<ToolResult>
   /** Save engine state for the next turn (summary, engine session id). */
   saveContext(patch: Partial<Omit<BotContextState, 'conversationId' | 'botId'>>): void
+}
+
+export function verifyTurnInputs(turn: EngineTurn) {
+  const issue = turnAccessIssue(turn.toolContext)
+  if (issue) throw new Error(issue)
+  turn.verifySkills?.()
+  turn.verifyConnections?.()
 }
 
 export interface TurnEngine {

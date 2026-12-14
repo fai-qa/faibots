@@ -8,7 +8,7 @@ import type { AttachmentStore, Store } from '../contracts'
 import type { RuntimeProviders } from '../providers/provider-service'
 import type { StepEvents, StepResult, ToolSpec } from '../providers/types'
 import { KEEP_VERBATIM, needsCompaction, planCompaction, summarizeCovered } from './compaction'
-import { IncompleteTurnError, type TurnEngine } from './engine'
+import { IncompleteTurnError, verifyTurnInputs, type TurnEngine } from './engine'
 import { buildBotView, inOrdinaryPrompt, viewChars, withTurnNote } from './history'
 
 export const MAX_STEPS = 25
@@ -48,12 +48,15 @@ export function createNativeEngine(deps: NativeEngineDeps): TurnEngine {
     async run(turn) {
       const { bot, route, recorder, signal } = turn
       const incomplete = (message: string): never => { recorder.event(message); throw new IncompleteTurnError(message) }
-      const adapter = deps.providers.adapterFor(route.provider)
+      // Provider SDKs can retry or resume inside one step. Recheck each outgoing request.
+      const guarded = turn.toolContext.workspaceCurrent || turn.toolContext.selectedResultAvailable || turn.verifySkills || turn.verifyConnections ||
+        (turn.toolContext.projectScoped && turn.toolContext.grantsCurrent)
+      const adapter = deps.providers.adapterFor(route.provider, guarded ? () => verifyTurnInputs(turn) : undefined)
       const conversationId = turn.conversation.id
 
       let summary = turn.context.summary
       let entries = turn.isolatedTrigger ? [turn.isolatedTrigger] : deps.store.entries.since(conversationId, turn.context.summarizedUpToSeq)
-        .filter((e) => e.seq <= turn.upToSeq && inOrdinaryPrompt(e))
+        .filter((e) => e.seq <= turn.upToSeq && inOrdinaryPrompt(e, turn.currentRequestId))
       const view = () => buildBotView({ botId: bot.id, entries, summary, nameOf: turn.nameOf, loadImage })
       let messages = view()
 
@@ -68,6 +71,7 @@ export function createNativeEngine(deps: NativeEngineDeps): TurnEngine {
       const compact = async (keep: number): Promise<boolean> => {
         const plan = planCompaction(entries, keep)
         if (!plan) return false
+        verifyTurnInputs(turn)
         recorder.phase('thinking', 'Tidying up older messages')
         let covered = plan.upToSeq
         // The summary adapter returns text without a usage or price receipt.
@@ -103,7 +107,7 @@ export function createNativeEngine(deps: NativeEngineDeps): TurnEngine {
 
       // Compaction, before anything is sent.
       const promptChars =
-        turn.system.stable.length + turn.system.volatile.length + viewChars(messages) + JSON.stringify(tools).length
+        turn.system.stable.length + turn.system.volatile.length + turn.turnNote.length + viewChars(messages) + JSON.stringify(tools).length
       const failedAt = compactionFailedAt.get(`${conversationId}:${bot.id}`)
       const coolingDown = failedAt !== undefined && Date.now() - failedAt < COMPACTION_RETRY_MS
       if (!coolingDown && needsCompaction({ promptChars, contextWindow: info?.contextWindow, compactAt: deps.store.settings.get().compactAt })) {
@@ -112,6 +116,7 @@ export function createNativeEngine(deps: NativeEngineDeps): TurnEngine {
       }
 
       const start = () => {
+        verifyTurnInputs(turn)
         turn.disclose?.(tools.map(({ name }) => ({ name, exposedAs: name })), entries,
           ['Host tools outside the faibots catalog are unavailable on this route.'])
         return adapter.startTurn({
@@ -140,6 +145,8 @@ export function createNativeEngine(deps: NativeEngineDeps): TurnEngine {
           }
         }
         let result: StepResult
+        // A permission can change while a previous tool or approval is pending.
+        if (step > 0) verifyTurnInputs(turn)
         try {
           result = await modelTurn.step(events, signal)
         } catch (err) {

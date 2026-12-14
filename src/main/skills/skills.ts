@@ -105,8 +105,11 @@ export function createSkillService(deps: {
   const roots = (): Root[] => {
     const list: Root[] = [{ dir: libraryDir, source: 'library' }]
     if (existsSync(botSkillsDir)) {
+      // A forced exit during import can leave a directory after SQLite rolls back.
+      // Keep the files recoverable without publishing orphaned private instructions.
+      const owners = new Set(deps.store.bots.list().map(bot => bot.id))
       for (const entry of readdirSync(botSkillsDir, { withFileTypes: true })) {
-        if (entry.isDirectory()) list.push({ dir: join(botSkillsDir, entry.name), source: 'bot', ownerBotId: entry.name })
+        if (entry.isDirectory() && owners.has(entry.name)) list.push({ dir: join(botSkillsDir, entry.name), source: 'bot', ownerBotId: entry.name })
       }
     }
     for (const dir of externalDirs) list.push({ dir, source: 'external' })
@@ -156,9 +159,10 @@ export function createSkillService(deps: {
   }
 
   const visible = (bot: Bot): IndexedSkill[] => {
-    const own = [...index.values()].filter((s) => s.ownerBotId === bot.id)
-    const assigned = bot.skillIds.map((id) => index.get(id)).filter((s): s is IndexedSkill => !!s && s.ownerBotId !== bot.id)
-    return [...sortSkills(own), ...sortSkills(assigned)]
+    const assigned = new Set(bot.skillIds)
+    return sortSkills([...index.values()].filter((skill) =>
+      skill.source === 'bot' ? skill.ownerBotId === bot.id : assigned.has(skill.id)
+    ))
   }
 
   const forBot = (botId: Id) => {
@@ -196,18 +200,14 @@ export function createSkillService(deps: {
     if (touched) deps.bus.emit('bots:changed', { bots: deps.store.bots.list() })
   }
 
-  const assign = (botId: Id, ids: Id[]) => {
-    const bot = deps.store.bots.get(botId)
-    if (!bot) throw new Error('Bot not found')
-    const next = [...new Set([...bot.skillIds, ...ids])]
-    const own = [...index.values()].filter((s) => s.ownerBotId === botId).length
-    if (next.length + own > MAX_SKILLS_PER_BOT) throw new Error(`A bot can use at most ${MAX_SKILLS_PER_BOT} skills`)
-    deps.store.bots.update(botId, { skillIds: next })
-    deps.bus.emit('bots:changed', { bots: deps.store.bots.list() })
+  const lookup = (id: Id) => {
+    const skill = index.get(id)
+    if (skill?.ownerBotId && !deps.store.bots.get(skill.ownerBotId)) return
+    return skill
   }
 
   const get = (id: Id): SkillWithBody => {
-    const skill = index.get(id)
+    const skill = lookup(id)
     if (!skill) throw new Error('Skill not found')
     const file = findSkillMd(skill.dir)
     if (!file) throw new Error(`SKILL.md is missing from ${skill.dir}`)
@@ -230,7 +230,7 @@ export function createSkillService(deps: {
   }
 
   const removeDir = (dir: string) => {
-    // Never delete outside FaiBots's own skill folders.
+    // Never delete outside the app's own skill folders.
     if (!isInside(dir, libraryDir) && !isInside(dir, botSkillsDir)) throw new Error('Refusing to delete outside the skill library')
     rmSync(dir, { recursive: true, force: true })
   }
@@ -264,18 +264,24 @@ export function createSkillService(deps: {
     return out
   }
 
-  const importOne = (candidate: Candidate): IndexedSkill => {
+  const prepareImport = (candidate: Candidate) => {
     const text = readFileSync(candidate.file, 'utf8')
     if (!text.trim()) throw new Error('the file is empty')
     if (text.length > MAX_SKILL_CHARS) throw new Error(`it is over ${MAX_SKILL_CHARS} characters`)
     const { data, body } = parseSkillFile(text)
     if (!body.trim()) throw new Error('it has no instructions')
-    const name = uniqueName(importName(candidate.file, text), (n) => nameTaken(n, undefined))
+    const base = importName(candidate.file, text)
     const description = (
       stringField(data, 'description') ??
       firstParagraph(body) ??
       `Instructions imported from ${basename(candidate.file)}`
     ).slice(0, MAX_SKILL_DESCRIPTION)
+    return { candidate, base, description, body }
+  }
+
+  type ImportPlan = ReturnType<typeof prepareImport>
+  const importOne = ({ candidate, base, description, body }: ImportPlan): IndexedSkill => {
+    const name = uniqueName(base, (n) => nameTaken(n, undefined))
     const dir = newFolder(name, undefined)
     if (candidate.kind === 'folder') {
       // Bring the skill's resource files along, but not VCS or dependency folders.
@@ -291,16 +297,18 @@ export function createSkillService(deps: {
 
   return {
     list(botId) {
-      const skills = botId ? forBot(botId) : sortSkills([...index.values()])
-      return skills.map(publicSkill)
+      if (botId !== undefined) return forBot(botId).map(publicSkill)
+      const owners = new Set(deps.store.bots.list().map(bot => bot.id))
+      return sortSkills([...index.values()].filter(s => !s.ownerBotId || owners.has(s.ownerBotId))).map(publicSkill)
     },
 
     get,
 
     findForBot(botId, name) {
       const wanted = name.trim().toLowerCase()
-      const match = forBot(botId).find((s) => s.name.toLowerCase() === wanted)
-      return match ? get(match.id) : undefined
+      const matches = forBot(botId).filter((s) => s.name.toLowerCase() === wanted)
+      if (matches.length > 1) throw new Error(`Skill name "${wanted}" is ambiguous. Rename or unassign a duplicate in Skills.`)
+      return matches[0] ? get(matches[0].id) : undefined
     },
 
     save(input) {
@@ -309,7 +317,7 @@ export function createSkillService(deps: {
       const content = checkContent(input)
 
       if (input.id) {
-        const current = index.get(input.id)
+        const current = lookup(input.id)
         if (!current) throw new Error('Skill not found')
         if (current.readOnly) throw new Error('This skill is read-only; import it into the library to edit a copy')
         if (nameTaken(name, current.ownerBotId, current.id)) throw new Error(`A skill named "${name}" already exists`)
@@ -331,7 +339,7 @@ export function createSkillService(deps: {
     },
 
     delete(id) {
-      const skill = index.get(id)
+      const skill = lookup(id)
       if (!skill) return
       if (skill.readOnly) throw new Error(`This skill is read-only; remove it from ${skill.dir} instead`)
       removeDir(skill.dir)
@@ -341,8 +349,21 @@ export function createSkillService(deps: {
     },
 
     importFiles(paths, assignToBotId) {
+      const bot = assignToBotId === undefined ? undefined : deps.store.bots.get(assignToBotId)
+      if (assignToBotId !== undefined && !bot) throw new Error('Bot not found')
+      const assigned = new Set(bot?.skillIds)
+      const own = bot ? [...index.values()].filter((s) => s.ownerBotId === bot.id && !assigned.has(s.id)).length : 0
+      const remaining = MAX_SKILLS_PER_BOT - assigned.size - own
+      const pending: ImportPlan[] = []
       const imported: IndexedSkill[] = []
       const problems: string[] = []
+      const copy = (plan: ImportPlan) => {
+        try {
+          imported.push(importOne(plan))
+        } catch (err) {
+          problems.push(`${basename(plan.candidate.file)}: ${err instanceof Error ? err.message : String(err)}`)
+        }
+      }
       for (const path of paths) {
         let candidates: Candidate[]
         try {
@@ -353,16 +374,30 @@ export function createSkillService(deps: {
         }
         if (candidates.length === 0) problems.push(`${basename(path)}: no SKILL.md, .md or .txt files found`)
         for (const candidate of candidates) {
+          let plan: ImportPlan
           try {
-            imported.push(importOne(candidate))
+            plan = prepareImport(candidate)
           } catch (err) {
             problems.push(`${basename(candidate.file)}: ${err instanceof Error ? err.message : String(err)}`)
+            continue
+          }
+          // Check the whole assignment before copying. Library-only imports can stream.
+          if (bot) {
+            if (pending.length >= remaining) throw new Error(`A bot can use at most ${MAX_SKILLS_PER_BOT} skills`)
+            pending.push(plan)
+          } else {
+            copy(plan)
           }
         }
       }
+      for (const plan of pending) copy(plan)
       if (imported.length === 0 && problems.length > 0) throw new Error(`Nothing imported. ${problems.join('; ')}`)
       if (problems.length > 0) console.warn('[skills] some files were skipped:', problems.join('; '))
-      if (assignToBotId && imported.length > 0) assign(assignToBotId, imported.map((s) => s.id))
+      if (bot && imported.length > 0) {
+        for (const skill of imported) assigned.add(skill.id)
+        deps.store.bots.update(bot.id, { skillIds: [...assigned] })
+        deps.bus.emit('bots:changed', { bots: deps.store.bots.list() })
+      }
       if (imported.length > 0) changed()
       return imported.map(publicSkill)
     },
@@ -402,12 +437,12 @@ export function createSkillService(deps: {
     deleteOwnedBy(botId) {
       const owned = [...index.values()].filter((s) => s.ownerBotId === botId)
       const dir = join(botSkillsDir, botId)
-      if (existsSync(dir)) removeDir(dir)
       for (const skill of owned) index.delete(skill.id)
       if (owned.length > 0) {
         unassign(new Set(owned.map((s) => s.id)))
         changed()
       }
+      if (existsSync(dir)) removeDir(dir)
     },
 
     dirsForBot: (botId) => forBot(botId).map((s) => s.dir)

@@ -11,9 +11,16 @@ import { prepareNoteReader, revisionText } from '../attachments/project-reads'
 type Handlers = { [C in keyof ContentInvoke]: (req: ContentInvoke[C]['req']) =>
   C extends 'content:read-source' ? Promise<ContentInvoke[C]['res']> : ContentInvoke[C]['res'] }
 
+// Project mutations commit before notification. A closing window must not make
+// a successful save look like a failure or prevent other views from refreshing.
+export function notifyProject(s: Services, projectId: Id) {
+  try { s.bus.emit('journey:changed', { projectId }) }
+  catch { console.warn('[projects] Saved changes. Could not notify the window.') }
+}
+
 export function projectContentHandlers(s: Services, store: PlatformStore): Handlers {
   const workPages = acceptedWorkPages(store, s)
-  const changed = (projectId: Id) => s.bus.emit('journey:changed', { projectId })
+  const changed = (projectId: Id) => notifyProject(s, projectId)
   const refreshGrants = (itemId: Id) => {
     for (const row of store.db.prepare('select project_id from library_access where item_id=?').all(itemId))
       changed(String(row.project_id))
@@ -62,19 +69,23 @@ export function projectContentHandlers(s: Services, store: PlatformStore): Handl
       changed(targetProjectId)
       changed(projectId)
     },
-    'content:revise': ({ projectId, itemId, path }) => {
-      if (
-        !store.projectContent
-          .library(projectId)
-          .some((i) => i.itemId === itemId && i.ownerProjectId === projectId && i.readable)
-      )
+    'content:revise': ({ projectId, itemId, path, expectedSourceId, reviewedProjects }) => {
+      const item = store.projectContent.library(projectId).find(i => i.itemId === itemId)
+      if (!item || item.ownerProjectId !== projectId || !item.readable)
         throw new Error('Only the owning project can revise an accessible source.')
+      // Access follows the entire item, even for projects that have not selected
+      // it for missions. Verify the full audience before copying anything.
+      const reviewed = Array.isArray(reviewedProjects) ? new Set(reviewedProjects) : undefined
+      if (item.source.id !== expectedSourceId || !reviewed || reviewed.size !== reviewedProjects.length ||
+        reviewed.size !== item.sharedWith.length || item.sharedWith.some(id => !reviewed.has(id))) {
+        throw new Error('The current revision or shared projects changed. Review the source again before adding a file.')
+      }
       createSnapshotService({
         attachments: s.attachments,
         projects: store.projects,
         projectSources: store.projectSources
       }).attach(projectId, [path], itemId)
-      refreshGrants(itemId)
+      for (const id of [projectId, ...item.sharedWith]) changed(id)
     },
     'content:read-source': async ({ projectId, sourceId }) => {
       const pin = store.projectContent.pin(projectId, sourceId)

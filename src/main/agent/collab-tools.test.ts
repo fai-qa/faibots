@@ -16,6 +16,44 @@ describe('send_to_agent', () => {
     h.cleanup()
   })
 
+  it('distinguishes a group mention from a shorter specialist handle at review and dispatch', async () => {
+    const lead = h.bot('Analyst Pro', { handle: 'analystpro' })
+    const writer = h.bot('Writer')
+    const specialist = h.bot('Analyst')
+    const group = h.group([lead, writer], { turnPolicy: 'mentions' })
+    h.engine.script('analyst', api => api.say('A separate answer'))
+    const results: ToolResult[] = []
+    h.engine.script('analystpro', async api => {
+      results.push(await api.tool('send_to_agent', { to: specialist.id, message: 'Check it' }))
+      api.say('Done')
+    })
+    for (const mention of ['@AnalystPro', '@Analyst Pro']) {
+      await h.runtime.send({ conversationId: group.id, text: mention + ' check', attachmentPaths: [],
+        mentions: [lead.id], mentionsEveryone: false, clientNonce: mention })
+      await h.runtime.idle()
+    }
+    expect(results.map(text)).toEqual([expect.stringContaining('A separate answer'), expect.stringContaining('A separate answer')])
+  })
+
+  it.each(['@ANALYST,', '“@Analyst”', '@Analyst'])('keeps the handoff guard for %s including quoted and ambiguous names', async reference => {
+    const lead = h.bot('Editor'), writer = h.bot('Writer'), specialist = h.bot('Analyst')
+    if (reference === '@Analyst') {
+      h.services.store.bots.update(specialist.id, { handle: 'numbers' })
+      h.bot('Analyst', { handle: 'words' })
+    }
+    const group = h.group([lead, writer], { turnPolicy: 'mentions' })
+    let result: ToolResult | undefined
+    h.engine.script('editor', async api => {
+      result = await api.tool('send_to_agent', { to: specialist.id, message: 'Check it' })
+      api.say('Done')
+    })
+    await h.runtime.send({ conversationId: group.id, text: '@Editor ask ' + reference + ' please.', attachmentPaths: [],
+      mentions: [lead.id], mentionsEveryone: false, clientNonce: 'named-specialist' })
+    await h.runtime.idle()
+    expect(result).toMatchObject({ isError: true, refusedBeforeRun: true })
+    expect(h.engine.turns.map(turn => turn.botId)).toEqual([lead.id])
+  })
+
   it('opens an exchange, runs the other bot there and returns its reply', async () => {
     const writer = h.bot('Writer')
     const researcher = h.bot('Researcher', { description: 'Finds sources' })

@@ -1,6 +1,7 @@
 // Exercise the production Electron window and IPC with a deterministic loopback provider.
 const assert = require('node:assert/strict')
 const { useProfile, finishSmoke, runElectron } = require('./fixtures/windows-electron.cjs')
+const profileName = require('./fixtures/profile-name.cjs')
 const { createHash } = require('node:crypto')
 const { mkdirSync, mkdtempSync, readFileSync, writeFileSync } = require('node:fs')
 const { createServer } = require('node:http')
@@ -35,15 +36,35 @@ function fixtureResponse(messages) {
   const prompt = textOf(messages[promptIndex])
   const result = messages.slice(promptIndex + 1).findLast((message) => message.role === 'tool')
 
-  if (prompt.includes('Plan the pickup note.') || prompt.includes('Answer for work')) {
+  if (prompt.includes('Use my saved name.')) {
+    assert.match(prompt, /\[Sample Editor\]/)
+    return 'First check passed.'
+  }
+  if (prompt.includes('Do another check.')) {
+    assert.match(prompt, /\[User\]/)
+    assert.doesNotMatch(JSON.stringify(messages), /Sample Editor|Changed Editor|faibots-desktop-/)
+    return 'Second check passed.'
+  }
+
+  if (prompt.includes('Plan the pickup note.') || prompt.includes('Requested change for work') || prompt.includes('Answer for work')) {
     const answering = prompt.includes('Answer for work')
+    const change = prompt.includes('Requested change for work')
     if (!result) return {name:'plan_work',arguments:{objective:'Arrange pickup',deliverable:'Pickup note',checks:'Verify the gate'}}
     if (result.tool_call_id === 'call_plan_work') {
       const brief = JSON.parse(textOf(result))
+      if (!answering && !change) return { name: 'review_work', arguments: {
+        id: brief.id, revision: brief.revision, action: 'result', partial: true,
+        text: 'Provisional instruction. The gate is unknown.',
+        evidenceEntryIds: [brief.userEntryId, brief.userEntryId]
+      } }
       return {name:'review_work',arguments:{id:brief.id,revision:brief.revision,action:answering?'result':'question',
         text:answering?'Meet at Gate 4.':'Which pickup gate?',...(answering?{}:{choices:['Gate 2','Gate 4']})}}
     }
-    return answering ? 'Your pickup note is ready.' : 'Please choose a gate.'
+    return answering ? 'Your pickup note is ready.' : change ? 'Please choose a gate.' : 'The note needs a gate.'
+  }
+  if (prompt.includes(chatQuestion) || prompt.includes(chiefQuestion)) {
+    assert(!JSON.stringify(messages).includes('faibots-desktop-'), 'Ordinary chat sent the local profile path')
+    assert.match(textOf(messages[promptIndex]), /\[User\]/)
   }
   if (prompt.includes(chatQuestion)) return chatAnswer
   if (prompt.includes(chiefQuestion)) return chiefAnswer
@@ -167,6 +188,7 @@ async function checkDirectChat(invoke, window, mode, profile, baseUrl) {
   const chief = await primaryFai(invoke)
   await waitForWindow(evaluate, `Boolean(document.querySelector('main textarea[aria-label="Message fai"]'))`, 'the fai conversation on startup')
   if (mode === 'chat') {
+    assert.equal((await invoke('settings:get')).userName, '', 'The app must not prefill the Windows account')
     const work = await invoke('conv:open-dm', { botId: chief.id })
     const last = Date.now() - 65_000
     const state = { botId: chief.id, conversationId: work.id, phase: 'tool', activity: 'Checking the fixture', updatedAt: last }
@@ -187,6 +209,7 @@ async function checkDirectChat(invoke, window, mode, profile, baseUrl) {
   await waitForWindow(evaluate, `document.querySelector('main')?.innerText.includes(${JSON.stringify(chiefAnswer)})`, 'the saved fai reply on screen')
   const editorChat = await checkChatHistory(invoke, mode, editor, chatQuestion, chatAnswer)
   const proof = { chiefChat, editorChat }
+  await profileName(window, invoke, waitForWindow, mode === 'chat', chiefChat.conversationId)
   if (mode === 'chat') {
     await waitForWindow(evaluate, `Boolean(document.querySelector('button[aria-label="Open Editor"]'))`, 'the editor sidebar button')
     await evaluate(`document.querySelector('button[aria-label="Open Editor"]').click()`)
@@ -212,14 +235,33 @@ async function checkWorkBrief(invoke, window, mode, profile, baseUrl) {
   const dm = await invoke('conv:open-dm', {botId: chief.id})
   const query = {conversationId: dm.id}
   const panel = 'aside[aria-label="Work in this chat"]'
+  const attachmentText = 'Gate confirmation pending.'
+  const press = async label => {
+    const choice = `[...document.querySelectorAll('${panel} button')].find(b => b.textContent.trim() === ${JSON.stringify(label)} && !b.disabled)`
+    await waitForWindow(evaluate, `!!${choice}`, label)
+    await evaluate(`${choice}.click()`)
+  }
   const contains = (value) => `document.querySelector(${JSON.stringify(panel)})?.innerText.includes(${JSON.stringify(value)})`
   if (mode === 'brief') {
     const model = await configureModel(invoke,profile,baseUrl)
     await invoke('bots:update', {id: chief.id, patch: {model}})
-    await invoke('conv:send', {...query, text:'Plan the pickup note.', clientNonce:'pickup', mentions:[],mentionsEveryone:false,attachmentPaths:[]})
+    const path = join(profile, 'pickup.txt')
+    writeFileSync(path, attachmentText)
+    await invoke('conv:send', {...query, text:'Plan the pickup note.', clientNonce:'pickup', mentions:[],mentionsEveryone:false,attachmentPaths:[path]})
+    await waitForWindow(evaluate, contains('Accept partial result'), 'partial result')
+    await waitForWindow(evaluate, contains('Only the original request is linked'), 'unique evidence count')
+    const changes = 'textarea[aria-label="Requested changes"]'
+    await evaluate(`document.querySelector('${changes}').focus()`)
+    await window.webContents.insertText('Ask me to confirm the gate.')
+    const request = `[...document.querySelectorAll('button')].find(b => b.textContent === 'Request changes' && !b.disabled)`
+    await waitForWindow(evaluate, `!!${request}`, 'editing the requested change')
+    await evaluate(`${request}.click()`)
     await waitForWindow(evaluate, contains('Which pickup gate?'), 'the owner question')
     const [brief] = await invoke('work:list',query)
     assert.equal(brief.state,'needs_input')
+    assert.equal(brief.partial, true)
+    assert.deepEqual(brief.evidenceIds, [brief.userEntryId])
+    assert.equal(await evaluate(contains('Provisional instruction.')), false, 'The new question must not present the superseded partial result as complete.')
     writeFileSync(join(profile,'brief-id.txt'),brief.id)
   } else if (mode === 'brief-answer') {
     await waitForWindow(evaluate,contains('Which pickup gate?'),'the recovered owner question')
@@ -229,6 +271,24 @@ async function checkWorkBrief(invoke, window, mode, profile, baseUrl) {
     await waitForWindow(evaluate, `[...document.querySelectorAll('button')].some(b=>b.textContent==='Send answer' && !b.disabled)`, 'the answer button')
     await evaluate(`[...document.querySelectorAll('button')].find(b=>b.textContent==='Send answer').click()`)
     await waitForWindow(evaluate,contains('Meet at Gate 4.'),'the pickup note')
+    await press('Check inputs')
+    await waitForWindow(evaluate, contains('1 attachment'), 'a fresh input check')
+    const { dataDir } = await invoke('app:info')
+    const stored = join(dataDir, 'attachments', hash(attachmentText).slice(0, 16) + '-pickup.txt')
+    assert(stored.startsWith(profile + require('node:path').sep))
+    assert.equal(readFileSync(stored, 'utf8'), attachmentText)
+    writeFileSync(stored, attachmentText.replace('Gate', 'Time'))
+    await press('Accept result')
+    await waitForWindow(evaluate, contains('Accept result anyway'), 'a warning after the file changed')
+    await waitForWindow(evaluate, `document.activeElement?.textContent === 'Go back'`, 'focus on the safe option')
+    const [review] = await invoke('work:list', query)
+    assert(!await evaluate(`document.querySelector('main').innerText.includes(${JSON.stringify(review.id)})`))
+    assert.equal((await invoke('work:list',query))[0].state, 'review')
+    assert(!await evaluate(contains('available at last check')))
+    await press('Go back')
+    writeFileSync(stored, attachmentText)
+    await press('Check inputs')
+    await waitForWindow(evaluate, contains('1 attachment'), 'the restored file')
     await evaluate(`[...document.querySelectorAll('button')].find(b=>b.textContent==='Accept result').click()`)
     await waitForWindow(evaluate,contains('Accepted'),'the owner acceptance')
   } else {
@@ -238,7 +298,10 @@ async function checkWorkBrief(invoke, window, mode, profile, baseUrl) {
     assert.equal(briefs[0].id,readFileSync(join(profile,'brief-id.txt'),'utf8'))
     assert.equal(briefs[0].state,'accepted')
     const {entries} = await invoke('conv:entries',query)
-    assert.equal(entries.filter(entry=>entry.clientNonce?.startsWith('work-')).length,1)
+    const decisions = entries.filter(entry=>entry.clientNonce?.startsWith('work-'))
+    assert.equal(decisions.length,2)
+    assert.equal(decisions.filter(e => e.text.includes('Requested change for work')).length,1)
+    assert.equal(decisions.filter(e => e.text.includes('Answer for work')).length,1)
   }
   console.log(`Windows ${release()}, Electron ${process.versions.electron}: ${mode} passed for the same work brief.`)
 }

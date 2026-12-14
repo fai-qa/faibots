@@ -9,6 +9,7 @@ import type { BrowserWindow } from 'electron'
 import type { Services } from '../contracts'
 import { createAttachmentStore } from '../attachments/attachments'
 import { MAX_NOTE_BYTES } from '../attachments/snapshots'
+import { workflowRepository } from '../workflows/repository'
 import { openStore, type PlatformStore } from '../store'
 
 const sha = (text: string) => createHash('sha256').update(text).digest('hex')
@@ -30,6 +31,65 @@ function testWindow(): BrowserWindow {
 }
 
 describe('IPC handlers', () => {
+  it('starts manual specialists without discovery access and preserves explicit grants', async () => {
+    const store = openStore(':memory:', { homeDir: tmpdir() })
+    try {
+      const previous = store.bots.create({ name: 'Existing', mcpServerIds: 'all' })
+      const api = buildHandlers({ store, bus: { emit: vi.fn() } } as unknown as Services, () => null)
+      const manual = await api['bots:create']({ name: 'Manual' })
+      const scoped = await api['bots:create']({ name: 'Scoped', mcpServerIds: ['connector-a'] })
+      const broad = await api['bots:create']({ name: 'All', mcpServerIds: 'all' })
+      expect(store.bots.get(manual.id)?.mcpServerIds).toEqual([])
+      expect(store.bots.get(scoped.id)?.mcpServerIds).toEqual(['connector-a'])
+      expect(store.bots.get(broad.id)?.mcpServerIds).toBe('all')
+      expect(store.bots.get(previous.id)?.mcpServerIds).toBe('all')
+    } finally { store.close() }
+  })
+
+  it('keeps folder ownership out of settings edits and looks up folders by existing bot id', async () => {
+    const store = openStore(':memory:', { homeDir: tmpdir() })
+    try {
+      const api = buildHandlers({ store } as unknown as Services, () => null)
+      const bot = store.bots.create({ name: 'Reports' })
+      const folder = await api['bots:workspace']({ id: bot.id })
+      const owners = store.settings.get().workspaceOrigins!
+      await expect(api['settings:update']({ workspaceOrigins: { ...owners, handles: { [bot.id]: 'somebody-else' } } })).rejects.toThrow(/ownership/)
+      await expect(api['settings:update']({ workspaceRoot: '..' })).rejects.toThrow(/full path/)
+      expect(await api['bots:workspace']({ id: bot.id })).toBe(folder)
+      expect(() => api['bots:workspace']({ id: 'missing' })).toThrow(/not found/)
+    } finally { store.close() }
+  })
+
+  it('prevents forged marketplace origins in general settings', async () => {
+    const store = openStore(':memory:', { homeDir: tmpdir() })
+    try {
+      const api = buildHandlers({ store } as unknown as Services, () => null)
+      await expect(api['settings:update']({ marketplaceOrigins: {} })).rejects.toThrow(/marketplace origin/)
+      expect(store.settings.get().marketplaceOrigins).toBeUndefined()
+    } finally { store.close() }
+  })
+
+  it('never grants unselected recipe connections and refreshes imported routines', async () => {
+    const store = openStore(':memory:', { homeDir: tmpdir() })
+    try {
+      const bot = store.bots.create({ name: 'Test importer' })
+      const emit = vi.fn()
+      const importRecipe = vi.fn(() => bot)
+      const api = buildHandlers({ store, bus: { emit }, recipes: { importRecipe }, marketplace: { importRecipe } } as unknown as Services, () => null)
+      await api['bots:import-recipe']({ recipe: {} })
+      expect(importRecipe).toHaveBeenCalledWith({}, { connectorNames: [] })
+      for (const action of [
+        () => api['bots:import-recipe']({ recipe: {}, options: { includeRoutines: true } }),
+        () => api['marketplace:import']({ token: 'reviewed', options: { includeRoutines: true } })
+      ]) {
+        emit.mockClear()
+        await action()
+        expect(importRecipe).toHaveBeenLastCalledWith(expect.anything(), { includeRoutines: true, connectorNames: [] })
+        expect(emit).toHaveBeenCalledWith('routines:changed', { botId: bot.id })
+      }
+    } finally { store.close() }
+  })
+
   it('preserves the newest model choice when an older catalog check finishes later', async () => {
     const store = openStore(':memory:', { homeDir: tmpdir() })
     try {
@@ -66,6 +126,37 @@ describe('IPC handlers', () => {
     }
   })
 
+  it('applies only the edited background fields to the latest stored settings and pushes the complete state', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'faibots-controls-'))
+    const open = () => openStore(join(dir, 'test.db'), { homeDir: dir })
+    let store = open()
+    try {
+      const emit = vi.fn()
+      const save = buildHandlers({ store, bus: { emit } } as unknown as Services, () => null)['settings:update']
+      const initial = store.settings.get().background
+      // The tray changes the workspace pause while the preferences view is open.
+      store.settings.update({ background: { ...initial, routinesPaused: true } })
+      const saved = await save({ background: { activityPreviews: false } })
+      expect(saved.background).toEqual({ ...initial, activityPreviews: false, routinesPaused: true })
+      expect(emit).toHaveBeenLastCalledWith('settings:changed', { settings: saved })
+      await save({ webhooks: { port: 46291 } })
+      await save({ webhooks: { enabled: false } })
+      await expect(save({ background: { routinesPaused: 0 as never } })).rejects.toThrow(/background/i)
+      await expect(save({ background: { extra: true } as never })).rejects.toThrow(/background/i)
+      await expect(save({ webhooks: { enabled: 'false' as never } })).rejects.toThrow(/webhook/i)
+      await expect(save({ webhooks: { port: 1024.5 } })).rejects.toThrow(/port/i)
+      expect(emit).toHaveBeenCalledTimes(3)
+      store.close()
+      store = open()
+      expect(store.settings.get()).toMatchObject({
+        background: saved.background, webhooks: { enabled: false, port: 46291 }
+      })
+    } finally {
+      store.close()
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it('checks the Electron app version on request using the official public release metadata', async () => {
     const store = openStore(':memory:', { homeDir: tmpdir() })
     const request = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({
@@ -91,6 +182,29 @@ describe('IPC handlers', () => {
     } finally {
       store.close()
     }
+  })
+
+  it('recovers interrupted workflows on the first global history request without repeating a step', async () => {
+    const store = openStore(':memory:', { homeDir: tmpdir() })
+    try {
+      const repo = workflowRepository(store.db)
+      const create = (name: string) => repo.start(repo.save({ name,
+        steps: [{ id: 'review', kind: 'review', name: 'Check input' }] }), 'Original input')
+      const stale = create('Order report')
+      const waiting = create('Team review')
+      repo.persist({ ...waiting, status: 'waiting' })
+      const runAutomated = vi.fn()
+      const api = buildHandlers({ store, bus: { emit: vi.fn() }, runtime: { runAutomated } } as unknown as Services, () => null)
+      await api['activity:list']({ limit: 4 })
+      expect(repo.run(stale.id).status).toBe('running')
+      const page = await api['activity:list']({ includeWorkflowRuns: true, status: 'attention' })
+      expect(page.records.find(row => row.id === stale.id)?.state).toBe('interrupted')
+      expect(page.records.find(row => row.id === waiting.id)?.state).toBe('waiting')
+      const working = create('In progress')
+      const current = await api['activity:list']({ kind: 'workflow', status: 'active' })
+      expect(current.records.map(row => row.id)).toEqual([working.id])
+      expect(runAutomated).not.toHaveBeenCalled()
+    } finally { store.close() }
   })
 
   it('pass errors to the renderer as plain messages', async () => {
@@ -204,6 +318,40 @@ describe('journey handlers (M1b)', () => {
       sources.map((s) => s.id).sort()
     )
     expect(() => journey()['projects:attach-notes']({ projectId: project.id, paths: [] })).toThrow(/at least one note/)
+  })
+
+  it('never selects an earlier private source after a later file fails, even after reopening', () => {
+    const ipc = journey()
+    const projectId = ipc['projects:create']({ name: 'Checklist' }).id
+    const prior = ipc['projects:attach-notes']({ projectId, paths: [note('approved.md', 'Visible')] })
+    const before = store.projectContent.library(projectId)
+    const privateNote = note('unconfirmed.md', 'Do not include this in the project')
+    vi.mocked(services.bus.emit).mockClear()
+    const large = note('oversize.txt', Buffer.alloc(MAX_NOTE_BYTES + 1))
+    expect(() => ipc['projects:attach-notes']({ projectId, paths: [privateNote, large] })).toThrow(/10 MB/)
+    expect(services.bus.emit).not.toHaveBeenCalled()
+    expect(ipc['projects:list-sources']({ projectId })).toEqual(prior)
+    expect(store.projectContent.library(projectId)).toEqual(before)
+    store.close()
+    store = openStore(join(dir, 'test.db'), { homeDir: dir })
+    services = { ...services, store }
+    const reopened = journey()
+    expect(reopened['projects:list-sources']({ projectId })).toEqual(prior)
+    expect(store.projectContent.library(projectId)).toEqual(before)
+    const retry = reopened['projects:attach-notes']({ projectId, paths: [privateNote, note('oversize.txt', 'Edited')] })
+    expect(retry.map(source => source.name)).toEqual(['unconfirmed.md', 'oversize.txt'])
+    expect(services.bus.emit).toHaveBeenCalledTimes(1)
+    expect(services.bus.emit).toHaveBeenCalledWith('journey:changed', { projectId })
+    expect(reopened['projects:list-sources']({ projectId })).toEqual([...prior, ...retry])
+  })
+
+  it('still returns a committed attachment when the window closes during notification', () => {
+    const ipc = journey()
+    const projectId = ipc['projects:create']({ name: 'Receipt' }).id
+    vi.mocked(services.bus.emit).mockImplementationOnce(() => { throw new Error('window closed') })
+    const added = ipc['projects:attach-notes']({ projectId, paths: [note('receipt.md', 'approved')] })
+    expect(added).toHaveLength(1)
+    expect(ipc['projects:list-sources']({ projectId })).toEqual(added)
   })
 
   it('surfaces note errors cleanly: wrong type, over 10 MB, unknown project', () => {

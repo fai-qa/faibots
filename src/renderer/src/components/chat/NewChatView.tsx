@@ -5,10 +5,10 @@ import clsx from 'clsx'
 import { Plus, Users, X } from 'lucide-react'
 import { useMemo, useRef, useState } from 'react'
 import { MAX_GROUP_BOTS, type Bot, type Id } from '@shared/domain'
-import { useData } from '../../store/data'
-import { goBack, navigate, useUi, type Draft } from '../../store/ui'
+import { availabilityIssue, botInactive } from '@shared/bot-availability'
+import { upsertConversation, useData } from '../../store/data'
+import { goBack, navigate, setDraft, useUi, type Draft } from '../../store/ui'
 import { attempt, createBot, createGroup, sendMessage } from '../../store/actions'
-import { upsertConversation } from '../../store/data'
 import { joinNames } from '../../lib/format'
 import { BotAvatar } from '../avatar/BotAvatar'
 import { Button, IconButton } from '../ui/Button'
@@ -20,36 +20,64 @@ type Option = { kind: 'bot'; bot: Bot } | { kind: 'create'; name: string }
 export function NewChatView() {
   const bots = useData((s) => s.bots)
   const botMap = useData((s) => s.botMap)
-  const [picked, setPicked] = useState<Id[]>([])
+  const target = useUi(s => s.newChatTarget)
+  const picked = target?.ids ?? []
+  const setPicked = (update: (ids: Id[]) => Id[]) => useUi.setState(s => ({
+    newChatTarget: { ids: update(s.newChatTarget?.ids ?? []), name: s.newChatTarget?.name ?? '' }
+  }))
   const [query, setQuery] = useState('')
-  const [active, setActive] = useState(0)
-  const [groupName, setGroupName] = useState('')
-  const [creating, setCreating] = useState(false)
+  const [highlight, setHighlight] = useState<number | null>(null)
+  const groupName = target?.name ?? ''
+  const setGroupName = (name: string) => useUi.setState({ newChatTarget: { ids: picked, name } })
+  const [starting, setCreating] = useState(false)
+  const adding = useRef(false)
+  const [creatingBot, setCreatingBot] = useState(false)
+  const openingDraft = useUi(s => s.openingDraft)
+  const creating = starting || !!openingDraft || creatingBot
   const inputRef = useRef<HTMLInputElement>(null)
 
   const pickedBots = picked.map((id) => botMap.get(id)).filter((b): b is Bot => !!b)
+  const recipientIssue = picked.map(id => availabilityIssue(botMap.get(id))).find(Boolean)
   const q = query.trim().toLowerCase()
+  const unavailableMatch = q && bots.find(bot => botInactive(bot) &&
+    (bot.name.toLowerCase() === q || bot.handle === q.replace(/^@/, '')))
+  // Enter must not silently substitute a similar name for an unavailable exact match.
+  const active = highlight ?? (unavailableMatch ? -1 : 0)
   const options: Option[] = useMemo(() => {
     const list: Option[] = bots
-      .filter((b) => !picked.includes(b.id))
+      .filter((b) => !botInactive(b) && !picked.includes(b.id))
       .filter((b) => !q || `${b.name} ${b.handle} ${b.label}`.toLowerCase().includes(q))
       .sort((a, b) => Number(a.hidden) - Number(b.hidden) || Number(b.isPrimary) - Number(a.isPrimary) || a.name.localeCompare(b.name))
       .map((bot) => ({ kind: 'bot', bot }))
-    if (q && !bots.some((b) => b.name.toLowerCase() === q)) list.push({ kind: 'create', name: query.trim() })
+    if (q && !unavailableMatch && !bots.some((b) => b.name.toLowerCase() === q)) list.push({ kind: 'create', name: query.trim() })
     return list
-  }, [bots, picked, q, query])
+  }, [bots, picked, q, query, unavailableMatch])
 
-  const close = () => (useUi.getState().back.length ? goBack() : navigate({ kind: 'home' }))
+  const close = () => {
+    if (!useUi.getState().drafts['new-chat'] && !creating) useUi.setState({ newChatTarget: undefined })
+    if (useUi.getState().back.length) goBack()
+    else navigate({ kind: 'home' })
+  }
   const tooMany = picked.length > MAX_GROUP_BOTS
 
   const choose = async (o: Option) => {
+    if (creating || adding.current) return
     if (o.kind === 'bot') setPicked((p) => [...p, o.bot.id])
     else {
-      const bot = await createBot(o.name)
-      if (bot) setPicked((p) => [...p, bot.id])
+      // Repeated Enter can arrive before the new bot reaches the directory.
+      adding.current = true
+      setCreatingBot(true)
+      try {
+        const bot = await createBot(o.name)
+        if (!bot || !inputRef.current) return
+        setPicked((p) => [...p, bot.id])
+      } finally {
+        adding.current = false
+        setCreatingBot(false)
+      }
     }
     setQuery('')
-    setActive(0)
+    setHighlight(null)
     inputRef.current?.focus()
   }
 
@@ -59,19 +87,35 @@ export function NewChatView() {
     return conv
   }
 
-  const start = async (draft?: Draft) => {
-    if (creating || !pickedBots.length || tooMany) return
+  const start = async (draft?: Draft, team?: import('@shared/team').TeamRequest) => {
+    const unavailable = () => picked.some(id => availabilityIssue(useData.getState().botMap.get(id)))
+    if (creating || !pickedBots.length || tooMany || unavailable()) return false
     setCreating(true)
+    let accepted = false
+    if (draft) useUi.setState(s => {
+      const drafts = { ...s.drafts }
+      delete drafts['new-chat']
+      return { drafts, openingDraft: draft }
+    })
     try {
       const conv = pickedBots.length === 1 ? await openDmWith(pickedBots[0]!) : await createGroup(picked, groupName.trim() || undefined)
-      if (!conv) {
-        // Keep the draft and recipients so nothing is lost.
-        if (draft) useUi.setState((s) => ({ drafts: { ...s.drafts, 'new-chat': draft } }))
-        return
+      if (!conv || unavailable()) {
+        // A selected recipient may have been paused or removed while opening the chat.
+        return false
       }
       navigate({ kind: 'conversation', id: conv.id })
-      if (draft) await sendMessage(conv, draft, pickedBots)
+      if (draft && !await sendMessage(conv, draft, pickedBots, team)) {
+        if (useUi.getState().drafts[conv.id]) return false
+        setDraft(conv.id, draft)
+      }
+      accepted = true
+      if (draft || !useUi.getState().drafts['new-chat']) useUi.setState({ newChatTarget: undefined })
+      return true
     } finally {
+      if (draft) useUi.setState(s => ({
+        openingDraft: undefined,
+        drafts: accepted ? s.drafts : { 'new-chat': draft, ...s.drafts }
+      }))
       setCreating(false)
     }
   }
@@ -89,30 +133,42 @@ export function NewChatView() {
       <div className="border-b border-line-soft px-4 py-2.5">
         <div className="mx-auto flex max-w-[820px] flex-wrap items-center gap-1.5" role="group" aria-label="Recipients" onClick={() => inputRef.current?.focus()}>
           <span className="mr-1 text-ui font-medium text-fg-3">To:</span>
-          {pickedBots.map((b) => (
-            <span key={b.id} className={`bot-${b.avatar.color} inline-flex h-7 items-center gap-1.5 rounded-full bg-bot-soft pl-1 pr-1.5 text-[12.5px] font-medium text-bot-fg`}>
-              <BotAvatar bot={b} size={20} />
-              {b.name}
-              <button type="button" aria-label={`Remove ${b.name}`} onClick={() => setPicked((p) => p.filter((x) => x !== b.id))} className="rounded-full p-0.5 hover:bg-hover">
-                <X size={12} />
+          {picked.map(id => {
+            const b = botMap.get(id)
+            if (!b) return (
+              <button key={id} type="button" className="flex h-7 items-center gap-1 rounded-full bg-hover px-2 text-[12.5px] text-fg-2"
+                aria-label="Remove deleted bot" onClick={() => setPicked(p => p.filter(x => x !== id))}>
+                Deleted bot <X size={12} />
               </button>
-            </span>
-          ))}
+            )
+            return (
+              <span key={b.id} className={`bot-${b.avatar.color} inline-flex h-7 max-w-full items-center gap-1.5 rounded-full bg-bot-soft pl-1 pr-1.5 text-[12.5px] font-medium text-bot-fg`}>
+                <BotAvatar bot={b} size={20} />
+                <span className="truncate">{b.name}</span>
+                {botInactive(b) && <span className="shrink-0">({b.availability})</span>}
+                <button type="button" aria-label={`Remove ${b.name}`} onClick={() => setPicked((p) => p.filter((x) => x !== b.id))} className="rounded-full p-0.5 hover:bg-hover">
+                  <X size={12} />
+                </button>
+              </span>
+            )
+          })}
           <input
             ref={inputRef}
+            readOnly={creatingBot}
             autoFocus
             value={query}
             onChange={(e) => {
               setQuery(e.target.value)
-              setActive(0)
+              setHighlight(null)
             }}
             onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing || adding.current) return
               if (e.key === 'ArrowDown') {
                 e.preventDefault()
-                setActive((i) => Math.min(i + 1, options.length - 1))
+                setHighlight(Math.min(active + 1, options.length - 1))
               } else if (e.key === 'ArrowUp') {
                 e.preventDefault()
-                setActive((i) => Math.max(i - 1, 0))
+                setHighlight(Math.max(active - 1, 0))
               } else if (e.key === 'Enter') {
                 e.preventDefault()
                 const o = options[active]
@@ -134,20 +190,23 @@ export function NewChatView() {
 
       <div className="scroll-y min-h-0 flex-1">
         <div className="mx-auto max-w-[820px] px-4 py-3">
-          {pickedBots.length >= 2 && (
+          {recipientIssue && (
+            <p role="status" className="mb-3 text-[12.5px] text-warn-fg">{recipientIssue} You can also remove the recipient above.</p>
+          )}
+          {picked.length >= 2 && (
             <div className="mb-4 flex flex-wrap items-end gap-3 rounded-xl border border-line-soft bg-sunken p-3">
               <label className="min-w-[220px] flex-1">
                 <span className="mb-1.5 block text-[12.5px] font-medium text-fg-2">Group name</span>
                 <TextInput value={groupName} onChange={(e) => setGroupName(e.target.value)} placeholder={joinNames(pickedBots.map((b) => b.name))} />
               </label>
-              <Button variant="primary" icon={Users} disabled={creating || tooMany} onClick={() => void start()}>
+              <Button variant="primary" icon={Users} disabled={creating || tooMany || !!recipientIssue} onClick={() => void start()}>
                 Create group chat
               </Button>
               {tooMany && <p className="w-full text-[12px] text-danger-fg">A group can have up to {MAX_GROUP_BOTS} bots.</p>}
               <p className="w-full text-[12px] text-fg-3">Group chats run every member on each message, so they use more of your model budget than a 1:1 chat.</p>
             </div>
           )}
-          {pickedBots.length === 1 && !q && (
+          {picked.length === 1 && !q && !recipientIssue && (
             <div className="mb-4 flex items-center gap-3 rounded-xl border border-line-soft bg-sunken p-3">
               <span className="flex-1 text-[12.5px] text-fg-2">Add more bots to make a group, or open the 1:1 chat.</span>
               <Button variant="primary" onClick={() => void start()} disabled={creating}>
@@ -156,8 +215,9 @@ export function NewChatView() {
             </div>
           )}
 
-          <div className="px-1 pb-1.5 text-[12px] font-semibold text-fg-3">All Bots</div>
-          <div role="listbox" aria-label="All Bots" className="flex flex-col gap-px">
+          <div className="px-1 pb-1.5 text-[12px] font-semibold text-fg-3">Available bots</div>
+          {unavailableMatch && <p role="status" className="px-2 py-2 text-[12.5px] text-fg-2">{availabilityIssue(unavailableMatch)}</p>}
+          <div role="listbox" aria-label="Available bots" className="flex flex-col gap-px">
             {options.map((o, i) =>
               o.kind === 'bot' ? (
                 <button
@@ -166,7 +226,7 @@ export function NewChatView() {
                   role="option"
                   aria-selected={i === active && !!q}
                   onClick={() => void choose(o)}
-                  onMouseEnter={() => setActive(i)}
+                  onMouseEnter={() => setHighlight(i)}
                   className={clsx('flex items-center gap-3 rounded-[10px] px-2 py-1.5 text-left', i === active && q ? 'bg-hover' : 'hover:bg-hover')}
                 >
                   <BotAvatar bot={o.bot} size={30} />
@@ -180,22 +240,26 @@ export function NewChatView() {
               ) : (
                 <button
                   key="create"
+                  disabled={creating}
                   type="button"
                   role="option"
                   aria-selected={i === active}
                   onClick={() => void choose(o)}
-                  onMouseEnter={() => setActive(i)}
+                  onMouseEnter={() => setHighlight(i)}
                   className={clsx('flex items-center gap-3 rounded-[10px] px-2 py-1.5 text-left', i === active ? 'bg-hover' : 'hover:bg-hover')}
                 >
                   <span className="flex size-[30px] items-center justify-center rounded-[30%] border border-dashed border-line-strong text-fg-3">
                     <Plus size={15} />
                   </span>
-                  <span className="text-ui font-medium text-fg">{picked.length ? `Add “${o.name}” as a new Bot` : `Create “${o.name}” Bot`}</span>
+                  <span className="min-w-0">
+                    <span className="block truncate text-ui font-medium text-fg">{picked.length ? `Add “${o.name}” as a new Bot` : `Create “${o.name}” Bot`}</span>
+                    <span className="block text-[12px] text-fg-3">Starts without app connections</span>
+                  </span>
                 </button>
               )
             )}
-            {options.length === 0 && <p className="px-2 py-3 text-[12.5px] text-fg-3">No matching Bots</p>}
           </div>
+          {options.length === 0 && !unavailableMatch && <p className="px-2 py-3 text-[12.5px] text-fg-3">No matching Bots</p>}
           {!q && <p className="px-2 pt-3 text-[12px] text-fg-4">Type a name to create a Bot.</p>}
         </div>
       </div>
@@ -205,9 +269,9 @@ export function NewChatView() {
         placeholder={composerPlaceholder}
         members={pickedBots}
         allowEveryone={pickedBots.length > 1}
-        disabled={!pickedBots.length || creating || tooMany}
+        disabled={!pickedBots.length || creating || tooMany || !!recipientIssue}
         autoFocus={false}
-        onSend={(draft) => start(draft)}
+        onSend={start}
       />
     </section>
   )

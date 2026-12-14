@@ -1,5 +1,6 @@
 import type { Bot, Conversation, Entry } from '@shared/domain'
 import type { EntriesPage, SendMessageRequest } from '@shared/ipc'
+import { visibleMessage } from '../../lib/format'
 
 export interface ShareMessage { id: string; seq: number; speaker: string; text: string }
 type PageReader = (request: { conversationId: string; beforeSeq?: number; limit: number }) => Promise<EntriesPage>
@@ -16,7 +17,7 @@ export function shareMessages(entries: Entry[], bots: Map<string, Bot>): ShareMe
   return entries.filter(isShareableMessage).map((entry) => ({
     id: entry.id, seq: entry.seq,
     speaker: entry.author.kind === 'bot' ? bots.get(entry.author.botId)?.name ?? 'Bot' : 'You',
-    text: entry.text
+    text: visibleMessage(entry)
   })).sort((a, b) => a.seq - b.seq)
 }
 
@@ -47,6 +48,7 @@ export async function readShareSnapshot(conversationId: string, read: PageReader
 
 const credentialName = /(?:api[_ -]?key|access[_ -]?token|refresh[_ -]?token|client[_ -]?secret|password)/
 const credentialLabel = new RegExp('^' + credentialName.source + '\\s*[=:]?$', 'i')
+const isCredentialLabel = (text: string) => credentialLabel.test(text.trim().replace(/[*_~\x60"']/g, ''))
 const key = String.raw`\b_*${credentialName.source}[*_~\x60"']*\s*[=:](?:[*_~\x60]+(?=\s|$))?\s*`
 const quoted = String.raw`"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\x60(?:\\.|[^\x60\\\n])*\x60`
 const value = String.raw`(?:\[credential removed\]|${quoted}|[^\s,;]+)`
@@ -128,7 +130,7 @@ function maskCredentialCells(text: string): string {
     for (let j = start; j < end; j++) {
       const cell = cells[j]!
       const trimmed = cell.trim()
-      const label = credentialLabel.test(trimmed.replace(/[*_~\x60"']/g, ''))
+      const label = isCredentialLabel(trimmed)
       if (header) {
         if (label) columns.add(j - start)
       } else if (trimmed && (maskNext || columns.has(j - start))) {
@@ -170,6 +172,16 @@ export function maskShareCredentials(text: string): string {
     .replace(/\b(?:sk-(?:proj-|ant-)?[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|AIza[A-Za-z0-9_-]{30,}|xox[baprs]-[A-Za-z0-9-]{16,})\b/g, '[credential removed]')
 }
 
+/** In delimited data a value may be in another column or even another record.
+ * Reject the table for cleanup instead of guessing which cells to rewrite. */
+export function sensitiveTableCell(text: string): boolean {
+  const label = text.trim().normalize('NFKC').replace(/[\u0640\u064b-\u065f]/g, '')
+  return isCredentialLabel(label) || unfinished.test(label) ||
+    /-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----/i.test(label) ||
+    /(?:^|\s)(?:كلمة (?:المرور|السر)|مفتاح (?:API|الواجهة)|رمز الوصول)(?:\s*[:=]|$)/i.test(label) ||
+    maskShareCredentials(text) !== text
+}
+
 const oneLine = (text: string) => text.replace(/[\r\n]+/g, ' ').trim()
 export function shareMarkdown(title: string, messages: ShareMessage[]): string {
   return maskShareCredentials(`# ${oneLine(title)}\n\nShared from faibots. Selected message text only.\n\n` +
@@ -187,7 +199,8 @@ export function summarySendRequest(conv: Conversation, responder: Bot, messages:
   if (!conv.botIds.includes(responder.id)) throw new Error('Choose a bot in this chat.')
   if (!responder.model.providerId) throw new Error(`Choose a model in ${responder.name}'s Profile before asking for a summary.`)
   if (!messages.length) throw new Error('Choose at least one message to summarize.')
-  return { conversationId: conv.id, text: summaryPrompt(messages), mentions: [responder.id], mentionsEveryone: false, attachmentPaths: [], clientNonce }
+  return { conversationId: conv.id, text: summaryPrompt(messages), mentions: [responder.id], mentionsEveryone: false,
+    addressing: { responderId: responder.id, literal: [], recipients: [] }, attachmentPaths: [], clientNonce }
 }
 
 export function shareFileName(title: string): string {

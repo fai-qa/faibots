@@ -76,6 +76,8 @@ export interface Bot {
   dailyRunLimit: number
   pinned: boolean
   hidden: boolean
+  /** Missing means active. Paused and archived bots keep their history and cannot start new runs. */
+  availability?: 'active' | 'paused' | 'archived'
   createdAt: number
   updatedAt: number
 }
@@ -228,6 +230,14 @@ export interface Entry {
     userQuestion?: import('./user-questions').UserQuestion
     providerId?: Id; modelId?: string; inputTokens?: number; outputTokens?: number; turnId?: Id
     selectedResultEntryId?: Id; projectScoped?: boolean; selectionReason?: string
+    team?: import('./team').TeamReceipt
+    selectedSkills?: import('./selected-skills').SkillReceipt[]
+    /** Do not replay a queued, refused or interrupted request as a plain message. */
+    requestOnly?: boolean
+    /** Restrict delegation even if this user entry is consumed by a later queued turn. */
+    handoffLocked?: boolean
+    /** Visible to the owner, excluded from later ordinary model history. */
+    isolatedRun?: boolean
     jobKind?: import('./specialist-work').SpecialistJobKind; comparisonRoute?: string; measuredChildUsage?: true
     selectionComparison?: import('./specialist-work').SelectionComparison & { questionId: Id }
   }
@@ -466,6 +476,10 @@ export interface AppSettings {
   /** Optional limits over existing tool overrides. Older profiles use their configured permissions. */
   permissionPreset?: import('./permission-presets').PermissionPreset
   botPermissionPresets?: Record<Id, import('./permission-presets').PermissionPreset>
+  /** Managed by the bot repository. Only inactive bots need an entry. */
+  botAvailability?: Record<Id, 'paused' | 'archived'>
+  /** Local import history for exact bundled recipes. Never a grant or a claim that a bot is unedited. */
+  marketplaceOrigins?: Record<Id, import('./marketplace').MarketplaceIdentity>
   theme: 'system' | 'light' | 'dark'
   /** Colour 1:1 bubbles with the bot's colour. */
   botColorInChat: boolean
@@ -475,10 +489,14 @@ export interface AppSettings {
   toolPermissions: Record<string, PermissionMode>
   /** Folder bots work in by default (each bot gets a subfolder). */
   workspaceRoot: string
+  /** Host-owned, one-time association for folders created before ID-based workspaces. */
+  workspaceOrigins?: { root: string; handles: Record<Id, string> }
   notifications: { enabled: boolean; sound: boolean }
   /** Fraction of the context window at which native engines compact history. */
   compactAt: number
   userName: string
+  /** Older profiles can contain a Windows account name. A saved name alone is not consent. */
+  shareNameWithModels?: boolean
   /** Routines only run while FaiBots runs, so it can stay in the tray when the window closes. */
   background: {
     /** Closing the window hides FaiBots to the tray instead of quitting. */
@@ -488,7 +506,7 @@ export interface AppSettings {
     activityPreviews?: boolean
     /** Start with Windows / macOS sign-in, straight to the tray. */
     openAtLogin: boolean
-    /** Scheduled routines wait until this is turned off again (Run now and webhooks still work). */
+    /** Skip scheduled slots and block new workflow events. Active runs, manual starts and routine webhooks continue. */
     routinesPaused: boolean
   }
   /** Local webhook endpoint (127.0.0.1 only) that lets other apps start a routine. */

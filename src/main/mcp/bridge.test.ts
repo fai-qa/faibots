@@ -10,6 +10,10 @@ import { openStore, type PlatformStore } from '../store'
 import { fakeBus } from '../store/test-helpers'
 import { createApprovalService } from '../tools/approvals'
 import { createToolBridge } from './bridge'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileTools } from '../tools/builtin/files'
 
 describe('ToolBridge', () => {
   let store: PlatformStore
@@ -70,6 +74,52 @@ describe('ToolBridge', () => {
 
   const turn = (): Omit<ToolContext, 'callId'> => ({
     bot, conversation, turnId: 'turn-1', signal: new AbortController().signal, chain: [], inGroup: false, workspaceDir: '/tmp/ws'
+  })
+
+  it('keeps workspace paths off the wire for relative file operations and errors', async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'private-bridge-'))
+    for (const def of fileTools({ homeDir: folder, skillDirsForBot: () => [] })) registry.register(def)
+    const endpoint = await bridge.open({ ...turn(), workspaceDir: folder })
+    const client = await connect(endpoint.url, endpoint.headers)
+    try {
+      const path = 'sample.txt'
+      const write = await client.callTool({ name: 'write_file', arguments: { path, content: 'sentinel' } })
+      const read = await client.callTool({ name: 'read_file', arguments: { path } })
+      const unavailable = await client.callTool({ name: 'write_file', arguments: { path: path + '/child', content: 'other' } })
+      expect(JSON.stringify(write.content)).toContain('to sample.txt.')
+      expect(JSON.stringify(read.content)).toContain('sentinel')
+      expect(unavailable.isError).toBe(true)
+      expect(JSON.stringify([write, read, unavailable])).not.toContain('private-bridge-')
+    } finally {
+      await client.close()
+      endpoint.close()
+      rmSync(folder, { recursive: true, force: true })
+    }
+  })
+
+  it('withholds a result if its project is withdrawn while a tool runs', async () => {
+    let available = true
+    registry.register(defineTool({
+      name: 'delayed_result', description: 'Read reviewed input', source: 'faibots',
+      schema: z.object({}), defaultPermission: 'always', activityLabel: 'Reading',
+      execute: async () => {
+        await Promise.resolve()
+        available = false
+        return textResult('previously-authorized-contents')
+      }
+    }))
+    const endpoint = await bridge.open({ ...turn(), selectedResultAvailable: () => available })
+    const client = await connect(endpoint.url, endpoint.headers)
+    try {
+      const result = await client.callTool({ name: 'delayed_result', arguments: {} })
+      expect(available).toBe(false)
+      expect(result.isError).toBe(true)
+      expect(JSON.stringify(result)).not.toContain('previously-authorized-contents')
+      expect((await client.listTools()).tools).toEqual([])
+    } finally {
+      await client.close()
+      endpoint.close()
+    }
   })
 
   it('serves the turn\'s tools (minus MCP ones) on 127.0.0.1 and runs them as that bot', async () => {

@@ -1,7 +1,6 @@
 // Builds every platform service and wires them together. The integrator calls this from
 // src/main/index.ts with Electron's userData folder, the event bus and a safeStorage cipher.
 
-import { userInfo } from 'node:os'
 import { join } from 'node:path'
 import { createAttachmentStore } from './attachments/attachments'
 import { createUserQuestions } from './tools/user-questions'
@@ -14,14 +13,6 @@ import { createSecretVault } from './secrets/vault'
 import { createSkillService } from './skills/skills'
 import { createStore, type PlatformStore } from './store'
 import { createApprovalService, createToolRegistry, registerPlatformTools } from './tools'
-
-function osUserName(): string {
-  try {
-    return userInfo().username
-  } catch {
-    return ''
-  }
-}
 
 export function createPlatformServices(deps: {
   dataDir: string
@@ -36,7 +27,7 @@ export function createPlatformServices(deps: {
 }): Omit<Services, 'providers' | 'runtime' | 'routines' | 'webhooks' | 'missions' | 'bus' | 'dataDir' | 'store'> & { store: PlatformStore } {
   const { dataDir, bus, cipher, homeDir } = deps
 
-  const store = createStore({ dataDir, homeDir, userName: osUserName(), defaultWorkspaceRoot: deps.defaultWorkspaceRoot })
+  const store = createStore({ dataDir, homeDir, defaultWorkspaceRoot: deps.defaultWorkspaceRoot })
   const secrets = createSecretVault({ db: store.db, cipher, filePath: join(dataDir, 'secrets.json'), canStore: deps.canStoreSecrets })
   const memory = createMemoryService(store.db, { bus })
   const skills = createSkillService({ dataDir, homeDir, store, bus })
@@ -52,8 +43,12 @@ export function createPlatformServices(deps: {
 
   // The db rows went with the bot; clean up its files and tell the UI what changed.
   store.onBotDeleted((deletion) => {
-    skills.deleteOwnedBy(deletion.bot.id)
-    secrets.prune()
+    // The store already committed the deletion. A locked file must not skip the
+    // other cleanup or leave conversations pointing at a removed specialist.
+    let cleanupFailed = false
+    try { skills.deleteOwnedBy(deletion.bot.id) } catch { cleanupFailed = true }
+    try { secrets.prune() } catch { cleanupFailed = true }
+    if (cleanupFailed) bus.emit('skills:changed', { at: Date.now(), cleanupFailed: true })
     for (const conversationId of deletion.deletedConversationIds) bus.emit('conv:deleted', { conversationId })
     for (const id of deletion.changedConversationIds) {
       const conversation = store.conversations.get(id)

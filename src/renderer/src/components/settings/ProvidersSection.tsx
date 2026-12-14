@@ -4,7 +4,9 @@ import clsx from 'clsx'
 import { Check, ChevronDown, ChevronRight, CircleX, Fingerprint, KeyRound, Pencil, Plus, Search, Server, Trash, Zap } from 'lucide-react'
 import { useState } from 'react'
 import type { ProviderConfig, ProviderKind } from '@shared/domain'
+import { isDirectModelProvider } from '@shared/provider-capabilities'
 import { invoke } from '../../lib/bridge'
+import { providerDestinations } from '../../lib/provider-destinations'
 import { useData } from '../../store/data'
 import { confirmDialog } from '../../store/ui'
 import { attempt, refreshProviders, run } from '../../store/actions'
@@ -28,7 +30,8 @@ export function ProvidersSection() {
   const [search, setSearch] = useState('')
   const query = search.trim().toLowerCase()
   const matches = (...values: (string | undefined)[]) => values.some((v) => v?.toLowerCase().includes(query))
-  const configured = providers.filter((p) => matches(p.label, kindInfo(p.kind).label, p.defaultModelId, p.baseUrl, providerStatus(p, tests[p.id])))
+  const destinations = providerDestinations(providers)
+  const configured = providers.filter((p) => matches(p.label, kindInfo(p.kind).label, p.defaultModelId, p.baseUrl, destinations.get(p.id)?.address, providerStatus(p, tests[p.id])))
   const available = PROVIDER_KINDS.filter((kind) => matches(kind.label, kind.description))
   return (
     <div className="max-w-[760px] space-y-5">
@@ -43,7 +46,7 @@ export function ProvidersSection() {
           <Button size="sm" icon={Plus} onClick={() => setEditing('new')}>Add provider</Button>
         </div>
         {configured.length ? <ul className="space-y-2">
-          {configured.map((p) => <ProviderRow key={p.id + ':' + p.updatedAt} provider={p} onEdit={() => setEditing(p)} />)}
+          {configured.map((p) => <ProviderRow key={p.id + ':' + p.updatedAt} provider={p} address={destinations.get(p.id)!.address} onEdit={() => setEditing(p)} />)}
         </ul> : <p className="rounded-xl border border-line-soft p-4 text-ui text-fg-3">{query ? 'No configured providers match your search.' : 'Choose a provider type below to set up your first connection.'}</p>}
       </section>
       <section aria-label="Available provider types">
@@ -69,7 +72,7 @@ export function ProvidersSection() {
   )
 }
 
-function ProviderRow({ provider, onEdit }: { provider: ProviderConfig; onEdit: () => void }) {
+function ProviderRow({ provider, address, onEdit }: { provider: ProviderConfig; address: string; onEdit: () => void }) {
   const test = useData((s) => s.providerTests[provider.id])
   const [testing, setTesting] = useState(false)
   const [showModels, setShowModels] = useState(false)
@@ -117,7 +120,7 @@ function ProviderRow({ provider, onEdit }: { provider: ProviderConfig; onEdit: (
           <div className="mt-0.5 flex flex-wrap items-center gap-x-3 text-[12px] text-fg-3">
             <span>{info.label}</span>
             {provider.defaultModelId && <span className="font-mono text-[11.5px]">{provider.defaultModelId}</span>}
-            {provider.baseUrl && <span className="truncate font-mono text-[11.5px]">{provider.baseUrl}</span>}
+            {(provider.baseUrl || isDirectModelProvider(provider)) && <bdi className="break-all font-mono text-[11.5px]">{address}</bdi>}
             {(info.needsKey || provider.hasApiKey) && (
               <span className={clsx('flex items-center gap-1', !provider.hasApiKey && 'text-warn-fg')}>
                 <KeyRound size={11} />

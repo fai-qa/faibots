@@ -2,7 +2,12 @@
 // Handlers stay thin: validation and behaviour live in the services.
 
 import { calendarHistory } from '../routines/calendar-history'
-import { workflowHandlers } from '../workflows/service'
+import { settingsFields } from '@shared/background-settings'
+import { pinBotWorkspace, validWorkspaceRoot } from '../store/workspaces'
+import { currentRecipient, teamDirectory } from '../agent/team'
+import { prepareSkill } from '../agent/selected-skills'
+import { availabilityIssue, botInactive } from '@shared/bot-availability'
+import { getWorkflowService, workflowHandlers } from '../workflows/service'
 import { contentLibraryHandlers } from '../content-library/files'
 import { reportHandlers } from '../dashboard/reports'
 import { linkedCsvHandlers } from '../dashboard/linked-csv'
@@ -20,9 +25,10 @@ import { createSnapshotService } from '../attachments/snapshots'
 import { encryptionAvailable, pickFiles } from '../platform/electron'
 import { revisionText } from '../attachments/project-reads'
 import { workScope } from '../store/work-scope'
+import { checkWorkInputs } from '../store/accepted-work-pages'
 import { workBriefs } from '../store/work-briefs'
 import { deliverWorkReplies } from '../agent/work-brief-tools'
-import { projectContentHandlers } from './project-content'
+import { notifyProject, projectContentHandlers } from './project-content'
 import { turnContextHandlers } from '../store/turn-context'
 import { projectSessionHandlers } from './project-sessions'
 import { improvementHandlers } from './project-improvements'
@@ -38,6 +44,16 @@ type HandlerTable = { [C in InvokeChannel]: Handler<C> }
 
 export function buildHandlers(s: Services, getWindow: () => BrowserWindow | null): HandlerTable {
   const emitBots = () => s.bus.emit('bots:changed', { bots: s.store.bots.list() })
+  const checkActivation = (id: string) => {
+    // Earlier versions allowed a user to switch on an individual connection.
+    // Keep such a live connection usable. Once off it requires bundle review.
+    if (s.plugins?.pendingActivation().has(id) && !s.mcp.list().some(row => row.server.id === id && row.server.enabled)) {
+      throw new Error('Review activation in Skills & plugins before turning on this connection.')
+    }
+  }
+  // An omitted selection from any renderer must never mean "all connections".
+  const reviewed = (options: InvokeMap['bots:import-recipe']['req']['options']) =>
+    ({ ...options, connectorNames: options?.connectorNames ?? [] })
   const pendingModelChanges = new Map<string, symbol>()
   let defaultModelChange = 0
 
@@ -65,11 +81,15 @@ export function buildHandlers(s: Services, getWindow: () => BrowserWindow | null
       const win = getWindow()
       if (win && !win.isDestroyed()) htmlPreviews.close(win.webContents.id, request)
     },
-    'marketplace:list': () => s.marketplace!.listRecipes(),
+    'marketplace:list': () => s.marketplace!.listRecipes(s.store.settings.get().marketplaceOrigins),
     'marketplace:review': ({ id }) => s.marketplace!.reviewRecipe(id),
     'marketplace:pending': () => s.marketplace!.pending(),
     'marketplace:dismiss': ({ token }) => s.marketplace!.dismiss(token),
-    'marketplace:import': ({ token, options }) => s.marketplace!.importRecipe(token, options),
+    'marketplace:import': ({ token, options }) => {
+      const bot = s.marketplace!.importRecipe(token, reviewed(options))
+      if (options?.includeRoutines) s.bus.emit('routines:changed', { botId: bot.id })
+      return bot
+    },
     'knowledge:list': ({ botId }) => s.knowledge!.list(botId),
     'knowledge:propose': ({ botId, change }) => s.knowledge!.propose(botId, change),
     'knowledge:decide': req => s.knowledge!.decide(req),
@@ -83,19 +103,36 @@ export function buildHandlers(s: Services, getWindow: () => BrowserWindow | null
     'meetings:append': req => s.meetings!.append(req),
     'meetings:stop': ({ id, interrupted }) => s.meetings!.stop(id, interrupted),
     'meetings:transcribe': req => s.meetings!.transcribe(req),
-    'meetings:transcript': ({ id, text }) => s.meetings!.saveTranscript(id, text),
-    'meetings:summarize': ({ id, model }) => s.meetings!.summarize(id, model),
-    'meetings:review': ({ id, summary, revision }) => s.meetings!.review(id, summary, revision),
+    'meetings:transcript': req => s.meetings!.saveTranscript(req),
+    'meetings:summarize': req => s.meetings!.summarize(req),
+    'meetings:review': req => s.meetings!.review(req),
     'meetings:cancel': ({ id }) => s.meetings!.cancel(id),
-    'meetings:delete-audio': ({ id }) => s.meetings!.deleteAudio(id),
-    'meetings:delete': ({ id }) => s.meetings!.delete(id),
-    'meetings:save-project': ({ id, projectId }) => s.meetings!.saveProject(id, projectId),
+    'meetings:delete-audio': req => s.meetings!.deleteAudio(req),
+    'meetings:delete': req => s.meetings!.delete(req),
+    'meetings:save-project': ({ id, projectId, ...review }) => s.meetings!.saveProject(id, projectId, review),
     ...exchangeActivityHandlers(store.db,(room,entryId) => s.runtime.streamingText(room,entryId)),
     ...projectContentHandlers(s, store),
     'work:scope': ({ conversationId, id }) => workScope(store, s, conversationId, id),
-    'work:list': ({ conversationId }) => workBriefs(store.db).list(conversationId),
+    'work:list': ({ conversationId }) => workBriefs(store.db).ownerList(conversationId),
+    'work:check-inputs': ({ conversationId, id, revision }) => {
+      const brief = workBriefs(store.db).get(id, conversationId)
+      if (brief.revision !== revision || (brief.state !== 'review' && brief.state !== 'accepted'))
+        throw new Error('Review the latest result before checking its inputs.')
+      return checkWorkInputs(store, s, brief)
+    },
     'work:decide': async (req) => {
-      const result = workBriefs(store.db).decide(req.conversationId, req)
+      const work = workBriefs(store.db)
+      if (req.decision === 'accept') {
+        const brief = work.get(req.id, req.conversationId)
+        // Keep a repeat of an already recorded decision idempotent. A prior
+        // preview, on the other hand, is never authority to accept stale inputs.
+        if (brief.state === 'review' && brief.revision === req.revision) {
+          const check = checkWorkInputs(store, s, brief)
+          if (check.status !== 'checked' && req.acknowledgedInputWarning !== check.status)
+            return { ...brief, inputWarning: check.status }
+        }
+      }
+      const result = work.decide(req.conversationId, req)
       if (req.decision === 'cancel') s.runtime.cancelBrief(req.id)
       s.bus.emit('work:changed', { conversationId: req.conversationId })
       await deliverWorkReplies(store, s.runtime)
@@ -118,9 +155,13 @@ export function buildHandlers(s: Services, getWindow: () => BrowserWindow | null
 
     // Bots
     'bots:list': () => s.store.bots.list(),
+    'bots:workspace': ({ id }) => pinBotWorkspace(store, id).path,
+    'team:directory': () => teamDirectory(s),
     'bots:create': async (req) => {
       const model = req.model && await selectedModelRoute(req.model, store.providers.get(req.model.providerId), id => s.providers.models(id))
-      const bot = s.store.bots.create({ ...req, model })
+      // Manual creation, like a recipe import, needs a deliberate connection
+      // choice. Discovery can contact a service before a tool is ever called.
+      const bot = s.store.bots.create({ ...req, model, mcpServerIds: req.mcpServerIds ?? [] })
       emitBots()
       return bot
     },
@@ -137,6 +178,7 @@ export function buildHandlers(s: Services, getWindow: () => BrowserWindow | null
         }
       }
       const bot = s.store.bots.update(id, patch)
+      if (botInactive(bot)) s.runtime.stopBot(id)
       emitBots()
       return bot
     },
@@ -147,15 +189,17 @@ export function buildHandlers(s: Services, getWindow: () => BrowserWindow | null
       for (const conversation of s.store.conversations.list()) {
         if (conversation.botIds.includes(id)) s.runtime.stop(conversation.id)
       }
+      s.runtime.stopBot(id)
       s.store.bots.delete(id)
       emitBots()
     },
-    'activity:list': req => listActivity(store.db, req),
+    'activity:list': req => listActivity(store.db, req, () => getWorkflowService(store, s.runtime, s.mcp, s.bus)),
     ...taskMetadataHandlers(store.db),
     'skills:read-for-edit': ({ id }) => s.skillReview!.read(id),
     'skills:preview-edit': req => s.skillReview!.preview(req),
     'skills:apply-edit': ({ token }) => s.skillReview!.apply(token),
     'skills:delete-reviewed': ({ id, expectedRevision }) => s.skillReview!.delete(id, expectedRevision),
+    'plugins:directory': () => s.plugins!.directory(),
     'plugins:list': () => s.plugins!.list(),
     'plugins:catalog': () => s.plugins!.catalog(),
     'plugins:preview': ({ manifest }) => s.plugins!.preview(manifest),
@@ -164,8 +208,9 @@ export function buildHandlers(s: Services, getWindow: () => BrowserWindow | null
     'bots:preview-recipe': ({ recipe }) => s.recipes.previewRecipe(recipe),
     'bots:export-recipe': ({ id, options }) => s.recipes.exportRecipe(id, options),
     'bots:import-recipe': ({ recipe, options }) => {
-      const bot = s.recipes.importRecipe(recipe, options)
+      const bot = s.recipes.importRecipe(recipe, reviewed(options))
       emitBots()
+      if (options?.includeRoutines) s.bus.emit('routines:changed', { botId: bot.id })
       return bot
     },
 
@@ -173,15 +218,25 @@ export function buildHandlers(s: Services, getWindow: () => BrowserWindow | null
     'conv:list': () => s.store.conversations.list(),
     'conv:open-dm': ({ botId }) => s.runtime.openDm(botId),
     'conv:create-group': (req) => s.runtime.createGroup(req),
-    'conv:update': ({ id, patch }) => {
+    'conv:update': ({ id, patch, invite }) => {
       const current = s.store.conversations.get(id)
       if (!current) throw new Error('Conversation not found')
+      if (invite) {
+        const bot = currentRecipient(store, invite)
+        if (current.botIds.includes(bot.id) || JSON.stringify(patch.botIds) !== JSON.stringify([...current.botIds, bot.id]))
+          throw new Error('Group membership changed. Review the members before inviting someone.')
+      }
       if (patch.botIds !== undefined) {
         if (current.kind !== 'group') throw new Error('Only group members can be changed')
         if (patch.botIds.length === 0) throw new Error('A group needs at least one bot')
         if (new Set(patch.botIds).size !== patch.botIds.length) throw new Error('A bot can only be in a group once')
         if (patch.botIds.length > MAX_GROUP_BOTS) throw new Error(`A group has at most ${MAX_GROUP_BOTS} bots`)
         if (patch.botIds.some((botId) => !s.store.bots.get(botId))) throw new Error('Bot not found')
+        for (const botId of patch.botIds) {
+          if (current.botIds.includes(botId)) continue
+          const issue = availabilityIssue(s.store.bots.get(botId))
+          if (issue) throw new Error(issue)
+        }
       }
       // A removed member stops its turn in this group.
       if (patch.botIds !== undefined && current.botIds.some((botId) => !patch.botIds!.includes(botId))) {
@@ -233,6 +288,7 @@ export function buildHandlers(s: Services, getWindow: () => BrowserWindow | null
     // Skills
     'skills:list': ({ botId }) => s.skills.list(botId),
     'skills:get': ({ id }) => s.skills.get(id),
+    'skills:prepare': req => prepareSkill(s, req),
     'skills:save': (req) => s.skills.save(req),
     'skills:delete': ({ id }) => s.skills.delete(id),
     'skills:import-files': ({ paths, assignToBotId }) => s.skills.importFiles(paths, assignToBotId),
@@ -258,12 +314,24 @@ export function buildHandlers(s: Services, getWindow: () => BrowserWindow | null
     },
 
     // MCP
-    'mcp:list': () => s.mcp.list(),
-    'mcp:save': (req) => s.mcp.save(req),
+    'mcp:list': () => {
+      const pending = s.plugins?.pendingActivation()
+      return s.mcp.list().map(row => {
+        const pendingBundle = pending?.get(row.server.id)
+        return pendingBundle ? { ...row, pendingBundle } : row
+      })
+    },
+    'mcp:save': (req) => {
+      if (req.id && req.enabled !== false) checkActivation(req.id)
+      return s.mcp.save(req)
+    },
     'mcp:delete': ({ id }) => s.mcp.delete(id),
     'mcp:restart': ({ id }) => s.mcp.restart(id),
     'mcp:auth-status': ({ id }) => s.mcp.authStatus(id),
-    'mcp:authorize': ({ id }) => s.mcp.authorize(id),
+    'mcp:authorize': ({ id }) => {
+      checkActivation(id)
+      return s.mcp.authorize(id)
+    },
     'mcp:cancel-auth': ({ id }) => s.mcp.cancelAuth(id),
     'mcp:disconnect': ({ id }) => s.mcp.disconnect(id),
     'mcp:tools': ({ id, cacheOnly }) => s.mcp.tools(id, cacheOnly),
@@ -293,10 +361,11 @@ export function buildHandlers(s: Services, getWindow: () => BrowserWindow | null
       token: s.routines.newWebhookToken(id),
       url: s.webhooks.url(id, s.store.settings.get().webhooks.port)
     }),
-    'routines:webhook-status': () => {
+    'routines:webhook-status': async () => {
+      const status = await s.webhooks.settled()
       const { enabled, port } = s.store.settings.get().webhooks
-      const status = s.webhooks.status()
-      return { enabled, listening: status.listening, port, ...(status.error && { error: status.error }) }
+      const current = enabled && status.port === port
+      return { enabled, listening: current && status.listening, port, ...(current && status.error && { error: status.error }) }
     },
 
     // Usage
@@ -311,6 +380,12 @@ export function buildHandlers(s: Services, getWindow: () => BrowserWindow | null
     // Settings
     'settings:get': () => s.store.settings.get(),
     'settings:update': async (patch) => {
+      // Availability changes go through bots:update, which also cancels outstanding work.
+      if (Object.hasOwn(patch, 'botAvailability')) throw new Error('Change availability from the bot profile.')
+      if (Object.hasOwn(patch, 'workspaceOrigins')) throw new Error('Bot folder ownership is managed by faibots.')
+      if (Object.hasOwn(patch, 'workspaceRoot') && !validWorkspaceRoot(patch.workspaceRoot!))
+        throw new Error('Choose a workspace folder or enter its full path.')
+      if (Object.hasOwn(patch, 'marketplaceOrigins')) throw new Error('Only bot imports can record a marketplace origin.')
       if (patch.defaultModel !== undefined) {
         const choice = ++defaultModelChange
         if (patch.defaultModel) {
@@ -320,7 +395,7 @@ export function buildHandlers(s: Services, getWindow: () => BrowserWindow | null
           patch = { ...patch, defaultModel: model }
         }
       }
-      const settings = s.store.settings.update(patch)
+      const settings = s.store.settings.update(settingsFields(s.store.settings.get(), patch))
       s.bus.emit('settings:changed', { settings })
       return settings
     },
@@ -332,18 +407,25 @@ export function buildHandlers(s: Services, getWindow: () => BrowserWindow | null
       if (!project) throw new Error('Project not found')
       return project
     },
-    'projects:create': ({ name, description }) => store.projects.create({ name, description }),
+    'projects:create': ({ name, description }) => {
+      const project = store.projects.create({ name, description })
+      s.bus.emit('projects:changed', {})
+      return project
+    },
     'projects:attach-notes': ({ projectId, paths }) => {
       if (!Array.isArray(paths) || paths.length === 0) throw new Error('Pick at least one note file')
-      // The snapshot service (built lazily: it is stateless and needs no wiring at startup)
-      // copies the files and enforces md/txt/pdf and 10 MB per note before anything is stored;
-      // its errors are plain messages for the renderer.
-      const added = createSnapshotService({
+      const snapshots = createSnapshotService({
         attachments: s.attachments,
         projects: store.projects,
         projectSources: store.projectSources
-      }).attach(projectId, paths)
-      s.bus.emit('journey:changed', { projectId })
+      })
+      let added
+      try { added = snapshots.attach(projectId, paths) }
+      catch (error) {
+        const detail = error instanceof Error && !('code' in error) ? error.message : 'Check available space and try again.'
+        throw new Error(`No notes from this selection were added. ${detail}`)
+      }
+      notifyProject(s, projectId)
       return added
     },
     'projects:list-sources': ({ projectId }) => {

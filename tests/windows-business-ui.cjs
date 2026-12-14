@@ -226,11 +226,12 @@ function runDesktop() {
           const preview = await evaluate(`${query(replySelector)}.value`)
           assert.match(preview, /\[credential removed\]/)
           assert.doesNotMatch(preview, /SYNTHETIC_ONLY|fixture-private-value/)
-          await fill(replySelector, '# Team review\n\nEdited agenda. api_key=fixture-private-value\n\n~~Reject budget~~ Approve budget\n\n| Region | Orders |\n| --- | --- |\n| Doha | 57 |\n\n' + privateFields)
+          await fill(replySelector, '# Team review\n\nDelivery rate 98%.  \nراجع Doha Q4 — 98%، ثم اكتب ملخصًا\n\nEdited agenda. api_key=fixture-private-value\n\n~~Reject budget~~ Approve budget\n\n| Region | Orders |\n| --- | --- |\n| Doha | 57 |\n\n' + privateFields)
           await require('./fixtures/office-export.cjs').verifyFiles({
             view, evaluate, dir: profile, click: name => click(name, shareDialog)
           }, 'offline-reply', ['Edited agenda', 'Doha', '57', 'credential removed', '[deleted Reject budget]', 'Approve budget', 'Retained', 'West', 'KeepProse', 'KeepCell', 'PublicLabel'],
           /INTERNAL_TOOL_ONLY|SYSTEM_EVENT_ONLY|HIDDEN_METADATA_ONLY|ATTACHMENT_ONLY|fixture-private-value|UNSENT_DRAFT_KEEP_ME|fictional checklist|SYNTHETIC_ONLY/)
+          require('./fixtures/office-export.cjs').verifyBilingual(profile, 'offline-reply')
           assert.equal(await requestCount(), 0, 'Export must work before connecting a provider')
           await closeShare()
           receipt.offlineReply = { edited: true, word: true, excel: true, slides: true, pdf: true }

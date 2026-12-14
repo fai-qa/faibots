@@ -2,14 +2,15 @@ import clsx from 'clsx'
 import { bubbleStyle } from './bubble-style'
 import { useEffect, useState } from 'react'
 import { invoke, on } from '../../lib/bridge'
-import { CircleAlert, Copy, CornerUpLeft, Download, FileText, Image as ImageIcon, RotateCcw } from 'lucide-react'
+import { CircleAlert, Copy, CornerUpLeft, Download, FileText, Image as ImageIcon, Pencil, RotateCcw } from 'lucide-react'
 import type { Conversation, Entry } from '@shared/domain'
 import { lastActivityLabel, liveKey, useData } from '../../store/data'
 import { activityLabel } from '../../lib/activity'
-import { setDraft, useUi } from '../../store/ui'
+import { setDraft, toast, useUi } from '../../store/ui'
 import { resend } from '../../store/actions'
-import { formatBytes, formatFull, plainPreview } from '../../lib/format'
+import { formatBytes, formatFull, plainPreview, visibleMessage } from '../../lib/format'
 import { Markdown } from './Markdown'
+import { TeamReceipt } from './TeamReceipt'
 import { maskShareCredentials } from './chat-share'
 import { Dialog } from '../ui/Dialog'
 import { ExportButtons } from '../ui/ExportButtons'
@@ -55,7 +56,7 @@ function ReplyQuote({ entry }: { entry: Entry }) {
       <CornerUpLeft size={12} className="shrink-0" />
       <span className="truncate">
         Replying to <span className="font-medium">{name}</span>
-        {target && `: ${plainPreview(target.text, 70)}`}
+        {target && `: ${plainPreview(visibleMessage(target), 70)}`}
       </span>
     </button>
   )
@@ -102,9 +103,24 @@ export function MessageBubble({
 }) {
   const failed = useData((s) => (entry.clientNonce ? s.failed[entry.clientNonce] : undefined))
   const isUser = entry.author.kind === 'user'
-  const pending = entry.id.startsWith('local-') && !failed
+  const team = isUser && entry.kind === 'message' && entry.meta?.team
+  const local = entry.id.startsWith('local-')
+  const pending = local && !failed
   const empty = entry.isStreaming && !entry.text
   const readOnly = conv.kind === 'exchange'
+  // Project questions and work replies contain task-specific instructions and
+  // identifiers. They belong to their original review, never a fresh draft.
+  const managedReply = entry.clientNonce?.startsWith('project-result-') || entry.clientNonce?.startsWith('work-')
+  const editCopy = () => {
+    const draft = useUi.getState().drafts[conv.id]
+    if (draft?.text || draft?.attachmentPaths.length || draft?.replyToId) {
+      toast('Finish or clear your current draft before editing a copy.')
+      return
+    }
+    setDraft(conv.id, { text: entry.text, attachmentPaths: [] })
+    useUi.setState(s => ({ focusComposer: s.focusComposer + 1 }))
+    if (entry.attachments.length) toast('Only the text was copied. Attach any files you want to send again.')
+  }
   const [review, setReview] = useState<string>()
 
   const reply = () => {
@@ -115,7 +131,7 @@ export function MessageBubble({
   }
 
   return (
-    <div id={`entry-${entry.id}`} className={clsx('group/msg relative flex flex-col', isUser ? 'items-end' : 'items-start')}>
+    <div id={`entry-${entry.id}`} className={clsx('group/msg relative flex flex-col', team && 'min-w-0 max-w-full', isUser ? 'items-end' : 'items-start')}>
       <ReplyQuote entry={entry} />
       <div
         title={formatFull(entry.createdAt)}
@@ -125,20 +141,28 @@ export function MessageBubble({
         {empty ? (
           <StreamingStatus entry={entry} />
         ) : entry.text ? (
-          <Markdown text={entry.text} streaming={entry.isStreaming} onInk={isUser} />
+          <Markdown text={visibleMessage(entry)} streaming={entry.isStreaming} onInk={isUser} />
         ) : null}
         {isUser && entry.clientNonce?.startsWith('project-result-') && <ProjectInstruction entry={entry} />}
         <AttachmentChips entry={entry} onInk={isUser} />
       </div>
+      {isUser && !!entry.meta?.selectedSkills?.length && <div className="mt-1 max-w-full text-end text-xs text-fg-3 [overflow-wrap:anywhere]">
+        Selected {entry.meta.selectedSkills.map(pick => '$' + pick.name + ' for @' + pick.handle).join(' · ')}
+      </div>}
+      {team && !local && <TeamReceipt entry={entry} team={team} />}
       {pending && <span className="mt-1 text-2xs text-fg-4">Sending…</span>}
-      {failed && (
+      {failed && (!team || local) && (
         <span className="mt-1 flex items-center gap-1.5 text-[12px] text-danger-fg" title={failed}>
           <CircleAlert size={13} />
-          Failed to send
-          <button type="button" onClick={() => resend(entry)} className="flex items-center gap-1 font-medium underline-offset-2 hover:underline">
-            <RotateCcw size={12} />
-            Resend
-          </button>
+          {team ? 'Send unconfirmed. Check this chat before making another request with @.' : (
+            <>
+              Failed to send
+              <button type="button" onClick={() => resend(entry)} className="flex items-center gap-1 font-medium underline-offset-2 hover:underline">
+                <RotateCcw size={12} />
+                Resend
+              </button>
+            </>
+          )}
         </span>
       )}
       {!empty && !pending && (
@@ -150,10 +174,12 @@ export function MessageBubble({
           role="toolbar"
           aria-label="Message actions"
         >
-          <ActionButton label="Copy" icon={Copy} onClick={() => void navigator.clipboard?.writeText(entry.text)} />
+          <ActionButton label="Copy" icon={Copy} onClick={() => void navigator.clipboard?.writeText(visibleMessage(entry))} />
           {entry.kind === 'message' && entry.author.kind === 'bot' && !entry.isStreaming && entry.text.trim() &&
             <ActionButton label="Export reply" icon={Download} onClick={() => setReview(maskShareCredentials(entry.text))} />}
           {!readOnly && <ActionButton label="Reply" icon={CornerUpLeft} onClick={reply} />}
+          {!readOnly && isUser && entry.kind === 'message' && entry.text.trim() && !managedReply &&
+            <ActionButton label="Edit text as a new message" icon={Pencil} onClick={editCopy} />}
         </div>
       )}
       {review !== undefined && <Dialog title="Export reply" width={670} onClose={() => setReview(undefined)}

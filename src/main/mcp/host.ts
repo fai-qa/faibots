@@ -46,7 +46,7 @@ interface Conn {
   status: McpServerStatus
   destinationRevision?: string
   client?: Client
-  tools: ServerTool[]
+  tools: (ServerTool & { contractRevision: string })[]
   instructions?: string
   starting?: Promise<void>
   /** Bumped on every start/stop, so callbacks from an old client are ignored. */
@@ -329,7 +329,10 @@ export function createMcpHost(deps: {
   }
 
   const discovered = (c: Conn, tools: ServerTool[], limited: boolean) => {
-    c.tools = tools
+    // The server can change an identically named tool while the owner is
+    // reviewing a request. Compute this once per catalog, never per message.
+    c.tools = tools.map(tool => ({ ...tool, contractRevision: createHash('sha256')
+      .update(JSON.stringify([tool.name, tool.description, tool.title, tool.inputSchema])).digest('hex') }))
     setStatus(c, {
       state: 'ready', toolCount: tools.length,
       lastDiscovery: { at: Date.now(), toolCount: tools.length, ...(limited && { limited: true }) }
@@ -530,6 +533,7 @@ export function createMcpHost(deps: {
         serverId: server.id,
         remoteName: tool.name,
         destinationRevision: revision,
+        contractRevision: tool.contractRevision,
         defaultPermission: CONNECTOR_DEFAULT_PERMISSION,
         activityLabel: `Using ${server.name}`,
         summarize: (input) => {
@@ -553,7 +557,8 @@ export function createMcpHost(deps: {
           } catch (err) {
             return errorResult(`${server.name} is not available: ${err instanceof Error ? err.message : String(err)}`)
           }
-          if (live.destinationRevision !== revision || !stillGranted()) return changed()
+          if (live.destinationRevision !== revision || !stillGranted() ||
+              !live.tools.some(t => t.name === tool.name && t.contractRevision === tool.contractRevision)) return changed()
           try {
             const result = await live.client!.callTool(
               { name: tool.name, arguments: (input ?? {}) as Record<string, unknown> },
@@ -579,12 +584,13 @@ export function createMcpHost(deps: {
     })
   }
 
-  const toolsFor = async (servers: McpServerConfig[]) => {
+  const toolsFor = async (servers: McpServerConfig[], cacheOnly = false) => {
     const lists = await Promise.all(
       servers.map(async (server) => {
         try {
           const revision = revisionFor(server)
-          const connection = await ensure(server.id)
+          const connection = cacheOnly ? conns.get(server.id) : await ensure(server.id)
+          if (!connection?.client || connection.status.state !== 'ready') return []
           const current = get(server.id)
           if (!current?.enabled || revision !== revisionFor(current) || revision !== connection.destinationRevision) return []
           return definitions(current, connection, revision)
@@ -618,7 +624,9 @@ export function createMcpHost(deps: {
     if (existing && (existing.url !== config.url || existing.authMode !== config.authMode)) {
       authorizations.delete(id)
       oauth?.forget(id)
-    } else if (existing && existing.enabled && !config.enabled) {
+    } else if (existing && !config.enabled && (existing.enabled || authorizations.has(id))) {
+      // A bundle can be deactivated while a previously turned-off connector
+      // still has an outstanding sign-in. Its callback must not turn it back on.
       authorizations.delete(id)
       oauth?.cancel(id)
     }
@@ -756,13 +764,29 @@ export function createMcpHost(deps: {
       return created
     },
 
-    toolsForBot: (bot) => toolsFor(serversForBot(bot)),
+    toolsForBot: (bot, cacheOnly) => toolsFor(serversForBot(bot), cacheOnly),
 
-    allTools: () => toolsFor(all().filter((s) => s.enabled)),
+    allTools: cacheOnly => toolsFor(all().filter((s) => s.enabled), cacheOnly),
 
-    instructionsForBot(bot) {
+    instructionsForBot(bot, admitted) {
+      const servers = serversForBot(bot)
+      const current = new Map(servers.map(server => [server.id, server]))
+      const catalogs = new Map<Id, Map<string, string>>()
+      const changed = () => new Error('A connector changed before sending. Review its access before trying again.')
+      for (const tool of admitted ?? []) {
+        const server = tool.serverId && current.get(tool.serverId)
+        if (!server || !tool.remoteName || server.disabledTools.includes(tool.remoteName)) throw changed()
+        const live = conns.get(server.id)
+        if (!live?.client || live.status.state !== 'ready' || live.destinationRevision !== tool.destinationRevision) throw changed()
+        if (!catalogs.has(server.id)) {
+          if (revisionFor(server) !== tool.destinationRevision) throw changed()
+          catalogs.set(server.id, new Map(live.tools.map(t => [t.name, t.contractRevision])))
+        }
+        if (!tool.contractRevision || catalogs.get(server.id)!.get(tool.remoteName) !== tool.contractRevision) throw changed()
+      }
       const blocks: string[] = []
-      for (const server of serversForBot(bot)) {
+      for (const server of servers) {
+        if (admitted && !catalogs.has(server.id)) continue
         const parts = [conns.get(server.id)?.instructions?.trim(), server.customInstructions.trim()].filter(Boolean)
         if (parts.length) blocks.push(`## Connector: ${server.name}\n${parts.join('\n\n')}`)
       }

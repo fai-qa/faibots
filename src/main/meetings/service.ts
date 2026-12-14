@@ -2,8 +2,8 @@ import { createHash, randomUUID } from 'node:crypto'
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { Meeting, MeetingInvoke, MeetingState } from '@shared/meetings'
-import { MAX_AUDIO_CHUNK, MAX_RECORDING_BYTES } from '@shared/meetings'
+import type { Meeting, MeetingInvoke, MeetingReview, MeetingState } from '@shared/meetings'
+import { MAX_AUDIO_CHUNK, MAX_RECORDING_BYTES, MAX_TRANSCRIPT_REVISIONS } from '@shared/meetings'
 import type { Services } from '../contracts'
 import type { PlatformStore } from '../store'
 import { transaction, str } from '../store/db'
@@ -35,21 +35,36 @@ export function createMeetingService(deps: Dependencies, adapters: {
     return JSON.parse(str(row.data)) as Meeting
   }
   function save(meeting: Meeting): Meeting {
-    meeting.updatedAt = Date.now()
+    meeting.updatedAt = Math.max(Date.now(), meeting.updatedAt + 1)
     const result = db.prepare('update meetings set data=? where id=?').run(JSON.stringify(meeting), meeting.id)
     if (!result.changes) throw new Error('Recording no longer exists.')
     bus.emit('meetings:changed', { botId: meeting.botId })
     return meeting
   }
-  function editable(id: string) { const meeting = get(id); if (busy(meeting.state)) throw new Error('Stop or cancel the current operation first.'); return meeting }
+  function idle(id: string) {
+    const meeting = get(id)
+    if (busy(meeting.state)) throw new Error('Stop or cancel the current operation first.')
+    return meeting
+  }
+  function editable({ id, version }: { id: string; version: number }) {
+    const meeting = idle(id)
+    if (version !== meeting.updatedAt) throw new Error('This recording changed. Check the latest version and try again.')
+    return meeting
+  }
+  function checkProvider(expected: number, current: number) {
+    if (expected !== current) throw new Error('The provider changed. Check the destination and confirm again.')
+  }
+  function checkCapacity(meeting: Meeting) {
+    if (meeting.transcripts.length >= MAX_TRANSCRIPT_REVISIONS) throw new Error('This recording has reached its transcript revision limit.')
+  }
   function transcript(meeting: Meeting, value: string, source: 'manual' | 'provider') {
-    if (meeting.transcripts.length >= 100) throw new Error('This recording has reached its transcript revision limit.')
+    checkCapacity(meeting)
     meeting.transcripts.push({ revision: meeting.transcripts.length + 1, text: text(value, 200_000, 'Transcript'), source, createdAt: Date.now() })
     meeting.summary = ''; delete meeting.reviewedRevision; delete meeting.error; meeting.state = 'ready'
     return save(meeting)
   }
-  async function operation(id: string, state: MeetingState, run: (m: Meeting, signal: AbortSignal) => Promise<string>, done: (m: Meeting, result: string) => Meeting) {
-    const meeting = editable(id), controller = new AbortController()
+  async function operation(meeting: Meeting, state: MeetingState, run: (m: Meeting, signal: AbortSignal) => Promise<string>, done: (m: Meeting, result: string) => Meeting) {
+    const { id } = meeting, controller = new AbortController()
     active.set(id, controller); meeting.state = state; delete meeting.error; save(meeting)
     try {
       const result = await run(meeting, controller.signal)
@@ -107,8 +122,11 @@ export function createMeetingService(deps: Dependencies, adapters: {
       if (req.consent !== true) throw new Error('Confirm sending this audio to the selected provider.')
       const provider = store.providers.get(req.providerId)
       if (!provider) throw new Error('Provider not found.')
-      if (!editable(req.id).bytes) throw new Error('No recorded audio remains.')
-      return operation(req.id, 'transcribing', async (meeting, signal) => {
+      checkProvider(req.providerVersion, provider.updatedAt)
+      const current = editable(req)
+      if (!current.bytes) throw new Error('No recorded audio remains.')
+      checkCapacity(current)
+      return operation(current, 'transcribing', async (meeting, signal) => {
         const chunks = db.prepare('select bytes,sha256 from meeting_chunks where meeting_id=? order by sequence').all(meeting.id)
         const audio = Buffer.concat(chunks.map(row => {
           const bytes = row.bytes as Uint8Array
@@ -120,9 +138,10 @@ export function createMeetingService(deps: Dependencies, adapters: {
           model: req.model, audio, mimeType: meeting.mimeType, signal })
       }, (meeting, result) => transcript(meeting, result, 'provider'))
     },
-    saveTranscript(id: string, value: string) { return transcript(editable(id), value, 'manual') },
-    summarize(id: string, model?: MeetingInvoke['meetings:summarize']['req']['model']) {
-      const meeting = editable(id)
+    saveTranscript(req: MeetingInvoke['meetings:transcript']['req']) { return transcript(editable(req), req.text, 'manual') },
+    summarize(req: MeetingInvoke['meetings:summarize']['req']) {
+      const meeting = editable(req)
+      const { model } = req
       if (!meeting.transcripts.length) throw new Error('Add or transcribe a transcript first.')
       const selected = model === undefined ? store.bots.get(meeting.botId)!.model : summaryModelSchema.parse(model)
       const providers = deps.providers as RuntimeProviders
@@ -130,7 +149,8 @@ export function createMeetingService(deps: Dependencies, adapters: {
       // not a failed recording, and an explicit summary selection never changes the bot's model.
       const route = adapters.summarize ? undefined : providers.resolve(selected)
       if (route && route.engine !== 'native') throw new Error('Choose a direct model provider for this summary, or write the summary below. Your chat model stays unchanged.')
-      return operation(id, 'summarizing', async (meeting, signal) => {
+      if (route) checkProvider(req.providerVersion, route.provider.updatedAt)
+      return operation(meeting, 'summarizing', async (meeting, signal) => {
         const value = meeting.transcripts.at(-1)!.text
         if (adapters.summarize) return adapters.summarize(meeting.botId, value, signal)
         return providers.adapterFor(route!.provider).complete({ modelId: route!.modelId, maxTokens: 2000,
@@ -138,8 +158,9 @@ export function createMeetingService(deps: Dependencies, adapters: {
           prompt: value, signal: AbortSignal.any([signal, AbortSignal.timeout(120_000)]) })
       }, (meeting, result) => { meeting.summary = text(result, 30_000, 'Summary'); delete meeting.reviewedRevision; meeting.state = 'ready'; return save(meeting) })
     },
-    review(id: string, summary: string, revision: number) {
-      const meeting = editable(id)
+    review(req: MeetingInvoke['meetings:review']['req']) {
+      const meeting = editable(req)
+      const { summary, revision } = req
       if (!revision || meeting.transcripts.at(-1)?.revision !== revision) throw new Error('The transcript changed. Review its latest revision.')
       meeting.summary = text(summary, 30_000, 'Summary'); meeting.reviewedRevision = revision; return save(meeting)
     },
@@ -149,18 +170,22 @@ export function createMeetingService(deps: Dependencies, adapters: {
       if (busy(meeting.state)) { meeting.state = 'interrupted'; meeting.error = 'Operation cancelled. Saved audio is retained.' }
       return save(meeting)
     },
-    deleteAudio(id: string) {
-      const meeting = editable(id)
-      return transaction(db, () => { db.prepare('delete from meeting_chunks where meeting_id=?').run(id); meeting.bytes = 0; meeting.chunks = 0; return save(meeting) })
+    deleteAudio(req: MeetingInvoke['meetings:delete-audio']['req']) {
+      const meeting = editable(req)
+      return transaction(db, () => { db.prepare('delete from meeting_chunks where meeting_id=?').run(req.id); meeting.bytes = 0; meeting.chunks = 0; return save(meeting) })
     },
-    delete(id: string) {
-      const meeting = editable(id); db.prepare('delete from meetings where id=?').run(id)
+    delete(req: MeetingInvoke['meetings:delete']['req']) {
+      const meeting = editable(req); db.prepare('delete from meetings where id=?').run(req.id)
       bus.emit('meetings:changed', { botId: meeting.botId })
     },
-    saveProject(id: string, projectId: string) {
-      const meeting = editable(id), current = meeting.transcripts.at(-1)
+    saveProject(id: string, projectId: string, review: MeetingReview) {
+      const meeting = idle(id), current = meeting.transcripts.at(-1)
       if (!current || meeting.reviewedRevision !== current.revision) throw new Error('Review the summary against the latest transcript first.')
-      if (!store.projects.get(projectId)) throw new Error('Project not found.')
+      const project = store.projects.get(projectId)
+      if (!project) throw new Error('Project not found.')
+      // A second review can change the summary without adding a transcript revision.
+      if (review?.revision !== current.revision || review.summary !== meeting.summary || review.projectName !== project.name)
+        throw new Error('The transcript, summary or project changed. Check the latest review and choose a project again.')
       const existing = db.prepare('select id from meeting_pages where space_id=? and meeting_id=? and transcript_revision=? and summary_sha256=?').get(projectId, id, current.revision, sha(meeting.summary))
       if (existing) {
         const pageId = str(existing.id)

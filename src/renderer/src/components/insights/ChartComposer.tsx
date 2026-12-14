@@ -1,15 +1,11 @@
-import { AreaChart, ChartColumn, ChartLine, ChartPie, Plus, X } from 'lucide-react'
+import { Plus, X } from 'lucide-react'
+import { chartStyles } from '../../lib/output-options'
 import { useState } from 'react'
 import { TextInput } from '../ui/Field'
 import { Button, IconButton } from '../ui/Button'
 import type { ChartStyle } from './chart-model'
 import { readChart, type ChartDraft } from './chart-editor'
 import { DashboardChart } from './DashboardChart'
-
-const styles = [
-  { value:'bar', label:'Bar', icon:ChartColumn }, {value:'line', label:'Line', icon:ChartLine},
-  { value:'area', label:'Area', icon:AreaChart }, {value:'donut', label:'Composition', icon:ChartPie}
-] as const
 
 export function ChartComposer({ draft, change, unit, livePreview = false }: {
   draft: ChartDraft; change: (value: ChartDraft) => void; unit: string; livePreview?: boolean
@@ -24,7 +20,7 @@ export function ChartComposer({ draft, change, unit, livePreview = false }: {
   if (preview) { try { plot=readChart(draft,unit) } catch (err) { issue=err instanceof Error ? err.message : String(err) } }
   return <div className="space-y-3">
     <fieldset><legend className="mb-1.5 text-[12.5px] font-medium text-fg-2">Chart style</legend><div className="flex flex-wrap gap-1.5">
-      {styles.map(({ value, label, icon:Icon }) => <button type="button" key={value} aria-pressed={value===draft.style}
+      {chartStyles.map(({ value, label, icon:Icon }) => <button type="button" key={value} aria-pressed={value===draft.style}
         className={'flex items-center gap-1.5 rounded-control border px-2.5 py-1.5 text-[12px] '+(value===draft.style ? 'border-focus bg-accent/10 text-accent-fg' : 'border-line text-fg-2 hover:bg-hover')}
         onClick={() => change({...draft,style:value as ChartStyle})}><Icon size={14} />{label}</button>)}
     </div></fieldset>

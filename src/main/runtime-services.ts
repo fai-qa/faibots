@@ -41,6 +41,10 @@ export function createRuntimeServices(deps: Omit<Services, 'providers' | 'runtim
   // Runs left working/waiting_review by a crash are unknown, not success (A20).
   missions.closeInterrupted(Date.now())
   const webhooks = createWebhookServer({
+    accepts(port) {
+      const current = deps.store.settings.get().webhooks
+      return current.enabled && current.port === port
+    },
     triggerWebhook: (id, token, payload) => routines.triggerWebhook(id, token, payload),
     triggerWorkflow: (id, token, payload, key) => getWorkflowService(deps.store as PlatformStore, runtime, deps.mcp, deps.bus).webhook.deliver(id, token, payload, key)
   })

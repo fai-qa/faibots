@@ -11,6 +11,19 @@ export interface CsvTable {
   rows: { line: number; cells: string[] }[]
 }
 
+// A spreadsheet header may contain commas. Only an unquoted tab selects TSV.
+export function tableDelimiter(source: string) {
+  let quoted = false
+  const start = source.match(/^\uFEFF?[\r\n]*/)![0].length
+  for (let i = start; i < source.length; i++) {
+    const c = source[i]
+    if (c === '"') quoted = !quoted // A doubled quote leaves the state unchanged.
+    else if (!quoted && c === '\t') return '\t'
+    else if (!quoted && (c === '\r' || c === '\n')) break
+  }
+  return ','
+}
+
 export function parseCsv(source: string, delimiter: ',' | '\t' = ','): CsvTable {
   if (source.length > CSV_BYTES || new TextEncoder().encode(source).length > CSV_BYTES)
     throw new Error('Choose a CSV of 1 MiB or less.')
@@ -81,7 +94,7 @@ export type DecimalMark = 'point' | 'comma'
 export interface ImportMapping { category: number; values: number[]; aggregation: Aggregation; filters: ImportFilter[]; decimalMark?: DecimalMark }
 type Chart = Extract<DashboardContent, { kind: 'chart' }>
 
-export function importProvenance(table: CsvTable, mapping: ImportMapping, matchedRows: number, filename: string, includeFilterValues = true) {
+export function importProvenance(table: CsvTable, mapping: ImportMapping, result: Pick<ReturnType<typeof transformCsv>, 'matched' | 'observations'>, filename: string, includeFilterValues = true) {
   const compact = (s: string) => s.replace(/\s+/g, ' ').trim()
   const clipped = (s: string, limit: number) => s.length > limit ? s.slice(0, limit - 1) + '…' : s
   const conditions = mapping.filters.map(f => {
@@ -92,7 +105,7 @@ export function importProvenance(table: CsvTable, mapping: ImportMapping, matche
     conditions.length ? conditions.length + (conditions.length === 1 ? ' filter applied' : ' filters applied') : ''
   return {
     source: clipped(compact(filename.split(/[\\/]/).at(-1) || '') || 'Pasted CSV', 120),
-    inputRows: table.rows.length, matchedRows,
+    inputRows: table.rows.length, matchedRows: result.matched, observations: result.observations,
     category: clipped(compact(table.headers[mapping.category]!), 80), aggregation: aggregationLabels[mapping.aggregation],
     ...(filter ? { filter: clipped(filter, 160) } : {})
   }
@@ -110,6 +123,11 @@ function parts(raw: string): Decimal {
     coefficient: BigInt(withoutTrailing),
     exponent: Number(exponent) - (dot < 0 ? 0 : mantissa.length - 1 - dot) + digits.length - withoutTrailing.length
   }
+}
+
+function fits(value: number, decimal: Decimal) {
+  const stored = parts(String(value))
+  return decimal.coefficient === stored.coefficient && decimal.exponent === stored.exponent
 }
 
 function numeric(raw: string, mark: DecimalMark = 'point'): { value: number; decimal: Decimal } | null {
@@ -131,8 +149,7 @@ function numeric(raw: string, mark: DecimalMark = 'point'): { value: number; dec
   const value = Number(clean)
   if (!Number.isFinite(value) || (Number.isInteger(value) && !Number.isSafeInteger(value))) throw new Error('Use a finite number within the safe integer range.')
   const decimal = parts(clean)
-  const stored = parts(String(value))
-  if (decimal.coefficient !== stored.coefficient || decimal.exponent !== stored.exponent)
+  if (!fits(value, decimal))
     throw new Error('This value exceeds the precision of a dashboard number. Round the source value explicitly.')
   return { value, decimal }
 }
@@ -158,9 +175,18 @@ function include(m: Measure, value: number, decimal: Decimal, agg: Aggregation) 
   m.max = Math.max(m.max, value)
   if (agg === 'min' || agg === 'max' || !decimal.coefficient) return
   const a = m.sum, b = decimal
-  if (!a.coefficient) { m.sum = b; return }
+  // Cancelling entries still establish precision for a later repeating mean.
+  if (!a.coefficient && b.exponent <= a.exponent) { m.sum = b; return }
   const exponent = Math.min(a.exponent, b.exponent)
   m.sum = { coefficient: a.coefficient * 10n ** BigInt(a.exponent - exponent) + b.coefficient * 10n ** BigInt(b.exponent - exponent), exponent }
+}
+
+/** Round the rational value in units of the finest input digit, e.g. cents. */
+function roundedUnits(decimal: Decimal, count: bigint, unitExponent: number) {
+  const places = decimal.exponent - unitExponent
+  const numerator = decimal.coefficient * 10n ** BigInt(Math.max(0, places))
+  const denominator = count * 10n ** BigInt(Math.max(0, -places))
+  return (numerator + (numerator < 0n ? -1n : 1n) * (denominator / 2n)) / denominator
 }
 
 function result(m: Measure, agg: Aggregation): number | null {
@@ -168,14 +194,21 @@ function result(m: Measure, agg: Aggregation): number | null {
   if (agg === 'min') return m.min
   if (agg === 'max') return m.max
   let { coefficient, exponent } = m.sum
+  let exact = true
   if (agg === 'mean') {
-    // Reserve more fractional digits than the dashboard can display before dividing.
-    coefficient = coefficient * 10n ** 34n / BigInt(m.count)
+    // Preserve terminating means. Repeating decimals necessarily round for display.
+    const numerator = coefficient * 10n ** 34n
+    exact = numerator % BigInt(m.count) === 0n
+    coefficient = numerator / BigInt(m.count)
     exponent -= 34
   }
-  const n = Number(String(coefficient) + 'e' + String(exponent))
-  if (!Number.isFinite(n) || (Number.isInteger(n) && !Number.isSafeInteger(n)) || (n === 0 && coefficient !== 0n))
-    throw new Error('The aggregate exceeds dashboard precision. Narrow the filters or rescale the source values.')
+  const raw = String(coefficient) + 'e' + String(exponent)
+  const n = Number(raw)
+  const scale = Math.min(m.sum.exponent, 0)
+  if (!Number.isFinite(n) || (Number.isInteger(n) && !Number.isSafeInteger(n)) ||
+    (n === 0 && coefficient !== 0n) || (exact ? !fits(n, parts(raw)) :
+      roundedUnits(m.sum, BigInt(m.count), scale) !== roundedUnits(parts(String(n)), 1n, scale)))
+    throw new Error('The aggregate exceeds dashboard precision and would lose digits. Narrow the filters or round the source values explicitly.')
   return n
 }
 
@@ -254,5 +287,5 @@ export function transformCsv(table: CsvTable, mapping: ImportMapping) {
     points: grouped.map(row => ({ label: row.label, value: row.values[0] ?? null })),
     series: names.slice(1).map((name, i) => ({ name, values: grouped.map(row => row.values[i + 1] ?? null) }))
   }
-  return { grouped, names, chart, matched, missing, totals: all.map(m => result(m, aggregation)) }
+  return { grouped, names, chart, matched, missing, observations: all.map(m => m.count), totals: all.map(m => result(m, aggregation)) }
 }

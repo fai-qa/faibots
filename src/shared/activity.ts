@@ -1,4 +1,4 @@
-export const ACTIVITY_KINDS = ['work', 'turn', 'action', 'assignment', 'routine'] as const
+export const ACTIVITY_KINDS = ['work', 'turn', 'action', 'assignment', 'routine', 'workflow'] as const
 export const ACTIVITY_STATUSES = ['active', 'attention', 'completed', 'cancelled'] as const
 export type ActivityKind = typeof ACTIVITY_KINDS[number]
 export type ActivityStatus = typeof ACTIVITY_STATUSES[number]
@@ -9,6 +9,7 @@ export interface ActivityRecord {
   kind: ActivityKind
   botId?: string
   conversationId?: string
+  workflow?: { id: string; revision: number; origin: 'test' | 'webhook' | 'manual' }
   title: string
   summary: string
   state: string
@@ -17,6 +18,8 @@ export interface ActivityRecord {
 }
 
 export interface ActivityQuery {
+  /** Global history only. Dashboard reviews and per-bot records remain separate. */
+  includeWorkflowRuns?: boolean
   botId?: string
   kind?: ActivityKind
   status?: ActivityStatus

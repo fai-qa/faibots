@@ -1,12 +1,13 @@
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, rmSync, realpathSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, realpathSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { openStore, type PlatformStore } from '../store'
 import { observeFile, verifyRevisionFile } from '../routines/acceptance'
 import { createAttachmentStore } from './attachments'
-import { createSnapshotService, MAX_NOTE_BYTES } from './snapshots'
+import { createSnapshotService, MAX_NOTE_BYTES, snapshotName } from './snapshots'
+import { readSourceSnapshot } from './project-reads'
 
 const sha = (text: string) => createHash('sha256').update(text).digest('hex')
 
@@ -64,6 +65,79 @@ describe('snapshot service (owner decisions: md/txt/pdf, 10 MB, full sha256)', (
     expect(() => service.attach('missing', [note('a.md', 'x')])).toThrow(/Project not found/)
     expect(() => service.attach(projectId, [join(dir, 'nope.md')])).toThrow(/could not be read/)
     expect(() => service.attach(projectId, [dir])).toThrow(/is not a file/)
+  })
+
+  it('preflights every file before copying the first, including a missing last file', () => {
+    const first = note('private.md', 'unconfirmed')
+    for (const other of [note('unsupported.csv', '1,2'), join(dir, 'gone.md'), dir, note('huge.pdf', Buffer.alloc(MAX_NOTE_BYTES + 1))]) {
+      expect(() => service.attach(projectId, [first, other])).toThrow()
+      expect(existsSync(join(dir, 'attachments'))).toBe(false)
+      expect(store.projectContent.library(projectId)).toEqual([])
+    }
+  })
+
+  it('rolls back the entire Library after a late write error without losing old grants or shared files', () => {
+    const prior = note('retained.md', 'approved')
+    const [saved] = service.attach(projectId, [prior])
+    const shared = store.projects.create({ name: 'Reader' }).id
+    store.projectContent.share(projectId, saved!.id, shared)
+    store.projectContent.select(projectId, saved!.id, false)
+    const rows = () => ['project_sources', 'library_items', 'library_revisions', 'library_access'].map(
+      table => store.db.prepare('select * from ' + table + ' order by rowid').all())
+    const before = rows()
+    store.db.exec(`create temp trigger reject_last before insert on library_revisions
+      when (select name from project_sources where id=new.source_id)='last.txt'
+      begin select raise(abort, 'simulated late failure'); end;`)
+    const files = [prior, note('private.md', 'unconfirmed'), note('last.txt', 'other')]
+    expect(() => service.attach(projectId, files)).toThrow(/simulated late failure/)
+    expect(rows()).toEqual(before)
+    expect(store.db.isTransaction).toBe(false)
+    expect(readSourceSnapshot(dir, createAttachmentStore({ dataDir: dir }), saved!).toString()).toBe('approved')
+    expect(store.projectContent.library(shared)).toHaveLength(1)
+    store.db.exec('drop trigger reject_last')
+    const added = service.attach(projectId, files)
+    expect(store.projectContent.library(projectId).filter(i => i.selected).map(i => i.source)).toEqual(added)
+    expect(store.projectContent.library(shared)).toHaveLength(1)
+    expect(store.db.prepare('pragma foreign_key_check').all()).toEqual([])
+    expect(store.db.prepare('pragma integrity_check').get()?.integrity_check).toBe('ok')
+  })
+
+  it.each(['changed', 'unreadable', 'noncanonical'] as const)('never publishes the batch if the last copy is %s', reason => {
+    const original = createAttachmentStore({ dataDir: dir })
+    const first = note('initial.md', 'first')
+    const last = note('last.md', 'uno')
+    const staged = createSnapshotService({
+      projects: store.projects, projectSources: store.projectSources,
+      attachments: {
+        ...original,
+        ingest(paths) {
+          expect(store.db.isTransaction).toBe(false)
+          expect(store.projectSources.listByProject(projectId)).toEqual([])
+          if (paths[0] === last && reason === 'changed') writeFileSync(last, 'dos')
+          if (paths[0] === last && reason === 'unreadable') throw new Error('fixture')
+          const copies = original.ingest(paths)
+          if (paths[0] === last && reason === 'noncanonical') copies[0]!.path = join(dir, 'attachments', 'other.md')
+          return copies
+        }
+      }
+    })
+    expect(() => staged.attach(projectId, [first, last])).toThrow(/last.md/)
+    expect(store.projectSources.listByProject(projectId)).toEqual([])
+    expect(store.projectContent.library(projectId)).toEqual([])
+  })
+
+  it('does not replace a damaged copy or publish an unreadable revision', () => {
+    const file = note('old.md', 'original')
+    const [source] = service.attach(projectId, [file])
+    const before = store.projectContent.library(projectId)
+    const copy = join(dir, 'attachments', snapshotName('old.md', sha('original')))
+    writeFileSync(copy, 'replaced')
+    expect(() => service.attach(projectId, [file], source!.id)).toThrow(/different name/)
+    expect(readFileSync(copy, 'utf8')).toEqual('replaced')
+    expect(store.projectContent.library(projectId)).toEqual(before)
+    expect(() => service.attach(projectId, [file, file], source!.id)).toThrow(/one file/)
+    const [retry] = service.attach(projectId, [note('new.md', 'original')], source!.id)
+    expect(store.projectContent.library(projectId)[0]).toMatchObject({ revision: 2, source: retry })
   })
 
   it('attaches several notes and keeps each row self-contained', () => {

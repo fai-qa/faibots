@@ -7,6 +7,7 @@
 //
 // Honesty rules (P0): a failed chief or reviewer turn is never success; partial text with a
 // failure stays partial/failed; human acceptance stays manual, so nothing auto-accepts here.
+import { botInactive } from '@shared/bot-availability'
 import { resolveToolAccess } from '@shared/permission-presets'
 
 import { mkdirSync, realpathSync } from 'node:fs'
@@ -22,9 +23,11 @@ import { prepareNoteReader, revisionText } from '../attachments/project-reads'
 import type { ProjectInstruction } from '@shared/project-improvements'
 import { createProjectImprovements } from '../store/project-improvements'
 import { transaction } from '../store/db'
+import { pinBotWorkspace } from '../store/workspaces'
+import { WORKSPACE_CHANGED } from '../tools/selected-result'
 import { safeFileName } from '../attachments/attachments'
 import { artifactSaves } from './artifact-saves'
-import { observeFile, pinWorkspace } from './acceptance'
+import { observeFile } from './acceptance'
 import { RUNNING_STATUSES, type JourneyRunRepo } from '../store/journey-runs'
 import type { PlatformStore } from '../store'
 
@@ -153,7 +156,7 @@ export function createMissionRunService(deps: MissionRunServiceDeps): MissionRun
     const choices: { bot: Bot; reason: string; fit: number; running: number; skill?: string }[] = []
     let setupIssue = ''
     for (const bot of store.bots.list()) {
-      if (bot.id === chief.id || bot.isPrimary || bot.hidden) continue
+      if (bot.id === chief.id || bot.isPrimary || bot.hidden || botInactive(bot)) continue
       const roleFit = Math.max(...[bot.label, bot.name, bot.handle, bot.description].map(reviewFit))
       const skill = deps.skills.list(bot.id)
         .map(s => ({ name: s.name, fit: Math.max(reviewFit(s.name), reviewFit(s.description)) }))
@@ -200,10 +203,22 @@ export function createMissionRunService(deps: MissionRunServiceDeps): MissionRun
       name: source.name, sha256: source.sha256, pin: pins[i]!
     }))
     const readNote = await prepareNoteReader(store, run.projectId, pins, dataDir, attachments)
-    for (const pin of pins) store.projectContent.check(run.projectId, pin)
+    // Changes to the next draft's selection do not change this run's pins.
+    // Loss of access to any of its revisions stops both drafting and review.
+    let withdrawn = false
+    const verify = () => {
+      if (withdrawn) throw new Error('Project source access changed. Check the selected sources before trying again.')
+      for (const pin of pins) store.projectContent.check(run.projectId, pin)
+    }
+    verify()
     const read = (pinned: (typeof selected)[number]) => readNote(pinned.pin)
     return {
       manifest: selected.map(({path,name,sha256}) => ({path,name,sha256})),
+      verify,
+      grantsCurrent() {
+        try { verify(); return true }
+        catch { withdrawn = true; return false }
+      },
       read(path: string) {
         const source = selected.find(s=>s.path===path)
         return source && read(source)
@@ -302,8 +317,6 @@ export function createMissionRunService(deps: MissionRunServiceDeps): MissionRun
     rubric: string,
     instruction?: ProjectInstruction
   ): Promise<void> => {
-    const settings = store.settings.get()
-    const workspaceDir = join(settings.workspaceRoot, chief.handle)
     const emptyBudgets = (): JourneyRunBudgets => ({ b10: { checksPassed: 0, checksTotal: 1, repairs: 0 } })
     const fail = (error: string, budgets: JourneyRunBudgets) => {
       finish(run.id, { status: 'failed', error: clip(error), endedAt: now(), budgets })
@@ -313,30 +326,35 @@ export function createMissionRunService(deps: MissionRunServiceDeps): MissionRun
     return (async () => {
       const runFolder = `mission-${run.id}`
       const deliverable = `${runFolder}/${DELIVERABLE_PATH}`
-      let pinnedRoot: string
+      let workspace: ReturnType<typeof pinBotWorkspace>
       try {
-        pinnedRoot = pinWorkspace(workspaceDir)
-        mkdirSync(workspaceDir, { recursive: true })
-        if (realpathSync(workspaceDir) !== pinnedRoot) throw new Error('Workspace changed')
+        workspace = pinBotWorkspace(store, chief.id)
+        mkdirSync(workspace.path, { recursive: true })
+        if (realpathSync(workspace.path) !== workspace.canonical || !workspace.current()) throw new Error(WORKSPACE_CHANGED)
       } catch {
         fail('The workspace could not be pinned before the run.', emptyBudgets())
         return
       }
+      const { path: workspaceDir, canonical: pinnedRoot } = workspace
       mkdirSync(join(pinnedRoot, runFolder))
       const notes = await missionNotes(run, sources)
+      if (!workspace.current()) throw new Error(WORKSPACE_CHANGED)
       saves.intent(run,pinnedRoot,{ projectId: project.id, sources: notes.provenance,
         note: `First draft from ${sources.length} selected source${sources.length === 1 ? '' : 's'} (mission run ${run.id}).` })
 
       const draft = await runtime.runAutomated({
         botId: chief.id,
+        expectedWorkspace: pinnedRoot,
         text: [draftTask(project, notes.manifest, deliverable), instruction && `Reviewed project instruction v${instruction.version}: ${instruction.instruction}\nRequired output text: ${instruction.requiredText}`].filter(Boolean).join('\n\n'),
         trigger: missionTrigger(project, artifact),
         projectRun: { projectId: project.id, runId: run.id },
         readProjectNote: notes.read,
+        grantsCurrent: notes.grantsCurrent,
         manifestLite: { sources: notes.manifest }
       })
       store.projectContent.recordTurn(run.id,draft.turnId,'draft')
-      for (const pin of store.projectContent.pins(project.id, run.id)) store.projectContent.check(project.id, pin)
+      if (!workspace.current()) throw new Error(WORKSPACE_CHANGED)
+      notes.verify()
       if (draft.status !== 'done') {
         fail(`The draft turn ended as ${draft.status}${draft.error ? `: ${draft.error}` : ''}.`, emptyBudgets())
         return
@@ -385,12 +403,16 @@ export function createMissionRunService(deps: MissionRunServiceDeps): MissionRun
         : 0
       const reviewTurn = await runtime.runAutomated({
         botId: chief.id,
+        expectedWorkspace: pinnedRoot,
         text: reviewTask(`@${reviewer.handle}`, selection.reason, message, selection.skill),
         projectRun: { projectId: project.id, runId: run.id },
+        grantsCurrent: notes.grantsCurrent,
         trigger: missionTrigger(project, artifact)
       })
 
       store.projectContent.recordTurn(run.id,reviewTurn.turnId,'review')
+      if (!workspace.current()) throw new Error(WORKSPACE_CHANGED)
+      notes.verify()
       // Bot-pair exchanges persist across missions. Find the request carrying this run's ID,
       // then read the reply before any next request in that exchange.
       const exchange = store.conversations.findExchange(chief.id, reviewer.id)

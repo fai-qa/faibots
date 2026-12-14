@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { BotRecipe } from '@shared/domain'
+import bundled from '@shared/marketplace-catalog.json'
 import { createMcpHost } from '../mcp/host'
 import { createMemoryService, type PlatformMemoryService } from '../memory/memory'
 import { createSkillService, type PlatformSkillService } from '../skills/skills'
@@ -146,13 +147,92 @@ describe('RecipeService', () => {
       provider: { apiKey: 'fixture-key' }, credentials: { password: 'fixture-password' }, model: { providerId: 'other' } }
     const preview = recipes.previewRecipe(legacy)
     expect(JSON.stringify(preview.recipe)).not.toMatch(/fixture-key|fixture-password|apiKey|credentials/)
-    expect(preview.connectors).toEqual([{ name: 'Local', status: 'available' }])
+    expect(preview.connectors).toEqual([{ name: 'Local', status: 'available', review: expect.any(String) }])
+    expect(JSON.stringify(preview)).not.toContain(server.id)
+    expect(JSON.stringify(preview)).not.toMatch(/local-command|FIXTURE_KEY|not-a-real-secret/)
     const bot = recipes.importRecipe(legacy)
     expect(bot.mcpServerIds).toEqual([server.id])
     expect(bot.model.providerId).not.toBe('other')
     expect(JSON.stringify(recipes.exportRecipe(bot.id))).not.toMatch(/local-command|FIXTURE_KEY|not-a-real-secret/)
     mcp.save({ name: 'Later', transport: 'stdio', command: 'later', enabled: true, disabledTools: [], customInstructions: '' })
     expect(store.bots.get(bot.id)?.mcpServerIds).toEqual([server.id])
+  })
+
+  it('refuses a replacement with the same name before writing a bot and allows a fresh review', () => {
+    const config = { name: 'Reports', transport: 'stdio' as const, command: 'local-fixture', enabled: true, disabledTools: [], customInstructions: '' }
+    const original = mcp.save(config)
+    const preview = recipes.previewRecipe({ format: 'faibots.bot-recipe', version: 1, profile: { name: 'Reports bot' },
+      mcpServers: [{ name: 'reports' }], skills: [{ name: 'sample', content: 'Review the report' }] })
+    const options = { connectorNames: ['reports'], connectorReviews: [preview.connectors[0]!.review!] }
+    const create = vi.spyOn(store.bots, 'create')
+    mcp.delete(original.id)
+    const replacement = mcp.save(config)
+    expect(replacement.id).not.toBe(original.id)
+    expect(() => recipes.importRecipe(preview.recipe, { connectorNames: ['reports'] })).toThrow(/refresh connections/i)
+    expect(() => recipes.importRecipe(preview.recipe, options)).toThrow(/refresh connections/i)
+    expect(create).not.toHaveBeenCalled()
+    const current = recipes.previewRecipe(preview.recipe)
+    const copy = recipes.importRecipe(current.recipe, { ...options, connectorReviews: [current.connectors[0]!.review!] })
+    expect(copy.mcpServerIds).toEqual([replacement.id])
+    expect(JSON.stringify(recipes.exportRecipe(copy.id))).not.toContain(current.connectors[0]!.review!)
+  })
+
+  it('rejects an in-place configuration edit even at the same timestamp without revealing connection data', () => {
+    vi.spyOn(Date, 'now').mockReturnValue(123456789)
+    const initial = mcp.save({ name: 'Reports', transport: 'http', url: 'https://example.invalid/reports',
+      headers: { Authorization: 'fixture-before' }, enabled: true, disabledTools: [], customInstructions: '' })
+    const preview = recipes.previewRecipe({ format: 'faibots.bot-recipe', version: 1, profile: { name: 'Bot' } })
+    const options = { connectorNames: ['Reports'], connectorReviews: [preview.connectors[0]!.review!] }
+    expect(JSON.stringify(preview)).not.toMatch(/example\.invalid|fixture-before|Authorization/)
+    const current = mcp.save({ ...initial, headers: { Authorization: 'fixture-after' } })
+    expect(current.updatedAt).toBe(initial.updatedAt)
+    const create = vi.spyOn(store.bots, 'create')
+    expect(() => recipes.importRecipe(preview.recipe, options)).toThrow(/refresh connections/i)
+    expect(() => recipes.importRecipe(preview.recipe, options)).not.toThrow(/fixture-after|fixture-before|example\.invalid/)
+    expect(create).not.toHaveBeenCalled()
+  })
+
+  it('honors only the reviewed selection and ignores changes to connections left out', () => {
+    const save = (name: string) => mcp.save({ name, transport: 'stdio', command: 'fixture', enabled: true, disabledTools: [], customInstructions: '' })
+    const selected = save('A')
+    const omitted = save('B')
+    const preview = recipes.previewRecipe({ format: 'faibots.bot-recipe', version: 1, profile: { name: 'Legacy' } })
+    const [a, b] = preview.connectors
+    const options = { connectorNames: ['A'], connectorReviews: [a!.review!] }
+    const create = vi.spyOn(store.bots, 'create')
+    expect(() => recipes.importRecipe(preview.recipe, { connectorNames: ['A'] })).toThrow(/refresh connections/i)
+    expect(() => recipes.importRecipe(preview.recipe, { ...options, connectorReviews: [b!.review!] })).toThrow(/refresh connections/i)
+    expect(() => recipes.importRecipe(preview.recipe, { connectorReviews: [a!.review!] })).toThrow()
+    expect(() => recipes.importRecipe(preview.recipe, { ...options, connectorReviews: ['invalid'] })).toThrow()
+    expect(() => recipes.importRecipe({ ...preview.recipe, soul: 'Different instructions' }, options)).toThrow(/refresh connections/i)
+    expect(create).not.toHaveBeenCalled()
+    mcp.delete(omitted.id)
+    save('B')
+    save('C')
+    const list = vi.spyOn(mcp, 'list')
+    expect(recipes.importRecipe(preview.recipe, options).mcpServerIds).toEqual([selected.id])
+    expect(list).toHaveBeenCalledOnce()
+    mcp.save({ ...selected, enabled: false })
+    expect(() => recipes.importRecipe(preview.recipe, options)).toThrow(/refresh connections/i)
+    expect(recipes.importRecipe(preview.recipe, { connectorNames: [] }).mcpServerIds).toEqual([])
+  })
+
+  it('rejects the entire selection if a second connector disappears or becomes ambiguous', () => {
+    for (const name of ['Notes', 'Reports']) {
+      mcp.save({ name, transport: 'stdio', command: 'fixture', enabled: true, disabledTools: [], customInstructions: '' })
+    }
+    const preview = recipes.previewRecipe({ format: 'faibots.bot-recipe', version: 1, profile: { name: 'Brief' },
+      mcpServers: [{ name: 'Notes' }, { name: 'Reports' }] })
+    const options = { connectorNames: ['Notes', 'Reports'], connectorReviews: preview.connectors.map(c => c.review!) }
+    const [notes, reports] = mcp.list()
+    const duplicate = { ...reports!, server: { ...reports!.server, id: 'duplicate', name: 'REPORTS' } }
+    vi.spyOn(mcp, 'list').mockReturnValueOnce([notes!]).mockReturnValueOnce([notes!, reports!, duplicate])
+    const create = vi.spyOn(store.bots, 'create')
+    expect(() => recipes.importRecipe(preview.recipe, options)).toThrow(/refresh connections/i)
+    expect(() => recipes.importRecipe(preview.recipe, options)).toThrow(/refresh connections/i)
+    expect(() => recipes.importRecipe(preview.recipe, { ...options, connectorReviews: [...options.connectorReviews].reverse() })).toThrow(/refresh connections/i)
+    expect(create).not.toHaveBeenCalled()
+    expect(recipes.importRecipe(preview.recipe, options).mcpServerIds).toEqual([notes!.server.id, reports!.server.id])
   })
 
   it('preserves local never permissions even when the source or import options request more access', () => {
@@ -305,6 +385,50 @@ describe('RecipeService', () => {
     expect(store.bots.list()).toHaveLength(count)
     expect(store.routines.list()).toEqual(beforeRoutines)
     expect(skills.list().some(item => item.name === 'unique-transfer-skill')).toBe(false)
+  })
+
+  it('keeps verified installs distinct from namesakes and binds a copy to the current matches', () => {
+    const { recipe, id, version, sha256 } = bundled.entries[0]!
+    const original = recipes.importRecipe(recipe, { connectorNames: [] })
+    expect(store.settings.get().marketplaceOrigins).toEqual({ [original.id]: { id, version, sha256 } })
+    store.bots.update(original.id, { name: 'My researcher', availability: 'archived' })
+    const other = recipes.importRecipe({ ...recipe, soul: 'My own instructions' }, { connectorNames: [] })
+    expect(store.settings.get().marketplaceOrigins?.[other.id]).toBeUndefined()
+    const preview = recipes.previewRecipe(recipe)
+    expect(preview.duplicates?.matches).toEqual([
+      { botId: original.id, name: 'My researcher', handle: original.handle, installedVersion: version },
+      { botId: other.id, name: recipe.profile.name, handle: other.handle }
+    ])
+    expect(() => recipes.importRecipe(recipe, { connectorNames: [] })).toThrow(/separate copy/)
+    store.bots.delete(other.id)
+    expect(() => recipes.importRecipe(recipe, { connectorNames: [], copyReview: preview.duplicates!.review })).toThrow(/separate copy/)
+    const copyReview = recipes.previewRecipe(recipe).duplicates!.review
+    const copy = recipes.importRecipe(recipe, { connectorNames: [], copyReview })
+    expect(copy.id).not.toBe(original.id)
+    expect(() => recipes.importRecipe(recipe, { connectorNames: [], copyReview })).toThrow(/separate copy/)
+    expect(store.bots.get(original.id)?.availability).toBe('archived')
+    store.bots.delete(original.id)
+    expect(store.settings.get().marketplaceOrigins).toEqual({ [copy.id]: { id, version, sha256 } })
+    store.bots.delete(copy.id)
+    expect(store.settings.get().marketplaceOrigins).toBeUndefined()
+    expect(recipes.previewRecipe(recipe).duplicates).toBeUndefined()
+  })
+
+  it('rolls back the origin and bot even if cleanup fails, then allows a clean retry', () => {
+    const { recipe } = bundled.entries.find(item => item.recipe.skills.length)!
+    const save = skills.save.bind(skills)
+    let orphanId = ''
+    vi.spyOn(skills, 'save').mockImplementationOnce(input => { orphanId = save(input).id; throw new Error('Write failed') })
+    vi.spyOn(skills, 'deleteOwnedBy').mockImplementationOnce(() => { throw new Error('Folder locked') })
+    expect(() => recipes.importRecipe(recipe, { connectorNames: [] })).toThrow(/private files/)
+    expect(store.bots.list()).toHaveLength(0)
+    expect(store.settings.get().marketplaceOrigins).toBeUndefined()
+    expect(orphanId).toBeTruthy()
+    expect(skills.list()).toEqual([])
+    expect(() => skills.get(orphanId)).toThrow(/not found/i)
+    expect(skills.rescan()).toEqual([])
+    const retry = recipes.importRecipe(recipe, { connectorNames: [] })
+    expect(skills.list().map(s => s.ownerBotId)).toEqual(recipe.skills.map(() => retry.id))
   })
 
   it('removes the new bot and its skills if a local write fails', () => {

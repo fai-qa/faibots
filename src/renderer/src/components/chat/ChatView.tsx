@@ -1,8 +1,10 @@
 import { ArrowLeft, Eye, PanelRight, Search, Share2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Bot, Conversation } from '@shared/domain'
+import { availabilityIssue, botInactive } from '@shared/bot-availability'
+import { confirmBotAvailability } from '../details/BotAvailability'
 import { liveFor, useData } from '../../store/data'
-import { navigate, useUi } from '../../store/ui'
+import { navigate, openDetails, useUi } from '../../store/ui'
 import { loadEntries, markRead, sendMessage, stopConversation } from '../../store/actions'
 import { conversationTitle, mainBotRole, membersOf } from '../../lib/bots'
 import { joinNames, modKey, plural } from '../../lib/format'
@@ -17,6 +19,7 @@ import { WhoSaidWhat } from './WhoSaidWhat'
 import { SpecialistHandoff } from './SpecialistHandoff'
 import { isMockBridge } from '../../lib/bridge'
 import { ShareConversation } from './ShareConversation'
+import type { FileFormat } from '../../lib/office/download'
 import { ChatModelPicker } from '../details/BotModelChooser'
 
 export function ChatView({ conv }: { conv: Conversation }) {
@@ -27,8 +30,9 @@ export function ChatView({ conv }: { conv: Conversation }) {
   const scrollRef = useRef<HTMLDivElement>(null)
   const members = useMemo(() => membersOf(conv, botMap), [conv, botMap])
   const readOnly = conv.kind === 'exchange'
+  const inactive = !members.some(b => !botInactive(b))
   const [overview, setOverview] = useState(false)
-  const [sharing, setSharing] = useState(false)
+  const [sharing, setSharing] = useState<boolean | FileFormat>(false)
 
   useEffect(() => {
     setOverview(false)
@@ -80,7 +84,7 @@ export function ChatView({ conv }: { conv: Conversation }) {
   return (
     <section className="flex h-full min-w-0 flex-1 flex-col bg-pane" aria-label={conversationTitle(conv, botMap)}>
       <ChatHeader conv={conv} onShare={() => setSharing(true)} onWho={conv.kind === 'group' ? () => setOverview(true) : undefined} />
-      {sharing && <ShareConversation conv={conv} onClose={() => setSharing(false)} />}
+      {sharing && <ShareConversation conv={conv} preferred={sharing === true ? undefined : sharing} onClose={() => setSharing(false)} />}
       {conv.kind === 'dm' && members[0]?.isPrimary && <WorkBriefPanel key={conv.id} conversationId={conv.id} />}
       {!isMockBridge() && conv.kind === 'dm' && members[0] && !members[0].isPrimary && <SpecialistHandoff key={conv.id} conversationId={conv.id}/>}
       {readOnly && <ExchangeBanner conv={conv} />}
@@ -93,7 +97,24 @@ export function ChatView({ conv }: { conv: Conversation }) {
       </div>
       )}
       {!overview && <PresenceLine conversationId={conv.id} />}
-      {!readOnly && !overview && (
+      {!readOnly && !overview && inactive && (
+        <div className="flex flex-wrap items-center justify-center gap-3 border-t border-line bg-panel p-4 text-[13px]" role="status">
+          {directBot ? (
+            <>
+              <span className="min-w-0 break-words">{availabilityIssue(directBot)}</span>
+              <button className="font-semibold text-accent hover:underline" onClick={() => void confirmBotAvailability(directBot, 'active')}>
+                {directBot.availability === 'archived' ? 'Restore bot' : 'Resume bot'}
+              </button>
+            </>
+          ) : (
+            <>
+              No active group members. Add or resume a bot to continue.
+              <button className="font-semibold text-accent hover:underline" onClick={() => openDetails()}>Group details</button>
+            </>
+          )}
+        </div>
+      )}
+      {!readOnly && !overview && !inactive && (
         <Composer
           draftKey={conv.id}
           conversationId={conv.id}
@@ -102,7 +123,8 @@ export function ChatView({ conv }: { conv: Conversation }) {
           allowEveryone={conv.kind === 'group'}
           busy={busy}
           onStop={() => void stopConversation(conv.id)}
-          onSend={(draft) => sendMessage(conv, draft, members)}
+          onShare={format => setSharing(format ?? true)}
+          onSend={(draft, team) => sendMessage(conv, draft, members, team)}
         />
       )}
     </section>

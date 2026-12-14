@@ -3,6 +3,7 @@
 
 import type { Bot, Entry, ToolCallInfo } from '@shared/domain'
 import { approvalQuestion, commandOf, visibleToolLabel } from '../../lib/tools'
+import { workReceipt } from '../../lib/work-receipt'
 import { BotAvatar } from '../avatar/BotAvatar'
 import { AgentTrail, type TrailStep, type TrailStepState, type TrailSubstep } from '../ui/agent-trail-clean'
 
@@ -29,7 +30,8 @@ function facts(call: ToolCallInfo): TrailSubstep[] {
   if (call.toolName === 'send_to_agent' && typeof input.to === 'string' && input.to !== call.toolName && !input.to.startsWith('mcp__')) {
     subs.push({ id: `${call.callId}-to`, title: `To ${input.to.replace(/^@/, '')}` })
   }
-  if (call.resultText?.trim()) subs.push({ id: `${call.callId}-result`, title: call.resultText.trim() })
+  const result = workReceipt(call)
+  if (result) subs.push({ id: `${call.callId}-result`, title: result })
   return subs
 }
 

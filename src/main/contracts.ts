@@ -328,7 +328,12 @@ export interface ToolResult {
   /** The tool refused before doing anything (nothing was dispatched), so no outcome is unknown. */
   refusedBeforeRun?: boolean
   /** Optional data for the UI card (e.g. exchangeConversationId for send_to_agent). */
-  display?: { title?: string; exchangeConversationId?: Id }
+  display?: {
+    title?: string
+    exchangeConversationId?: Id
+    /** The local card can show the resolved destination. Models receive content only. */
+    fileReceipt?: string
+  }
 }
 
 export interface ToolContext {
@@ -342,6 +347,26 @@ export interface ToolContext {
   projectResultTrigger?: {entryId: Id; wake?: {id: Id; revision: number}}
   /** Host authority over the selected result, checked again before any later tool action. */
   selectedResultAvailable?(): boolean
+  /** A nested call must retain every enclosing tool grant until admission. */
+  grantsCurrent?(): boolean
+  /** These fields are set by the host only. A model cannot add a recipient to a reviewed turn. */
+  handoffLocked?: boolean
+  /** Names appearing anywhere in this group input may not receive a duplicate model handoff. */
+  addressedText?: string
+  reviewedHandoff?: {
+    recipient: import('@shared/team').SpecialistRequest
+    files: import('@shared/domain').Attachment[]
+    skills?: import('@shared/selected-skills').SkillSelection[]
+  }
+  /** Present only during a host-initiated read. Keep full instructions out of action receipts. */
+  selectedSkill?: {
+    choice: import('@shared/selected-skills').SkillSelection
+    deliver: (instructions: string) => void
+  }
+  /** These were already supplied to this engine on the current turn. */
+  loadedSkills?: readonly string[]
+  /** Resolve only an exact supporting file listed on an active user-selected skill. */
+  skillResource?: (reference: string) => string | undefined
   bot: Bot
   conversation: Conversation
   /** Resolve a selected virtual project note in this turn, checking its current access. */
@@ -359,12 +384,21 @@ export interface ToolContext {
   inGroup: boolean
   /** Bot's working folder (created on demand). */
   workspaceDir: string
+  /** Reject a changed grant or a redirected bot folder while work is pending. */
+  workspaceCurrent?(): boolean
   /** Host-only publication of a workspace HTML snapshot in this turn’s conversation. */
   publishHtmlPreview?(source: import('@shared/html-preview').HtmlArtifactSource): boolean
   /** Names admitted to this dispatch; the bridge also rechecks current permissions. */
   admittedTools?: ReadonlySet<string>
   /** Turn-start model name to stable connector identity. Absent for older callers. */
-  mcpTools?: ReadonlyMap<string, { serverId: Id; remoteName: string; destinationRevision?: string }>
+  mcpTools?: ReadonlyMap<string, ConnectorRef>
+}
+
+export interface ConnectorRef {
+  serverId: Id
+  remoteName: string
+  destinationRevision?: string
+  contractRevision?: string
 }
 
 export interface ToolDefinition {
@@ -379,6 +413,8 @@ export interface ToolDefinition {
   remoteName?: string
   /** Opaque host-owned revision of the destination behind this connector ID. */
   destinationRevision?: string
+  /** Hash of the tool description and input schema at discovery. Never a permission key. */
+  contractRevision?: string
   /** Adapter-owned lookup or guaranteed idempotent replay using ctx.actionId.
    * Never infer support. Undefined means unresolved and must not call execute again.
    * Change version when the remote target/account or recovery semantics change. */
@@ -400,7 +436,7 @@ export interface ToolDefinition {
 export interface ToolRegistry {
   register(def: ToolDefinition): void
   /** Tools the bot can call in this context; 'never' tools are omitted. Includes MCP tools. */
-  forTurn(ctx: Pick<ToolContext, 'bot' | 'conversation' | 'inGroup' | 'projectResultTrigger' | 'interactive'>, omitted?: (name: string, reason: 'scope' | 'permission') => void): Promise<ToolDefinition[]>
+  forTurn(ctx: Pick<ToolContext, 'bot' | 'conversation' | 'inGroup' | 'projectResultTrigger' | 'interactive' | 'handoffLocked'> & { cacheOnly?: boolean }, omitted?: (name: string, reason: 'scope' | 'permission') => void): Promise<ToolDefinition[]>
   /** UI listing with effective permissions. */
   info(botId?: Id): Promise<ToolInfo[]>
   setPermission(toolName: string, mode: PermissionMode | null, botId?: Id): void
@@ -450,9 +486,9 @@ export interface McpHost {
   tools(id: Id, cacheOnly?: boolean): Promise<{ name: string; description: string; disabled: boolean; toolKey?: string }[]>
   import(source: McpImportSource, json?: string): McpServerConfig[]
   /** Namespaced tool definitions for the servers a bot may use (starts servers lazily). */
-  toolsForBot(bot: Bot): Promise<ToolDefinition[]>
-  /** Custom instructions of the servers a bot may use. */
-  instructionsForBot(bot: Bot): string
+  toolsForBot(bot: Bot, cacheOnly?: boolean): Promise<ToolDefinition[]>
+  /** When preparing a turn, include only servers with admitted, still-current tools. */
+  instructionsForBot(bot: Bot, admitted?: readonly ToolDefinition[]): string
   shutdown(): Promise<void>
 }
 
@@ -524,8 +560,20 @@ export interface Runtime {
    * the bot's turn. Counts against the bot's daily run limit. Mission runs pass the selected
    * sources as manifest-lite so the prompt can cite them.
    */
-  runAutomated(input: { botId: Id; text: string; trigger: EntryTrigger; signal?: AbortSignal; readProjectNote?: ToolContext['readProjectNote']; projectRun?: { projectId: Id; runId: Id }; manifestLite?: { sources: ManifestLiteSource[] } }): Promise<AutomatedRunResult>
+  runAutomated(input: {
+    botId: Id
+    /** Canonical folder where the host captured input or expects a deliverable. */
+    expectedWorkspace?: string
+    text: string
+    trigger: EntryTrigger
+    signal?: AbortSignal
+    readProjectNote?: ToolContext['readProjectNote']
+    projectRun?: { projectId: Id; runId: Id }
+    grantsCurrent?: ToolContext['grantsCurrent']
+    manifestLite?: { sources: ManifestLiteSource[] }
+  }): Promise<AutomatedRunResult>
   cancelBrief(workId: Id): void
+  stopBot(botId: Id): void
   stop(conversationId: Id): void
   reset(conversationId: Id): void
   liveStates(): BotLiveState[]
@@ -586,6 +634,8 @@ export interface WebhookHost {
   /** Start, or move to another port. Never throws: failures show in status(). */
   listen(port: number): Promise<WebhookStatus>
   close(): Promise<void>
+  /** Wait for the requested listener change before displaying its status. */
+  settled(): Promise<WebhookStatus>
   status(): WebhookStatus
   url(routineId: Id, port: number): string
 }

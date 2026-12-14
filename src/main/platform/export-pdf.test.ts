@@ -14,6 +14,13 @@ vi.mock('electron', () => ({
 }))
 
 describe('PDF print document', () => {
+  it('uses each line’s reading direction for mixed Windows notes and keeps the text unchanged', () => {
+    const text = 'Doha Q4\r\nراجع Doha Q4 — 98%، ثم اكتب ملخصًا'
+    const html = printHtml({ title: 'Notes', sections: [{ heading: '', blocks: [{ kind: 'paragraph', runs: [{ text }] }] }] })
+    expect(html).toContain('<p dir="auto">' + text + '</p>')
+    expect(html).toContain('unicode-bidi:plaintext')
+  })
+
   it('serializes native access and releases the session after a readable timeout', async () => {
     vi.useFakeTimers()
     try {
