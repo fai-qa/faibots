@@ -2,8 +2,9 @@ import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import type { McpServerConfig } from '@shared/domain'
-import type { InstalledPlugin, PluginAction, PluginApplyResult, PluginManifest, PluginPreview, PluginResource } from '@shared/plugins'
-import type { EventBus, McpHost, SkillService } from '../contracts'
+import type { InstalledPlugin, PluginAction, PluginApplyResult, PluginManifest, PluginPreview, PluginResource, PluginSummary } from '@shared/plugins'
+import { activationGrants, type BundleOwner } from '@shared/plugins'
+import type { EventBus, McpHost, SkillService, Store } from '../contracts'
 import { type Db, transaction } from '../store/db'
 import { renderSkillFile } from '../skills/frontmatter'
 import { compareVersions, parsePluginManifest, PLUGIN_CATALOG, pluginPermissions } from './manifest'
@@ -12,7 +13,7 @@ type Owned = { kind: 'connector'; name: string; id: string; snapshot: McpServerC
 interface RecordData { manifest: PluginManifest; active: boolean; installedAt: number; updatedAt: number; owned: Owned[] }
 interface FileChange { path: string; before: string | null; after: string | null; directoryExisted: boolean; temporary?: string }
 interface Plan { preview: PluginPreview; manifest?: PluginManifest; fingerprint: string; expires: number }
-interface Deps { dataDir: string; db: Db; skills: Pick<SkillService, 'rescan' | 'list' | 'delete'>; mcp: Pick<McpHost, 'list' | 'save' | 'delete'>; bus: EventBus }
+interface Deps { dataDir: string; db: Db; store: Pick<Store, 'bots' | 'settings'>; skills: Pick<SkillService, 'rescan' | 'list' | 'delete'>; mcp: Pick<McpHost, 'list' | 'save' | 'delete'>; bus: EventBus }
 
 function canonical(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`
@@ -20,6 +21,11 @@ function canonical(value: unknown): string {
   return JSON.stringify(value)
 }
 const hash = (value: unknown) => createHash('sha256').update(canonical(value)).digest('hex')
+// Allow reviewing local choices independently of the executable and destination.
+// Every other field (including a future configuration field) must still match.
+const target = (server: McpServerConfig) => hash({
+  ...server, enabled: undefined, updatedAt: undefined, disabledTools: undefined, customInstructions: undefined
+})
 const connectorName = (id: string, name: string) => `${id}-${name}`
 const skillPath = (id: string, name: string) => `skills/plugin-${id}-${name}/SKILL.md`
 
@@ -130,6 +136,7 @@ export function createPluginService(deps: Deps) {
     console.warn('[plugins] recovery needs attention', error instanceof Error ? error.message : String(error))
   }
 
+  const grants = (preview: PluginPreview) => activationGrants(preview.resources, deps.store.bots.list(), deps.store.settings.get())
   const makePreview = (action: PluginAction, id: string, manifest?: PluginManifest): PluginPreview => {
     recover()
     const previous = read(id)
@@ -147,14 +154,33 @@ export function createPluginService(deps: Deps) {
     }
     for (const owned of previous?.owned ?? []) {
       const state = resourceState(owned)
+      const current = owned.kind === 'connector' ? deps.mcp.list().find(row => row.server.id === owned.id)?.server : undefined
       if (state !== 'unchanged') {
         const detail = `${owned.kind} ${owned.name} is ${state}; it will be preserved.`
-        if (action === 'remove') preview.warnings.push(detail)
-        else preview.conflicts.push(detail)
+        if (action === 'remove') {
+          preview.warnings.push(detail)
+          if (current?.enabled) {
+            preview.warnings.push(`${owned.name} will stay enabled after removal. Turn it off in Apps & connections to stop access.`)
+          }
+        } else if (action === 'deactivate') {
+          preview.warnings.push(current ? `${current.name} will turn off. Its local settings will be kept.` : detail)
+        } else if (action === 'activate' && owned.kind === 'connector' && current) {
+          if (target(current) !== target(owned.snapshot)) {
+            preview.conflicts.push(`${current.name} has different connection settings. Restore the original settings or review bundle removal to manage the edited connection separately.`)
+          } else {
+            if (current.enabled) preview.warnings.push(`${current.name} is already on. Permitted bots can use it now.`)
+            if (current.disabledTools.length) preview.warnings.push(`Tools kept off for ${current.name}: ${current.disabledTools.join(', ')}`)
+            if (current.customInstructions) preview.warnings.push(`Saved instructions for ${current.name} will be shared with eligible bots: ${current.customInstructions}`)
+          }
+        } else preview.conflicts.push(detail)
       }
       const remains = owned.kind === 'connector' ? desired.connectors.some((c) => connectorName(id, c.name) === owned.name) : desired.skills.some((s) => skillPath(id, s.name) === owned.path)
       if (action === 'remove' || (action === 'update' && !remains)) preview.resources.push({ kind: owned.kind, name: owned.name, change: state === 'unchanged' ? 'remove' : 'preserve', detail: state === 'unchanged' ? 'Remove the unchanged resource owned by this bundle.' : 'Keep the resource and any user changes.' })
-      if (action === 'activate' || action === 'deactivate') preview.resources.push({ kind: owned.kind, name: owned.name, change: action === 'activate' ? 'enable' : 'disable', detail: owned.kind === 'connector' ? (action === 'activate' ? 'Available to bots permitted to use this connector; starts on first use.' : 'Stop making this connector available to bots.') : 'Skills stay in the library. Assign them to a bot from its Skills tab.' })
+      if (action === 'activate' || action === 'deactivate') preview.resources.push({
+        kind: owned.kind, name: owned.name, change: action === 'activate' ? 'enable' : state === 'missing' ? 'preserve' : 'disable',
+        ...(owned.kind === 'connector' && { serverId: owned.id }),
+        detail: state === 'missing' ? 'No longer present.' : owned.kind === 'connector' ? (action === 'activate' ? 'Permitted bots can start this connection on first use.' : 'Stop making this connector available to bots.') : 'Skills stay in the library. Assign them to a bot from its Skills tab.'
+      })
     }
     if (action === 'install' || action === 'update') {
       for (const connector of desired.connectors) {
@@ -182,11 +208,31 @@ export function createPluginService(deps: Deps) {
     const now = Date.now()
     for (const [token, plan] of plans) if (plan.expires < now) plans.delete(token)
     if (plans.size >= 20) plans.delete(plans.keys().next().value!)
-    plans.set(preview.token, { preview, manifest, fingerprint: fingerprint(id, manifest), expires: now + 10 * 60_000 })
+    if (action === 'activate') preview.grants = grants(preview)
+    plans.set(preview.token, { preview: structuredClone(preview), manifest, fingerprint: fingerprint(id, manifest), expires: now + 10 * 60_000 })
     return preview
   }
 
   return {
+    // Only the reviewed apply path may perform initial activation. This lookup
+    // is read-only even if recovery is pending and never returns command text.
+    pendingActivation(): Map<string, BundleOwner> {
+      const rows = db.prepare(`select b.id, json_extract(b.data, '$.manifest.name') as name, json_extract(r.value, '$.id') as server
+        from plugin_bundles b, json_each(b.data, '$.owned') r
+        where json_extract(b.data, '$.active') = 0 and json_extract(r.value, '$.kind') = 'connector'`).all()
+      return new Map(rows.map(row => [String(row['server']), { id: String(row['id']), name: String(row['name']) }]))
+    },
+    // Search must never retry a pending file restore, hash the user's files, start a
+    // connection, or send private instructions and command arguments to the picker.
+    directory(): PluginSummary[] {
+      if (db.prepare('select 1 from plugin_file_journal limit 1').get()) {
+        throw new Error('A bundle needs recovery. Open Skills & plugins to review it.')
+      }
+      return all().map(({ manifest, active, owned }) => ({
+        id: manifest.id, name: manifest.name, version: manifest.version, description: manifest.description, active,
+        resources: owned.map(item => ({ kind: item.kind, name: item.name, ...(item.kind === 'connector' && { serverId: item.id }) }))
+      }))
+    },
     list(): InstalledPlugin[] {
       recover()
       return all().map((r) => ({ id: r.manifest.id, name: r.manifest.name, version: r.manifest.version, description: r.manifest.description, active: r.active, installedAt: r.installedAt, updatedAt: r.updatedAt, resources: r.owned.map((o) => ({ kind: o.kind, name: o.name, state: resourceState(o) })) }))
@@ -208,6 +254,9 @@ export function createPluginService(deps: Deps) {
       const { preview, manifest } = plan, { id, action } = preview
       if (preview.conflicts.length) throw new Error(`Bundle changes are blocked: ${preview.conflicts.join(' ')}`)
       if (fingerprint(id, manifest) !== plan.fingerprint) throw new Error('Resources changed after the preview. Preview again before applying.')
+      if (action === 'activate' && hash(preview.grants) !== hash(grants(preview))) {
+        throw new Error('Bot access changed after the preview. Review activation again before applying.')
+      }
       const previous = read(id), changes: FileChange[] = []
       const owned: Owned[] = []
       const keep = new Set(manifest?.skills.map((s) => skillPath(id, s.name)) ?? [])
@@ -246,7 +295,17 @@ export function createPluginService(deps: Deps) {
             put({ manifest, owned, active: false, installedAt: previous?.installedAt ?? Date.now(), updatedAt: Date.now() })
           } else {
             const next = structuredClone(previous!)
-            for (const resource of next.owned) if (resource.kind === 'connector') resource.snapshot = deps.mcp.save({ ...resource.snapshot, enabled: action === 'activate' })
+            // Switch only the live enabled flag. Never adopt a user's edits into
+            // the ownership baseline or silently replace them with a snapshot.
+            for (const resource of next.owned) if (resource.kind === 'connector') {
+              const current = deps.mcp.list().find(row => row.server.id === resource.id)?.server
+              if (!current) {
+                if (action === 'activate') throw new Error('Connection missing. Review the bundle again.')
+                continue
+              }
+              const saved = deps.mcp.save({ ...current, enabled: action === 'activate' })
+              resource.snapshot = { ...resource.snapshot, enabled: saved.enabled, updatedAt: saved.updatedAt }
+            }
             next.active = action === 'activate'
             next.updatedAt = Date.now()
             put(next)
@@ -264,6 +323,7 @@ export function createPluginService(deps: Deps) {
       try { deps.skills.rescan(); deps.bus.emit('mcp:changed', { at: Date.now() }) } catch (error) {
         console.warn('[plugins] committed bundle; refreshing the resource lists failed', error)
       }
+      try { deps.bus.emit('plugins:changed', { at: Date.now() }) } catch { /* the bundle is already committed */ }
       return { id, action, preserved: preview.resources.filter((r) => r.change === 'preserve').map((r) => `${r.kind}: ${r.name}`) }
     }
   }

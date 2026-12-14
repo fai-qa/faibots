@@ -19,6 +19,7 @@ import { ACTIVITY_FRESH_MS as LIVE_STATUS_MAX_AGE_MS } from '@shared/activity-co
 export interface McpRow {
   server: McpServerConfig
   status: McpServerStatus
+  pendingBundle?: import('@shared/plugins').BundleOwner
 }
 
 export type DisplayLiveState = BotLiveState & { stale?: boolean }

@@ -224,6 +224,15 @@ describe('McpHost', () => {
     expect(connects).toEqual([])
   })
 
+  it('invalidates a pending sign-in on deactivation even when the saved connector is already off', async () => {
+    const f = await withOAuth()
+    expect((await host.authorize(f.saved.id)).state).toBe('connecting')
+    host.save({ ...f.saved, enabled: false })
+    await f.complete()
+    expect(host.list()[0]?.server.enabled).toBe(false)
+    expect(connects).toEqual([])
+  })
+
   it('does not revive a connection disconnected or deleted during sign-in', async () => {
     const f = await withOAuth()
     await host.authorize(f.saved.id)

@@ -48,8 +48,8 @@ export function ConnectorsTab({ bot }: { bot: Bot }) {
   return (
     <div className="space-y-4 p-4">
       <div className="rounded-xl border border-line-soft px-3">
-        <SettingRow title="Every enabled connector" description={`${bot.name} also gets connectors you add later.`}>
-          <Toggle label="Every enabled connector" checked={all} onChange={(v) => void updateBot(bot.id, { mcpServerIds: v ? 'all' : rows.map((r) => r.server.id) })} />
+        <SettingRow title="Every enabled connector" description={`${bot.name} also gets connectors you add later. Turning this off keeps only the connections currently on. You can then deselect any of them.`}>
+          <Toggle label="Every enabled connector" checked={all} onChange={(v) => void updateBot(bot.id, { mcpServerIds: v ? 'all' : rows.filter(r => r.server.enabled).map(r => r.server.id) })} />
         </SettingRow>
       </div>
       <ul className="divide-y divide-line-soft rounded-xl border border-line-soft">

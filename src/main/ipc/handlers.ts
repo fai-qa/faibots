@@ -41,6 +41,13 @@ type HandlerTable = { [C in InvokeChannel]: Handler<C> }
 
 export function buildHandlers(s: Services, getWindow: () => BrowserWindow | null): HandlerTable {
   const emitBots = () => s.bus.emit('bots:changed', { bots: s.store.bots.list() })
+  const checkActivation = (id: string) => {
+    // Earlier versions allowed a user to switch on an individual connection.
+    // Keep such a live connection usable. Once off it requires bundle review.
+    if (s.plugins?.pendingActivation().has(id) && !s.mcp.list().some(row => row.server.id === id && row.server.enabled)) {
+      throw new Error('Review activation in Skills & plugins before turning on this connection.')
+    }
+  }
   // An omitted selection from any renderer must never mean "all connections".
   const reviewed = (options: InvokeMap['bots:import-recipe']['req']['options']) =>
     ({ ...options, connectorNames: options?.connectorNames ?? [] })
@@ -169,6 +176,7 @@ export function buildHandlers(s: Services, getWindow: () => BrowserWindow | null
     'skills:preview-edit': req => s.skillReview!.preview(req),
     'skills:apply-edit': ({ token }) => s.skillReview!.apply(token),
     'skills:delete-reviewed': ({ id, expectedRevision }) => s.skillReview!.delete(id, expectedRevision),
+    'plugins:directory': () => s.plugins!.directory(),
     'plugins:list': () => s.plugins!.list(),
     'plugins:catalog': () => s.plugins!.catalog(),
     'plugins:preview': ({ manifest }) => s.plugins!.preview(manifest),
@@ -283,12 +291,24 @@ export function buildHandlers(s: Services, getWindow: () => BrowserWindow | null
     },
 
     // MCP
-    'mcp:list': () => s.mcp.list(),
-    'mcp:save': (req) => s.mcp.save(req),
+    'mcp:list': () => {
+      const pending = s.plugins?.pendingActivation()
+      return s.mcp.list().map(row => {
+        const pendingBundle = pending?.get(row.server.id)
+        return pendingBundle ? { ...row, pendingBundle } : row
+      })
+    },
+    'mcp:save': (req) => {
+      if (req.id && req.enabled !== false) checkActivation(req.id)
+      return s.mcp.save(req)
+    },
     'mcp:delete': ({ id }) => s.mcp.delete(id),
     'mcp:restart': ({ id }) => s.mcp.restart(id),
     'mcp:auth-status': ({ id }) => s.mcp.authStatus(id),
-    'mcp:authorize': ({ id }) => s.mcp.authorize(id),
+    'mcp:authorize': ({ id }) => {
+      checkActivation(id)
+      return s.mcp.authorize(id)
+    },
     'mcp:cancel-auth': ({ id }) => s.mcp.cancelAuth(id),
     'mcp:disconnect': ({ id }) => s.mcp.disconnect(id),
     'mcp:tools': ({ id, cacheOnly }) => s.mcp.tools(id, cacheOnly),

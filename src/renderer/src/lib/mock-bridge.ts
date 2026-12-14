@@ -846,7 +846,7 @@ export function createMockBridge(): FaiBotsBridge {
     'skills:read-for-edit': desktopContent, 'skills:preview-edit': desktopContent, 'skills:apply-edit': desktopContent, 'skills:delete-reviewed': desktopContent,
     'activity:list': () => ({ records: [] }),
     'bots:preview-recipe': desktopContent,
-    'plugins:list': () => [], 'plugins:catalog': () => [], 'plugins:preview': desktopContent, 'plugins:preview-action': desktopContent, 'plugins:apply': desktopContent,
+    'plugins:directory': () => [], 'plugins:list': () => [], 'plugins:catalog': () => [], 'plugins:preview': desktopContent, 'plugins:preview-action': desktopContent, 'plugins:apply': desktopContent,
     'meetings:list': () => [], 'meetings:start': desktopContent, 'meetings:append': desktopContent, 'meetings:stop': desktopContent,
     'meetings:transcribe': desktopContent, 'meetings:transcript': desktopContent, 'meetings:summarize': desktopContent,
     'meetings:review': desktopContent, 'meetings:cancel': desktopContent, 'meetings:delete-audio': desktopContent,

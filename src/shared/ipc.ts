@@ -197,7 +197,7 @@ export interface InvokeMap extends ContentLibraryInvoke, ReportInvoke, Dashboard
   'tools:set-preset': { req: { botId?: Id; preset: import('./permission-presets').PermissionPreset | null }; res: AppSettings }
 
   // MCP connectors
-  'mcp:list': { req: void; res: { server: McpServerConfig; status: McpServerStatus }[] }
+  'mcp:list': { req: void; res: { server: McpServerConfig; status: McpServerStatus; pendingBundle?: import('./plugins').BundleOwner }[] }
   'mcp:save': { req: Omit<McpServerConfig, 'id' | 'createdAt' | 'updatedAt'> & { id?: Id }; res: McpServerConfig }
   'mcp:delete': { req: { id: Id }; res: void }
   'mcp:restart': { req: { id: Id }; res: McpServerStatus }
@@ -289,6 +289,7 @@ export interface EventMap {
   'turn:replied': { botId: Id; conversationId: Id; entryId: Id; triggerEntryId?: Id }
   'bots:changed': { bots: Bot[] }
   'skills:changed': { at: number; cleanupFailed?: true }
+  'plugins:changed': { at: number }
   /** A bot's memory changed (the bot used update_memory, or the user edited it). */
   'memory:changed': { botId: Id }
   'mcp:changed': { at: number }
@@ -346,7 +347,7 @@ export const EVENT_CHANNELS = [
   'meetings:changed',
   'work:changed',
   'app:ready', 'conv:entry', 'conv:delta', 'conv:changed', 'conv:deleted', 'bot:state', 'turn:replied',
-  'bots:changed', 'skills:changed', 'memory:changed', 'mcp:changed', 'routines:changed', 'journey:changed',
+  'bots:changed', 'skills:changed', 'plugins:changed', 'memory:changed', 'mcp:changed', 'routines:changed', 'journey:changed',
   'providers:changed', 'settings:changed',
   'nav:focus-conversation', 'nav:new-chat'
 ] as const satisfies readonly EventChannel[]

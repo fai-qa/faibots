@@ -1,6 +1,7 @@
 import { useId, useState } from 'react'
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import type { AppSettings, Bot, PermissionMode } from '@shared/domain'
+import { botInactive } from '@shared/bot-availability'
 import type { InvokeMap } from '@shared/ipc'
 import { activePermissionPreset, CONNECTOR_DEFAULT_PERMISSION, resolveToolAccess } from '@shared/permission-presets'
 import { invoke } from '../../lib/bridge'
@@ -71,10 +72,11 @@ function BotTools({ row }: { row: McpRow }) {
   }
 
   let availability
-  if (!server.enabled) availability = <p role="status">This connection is off. Turn it on to discover its tools.</p>
+  if (!server.enabled) availability = <p role="status">{row.pendingBundle ? 'Activate the bundle first to discover its tools.' : 'This connection is off. Turn it on to discover its tools.'}</p>
   else if (status.state === 'starting') availability = <p role="status">Connecting. Tool availability will appear after discovery.</p>
   else if (status.state !== 'ready') availability = <p role="status">The connection has no current tool list. Check its connection status.</p>
   else if (status.toolCount === 0) availability = <p role="status">This connection reports no tools.</p>
+  else if (botInactive(bot)) availability = <p role="status">0 of {plural(status.toolCount, 'tool')} available to {bot.name}. This bot is {bot.availability}.</p>
   else if (!granted) availability = <p role="status">0 of {plural(status.toolCount, 'tool')} available to {bot.name}. This bot has no grant for this connection.</p>
   else if (explore) availability = <p role="status">0 of {plural(status.toolCount, 'tool')} available to {bot.name}. Explore only blocks connector tools.</p>
   else availability = <ReadyTools key={`${server.id}:${server.updatedAt}:${status.toolCount}:${version}`} id={server.id} bot={bot} settings={settings} />
@@ -83,7 +85,7 @@ function BotTools({ row }: { row: McpRow }) {
     <div className="flex flex-wrap items-center gap-2">
       <label htmlFor={labelId} className="font-medium text-fg-2">Bot</label>
       <Select id={labelId} className="max-w-56" value={bot.id} onChange={event => setSelected(event.target.value)}>
-        {bots.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+        {bots.map(item => <option key={item.id} value={item.id}>{item.name} · @{item.handle}{item.availability && item.availability !== 'active' ? ' · ' + item.availability : ''}</option>)}
       </Select>
     </div>
     {availability}

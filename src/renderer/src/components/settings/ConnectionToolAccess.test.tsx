@@ -105,6 +105,14 @@ describe('connection tool access', () => {
     expect(mocks.invoke.mock.calls).toHaveLength(1)
   })
 
+  it('does not represent a saved grant as usable by an archived bot', async () => {
+    useData.setState({ bots: useData.getState().bots.map(bot => ({ ...bot, availability: 'archived' })) })
+    await render()
+    await click('Bot tool access')
+    expect(host.textContent).toContain('0 of 4 tools available to fai. This bot is archived.')
+    expect(mocks.invoke).not.toHaveBeenCalled()
+  })
+
   it('recalculates on policy changes and explains Explore without starting another connection', async () => {
     await render()
     await click('Bot tool access')

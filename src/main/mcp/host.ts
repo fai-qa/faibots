@@ -619,7 +619,9 @@ export function createMcpHost(deps: {
     if (existing && (existing.url !== config.url || existing.authMode !== config.authMode)) {
       authorizations.delete(id)
       oauth?.forget(id)
-    } else if (existing && existing.enabled && !config.enabled) {
+    } else if (existing && !config.enabled && (existing.enabled || authorizations.has(id))) {
+      // A bundle can be deactivated while a previously turned-off connector
+      // still has an outstanding sign-in. Its callback must not turn it back on.
       authorizations.delete(id)
       oauth?.cancel(id)
     }

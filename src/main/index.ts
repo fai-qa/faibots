@@ -212,7 +212,7 @@ function startServices(): Services {
   all.tools.register(knowledgeProposalTool(all.knowledge))
   all.contextCapture = createContextCapture(dataDir)
   all.skillReview = createSkillReviewService({ skills: all.skills })
-  all.plugins = createPluginService({ dataDir, db: platform.store.db, skills: all.skills, mcp: all.mcp, bus })
+  all.plugins = createPluginService({ dataDir, db: platform.store.db, store: platform.store, skills: all.skills, mcp: all.mcp, bus })
 
   const notifier = createNotifier({
     store: all.store,
