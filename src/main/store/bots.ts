@@ -5,8 +5,8 @@ import type { BotRepo, SettingsRepo } from '../contracts'
 import { bool, defined, num, parseJson, str, transaction, type Db, type Row } from './db'
 
 export const HANDLE_PATTERN = /^[a-z0-9][a-z0-9_-]{0,31}$/
-/** Windows device names: a bot's workspace folder is named after its handle and cannot use them. */
-const RESERVED_HANDLE = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/
+/** Legacy workspaces use handles, so these Windows device names remain reserved. */
+export const RESERVED_HANDLE = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/
 const MAX_NAME = 80
 export const MAIN_BOT_NAME = 'fai'
 
@@ -267,6 +267,11 @@ export function createBotRepo(
         db.prepare('delete from secrets where bot_id = ?').run(id)
         db.prepare('delete from bots where id = ?').run(id)
         if (bot.availability) setAvailability(id, 'active')
+        const legacy = settings.get().workspaceOrigins
+        if (legacy && Object.hasOwn(legacy.handles, id)) {
+          delete legacy.handles[id]
+          settings.update({ workspaceOrigins: legacy })
+        }
         const origins = settings.get().marketplaceOrigins
         if (origins?.[id]) {
           delete origins[id]

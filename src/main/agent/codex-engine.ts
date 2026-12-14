@@ -346,6 +346,7 @@ export function createCodexEngine(deps: CodexEngineDeps): TurnEngine {
     }
 
     try {
+      verifyTurnInputs(turn)
       mkdirSync(workspace, { recursive: true })
       const thread = resume ? codex.resumeThread(resume, threadOptions) : codex.startThread(threadOptions)
       verifyTurnInputs(turn)

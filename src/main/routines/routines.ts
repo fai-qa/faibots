@@ -11,7 +11,7 @@
 // while FaiBots was closed are caught up once at start if they are recent, otherwise skipped.
 
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
-import { join } from 'node:path'
+import { pinBotWorkspace } from '../store/workspaces'
 import { availabilityIssue, botInactive } from '@shared/bot-availability'
 import { captureAcceptance, normalizeAcceptance, unverifiedAcceptance, verifyAcceptance } from './acceptance'
 import {
@@ -134,9 +134,21 @@ export function createRoutineService(deps: RoutineServiceDeps): RoutineService &
     if (!bot) throw new Error('Bot not found')
     const issue = availabilityIssue(bot)
     if (issue) throw new Error(issue)
-    const workspace = join(store.settings.get().workspaceRoot, bot.handle)
-    const evidence = captureAcceptance(workspace, normalizeAcceptance(routine.acceptance))
     const text = retryOf?.taskPrompt ?? (payload ? `${routine.prompt}\n\n${webhookPayloadBlock(payload)}` : routine.prompt)
+    let workspace: ReturnType<typeof pinBotWorkspace>
+    try {
+      workspace = pinBotWorkspace(store, bot.id)
+    } catch {
+      const failure = { status: 'error' as const, endedAt: now(), summary: 'The task did not start.',
+        error: 'The bot folder is unavailable. Check the workspace in Settings and try again.' }
+      const run = claimed ? repo.finishRun(claimed.id, failure) : repo.startRun({
+        ...failure, routineId: routine.id, botId: routine.botId, trigger, startedAt, taskPrompt: text,
+        ...(retryOf && { retryOfRunId: retryOf.id })
+      })
+      changed(routine.botId)
+      return run
+    }
+    const evidence = captureAcceptance(workspace.path, normalizeAcceptance(routine.acceptance))
     const run = claimed ?? repo.startRun({ routineId: routine.id, botId: routine.botId, trigger, status: 'running', startedAt, acceptance: evidence, taskPrompt: text,
       ...(retryOf && { retryOfRunId: retryOf.id }) })
     if (claimed) repo.finishRun(claimed.id,{acceptance:evidence})
@@ -144,13 +156,14 @@ export function createRoutineService(deps: RoutineServiceDeps): RoutineService &
     const abort = new AbortController()
     const done = (async () => deps.runtime.runAutomated({
         botId: routine.botId,
+        expectedWorkspace: workspace.canonical,
         text,
         trigger: { kind: 'routine', routineId: routine.id, routineName: routine.name, via: trigger },
         signal: abort.signal
       }))()
       .then((result) => {
         const acceptance = result.status === 'done' && !abort.signal.aborted
-          ? verifyAcceptance(workspace, evidence, now())
+          ? verifyAcceptance(workspace.path, evidence, now(), workspace.current())
           : unverifiedAcceptance(evidence, `Execution ${abort.signal.aborted ? 'cancelled' : result.status}; deliverable not verified.`, now())
         const prefix = acceptance.status === 'passed' ? 'Acceptance passed.' : acceptance.status === 'failed' ? 'Acceptance failed.' : 'Unverified deliverable.'
         finish(run.id, {

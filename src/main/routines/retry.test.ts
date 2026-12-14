@@ -1,3 +1,5 @@
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { Bot, RoutineRun } from '@shared/domain'
 import type { AutomatedRunResult, Runtime } from '../contracts'
@@ -23,7 +25,7 @@ describe('explicit routine retry', () => {
     }
   } })
   beforeEach(() => {
-    store = openStore(':memory:', { homeDir: '/tmp/faibots-retry-test' })
+    store = openStore(':memory:', { homeDir: join(tmpdir(), 'faibots-retry-test') })
     bot = store.bots.create({ name: 'Worker' })
     calls = []
     service = make()

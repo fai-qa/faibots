@@ -45,6 +45,20 @@ describe('IPC handlers', () => {
     } finally { store.close() }
   })
 
+  it('keeps folder ownership out of settings edits and looks up folders by existing bot id', async () => {
+    const store = openStore(':memory:', { homeDir: tmpdir() })
+    try {
+      const api = buildHandlers({ store } as unknown as Services, () => null)
+      const bot = store.bots.create({ name: 'Reports' })
+      const folder = await api['bots:workspace']({ id: bot.id })
+      const owners = store.settings.get().workspaceOrigins!
+      await expect(api['settings:update']({ workspaceOrigins: { ...owners, handles: { [bot.id]: 'somebody-else' } } })).rejects.toThrow(/ownership/)
+      await expect(api['settings:update']({ workspaceRoot: '..' })).rejects.toThrow(/full path/)
+      expect(await api['bots:workspace']({ id: bot.id })).toBe(folder)
+      expect(() => api['bots:workspace']({ id: 'missing' })).toThrow(/not found/)
+    } finally { store.close() }
+  })
+
   it('prevents forged marketplace origins in general settings', async () => {
     const store = openStore(':memory:', { homeDir: tmpdir() })
     try {

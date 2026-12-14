@@ -305,7 +305,7 @@ export function createMockBridge(): FaiBotsBridge {
   }
 
   async function shellFlow(c: Conversation, bot: Bot, command: string, signal: AbortSignal): Promise<void> {
-    const cwd = `${db.settings.workspaceRoot}\\${bot.handle}`
+    const cwd = `${db.settings.workspaceRoot}\\bot.${bot.id}`
     const call = append(c.id, {
       kind: 'tool-call',
       author: { kind: 'bot', botId: bot.id },
@@ -865,6 +865,10 @@ export function createMockBridge(): FaiBotsBridge {
 
     // Bots ------------------------------------------------------------------
     'bots:list': () => db.bots,
+    'bots:workspace': ({ id }) => {
+      if (!db.bots.some(bot => bot.id === id)) throw new Error('Bot not found.')
+      return `${db.settings.workspaceRoot}\\bot.${id}`
+    },
     'bots:create': (input) => {
       if (!input.name?.trim()) throw new Error('Name can’t be empty')
       if (input.name.trim().toLowerCase() === 'fai') throw new Error('The name fai belongs to the main bot.')
@@ -1463,6 +1467,7 @@ export function createMockBridge(): FaiBotsBridge {
     // Settings --------------------------------------------------------------
     'settings:get': () => db.settings,
     'settings:update': (patch) => {
+      if (Object.hasOwn(patch, 'workspaceOrigins')) throw new Error('Bot folder ownership is managed by faibots.')
       const next = { ...db.settings, ...patch }
       if (!next.workspaceRoot.trim()) throw new Error('Workspace folder cannot be empty')
       if (!(next.compactAt >= 0.1 && next.compactAt <= 0.95)) throw new Error('compactAt must be between 0.1 and 0.95')

@@ -379,6 +379,8 @@ export interface ToolContext {
   inGroup: boolean
   /** Bot's working folder (created on demand). */
   workspaceDir: string
+  /** Reject a changed grant or a redirected bot folder while work is pending. */
+  workspaceCurrent?(): boolean
   /** Host-only publication of a workspace HTML snapshot in this turn’s conversation. */
   publishHtmlPreview?(source: import('@shared/html-preview').HtmlArtifactSource): boolean
   /** Names admitted to this dispatch; the bridge also rechecks current permissions. */
@@ -555,6 +557,8 @@ export interface Runtime {
    */
   runAutomated(input: {
     botId: Id
+    /** Canonical folder where the host captured input or expects a deliverable. */
+    expectedWorkspace?: string
     text: string
     trigger: EntryTrigger
     signal?: AbortSignal

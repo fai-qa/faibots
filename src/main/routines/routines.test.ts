@@ -1,3 +1,5 @@
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Bot } from '@shared/domain'
 import { EVERY_MONTH } from '@shared/routines'
@@ -42,7 +44,7 @@ describe('routine service', () => {
       setTimer: fn => { wake = fn; return 1 }, clearTimer: () => { wake = undefined } })
 
   beforeEach(() => {
-    store = openStore(':memory:', { homeDir: '/tmp/faibots-test' })
+    store = openStore(':memory:', { homeDir: join(tmpdir(), 'faibots-test') })
     bot = store.bots.create({ name: 'Stark' })
     clock = at(7, 0)
     runtime = fakeRuntime()

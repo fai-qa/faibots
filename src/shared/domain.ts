@@ -489,6 +489,8 @@ export interface AppSettings {
   toolPermissions: Record<string, PermissionMode>
   /** Folder bots work in by default (each bot gets a subfolder). */
   workspaceRoot: string
+  /** Host-owned, one-time association for folders created before ID-based workspaces. */
+  workspaceOrigins?: { root: string; handles: Record<Id, string> }
   notifications: { enabled: boolean; sound: boolean }
   /** Fraction of the context window at which native engines compact history. */
   compactAt: number

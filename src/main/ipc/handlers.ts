@@ -2,6 +2,7 @@
 // Handlers stay thin: validation and behaviour live in the services.
 
 import { calendarHistory } from '../routines/calendar-history'
+import { pinBotWorkspace, validWorkspaceRoot } from '../store/workspaces'
 import { currentRecipient, teamDirectory } from '../agent/team'
 import { prepareSkill } from '../agent/selected-skills'
 import { availabilityIssue, botInactive } from '@shared/bot-availability'
@@ -135,6 +136,7 @@ export function buildHandlers(s: Services, getWindow: () => BrowserWindow | null
 
     // Bots
     'bots:list': () => s.store.bots.list(),
+    'bots:workspace': ({ id }) => pinBotWorkspace(store, id).path,
     'team:directory': () => teamDirectory(s),
     'bots:create': async (req) => {
       const model = req.model && await selectedModelRoute(req.model, store.providers.get(req.model.providerId), id => s.providers.models(id))
@@ -360,6 +362,9 @@ export function buildHandlers(s: Services, getWindow: () => BrowserWindow | null
     'settings:update': async (patch) => {
       // Availability changes go through bots:update, which also cancels outstanding work.
       if (Object.hasOwn(patch, 'botAvailability')) throw new Error('Change availability from the bot profile.')
+      if (Object.hasOwn(patch, 'workspaceOrigins')) throw new Error('Bot folder ownership is managed by faibots.')
+      if (Object.hasOwn(patch, 'workspaceRoot') && !validWorkspaceRoot(patch.workspaceRoot!))
+        throw new Error('Choose a workspace folder or enter its full path.')
       if (Object.hasOwn(patch, 'marketplaceOrigins')) throw new Error('Only bot imports can record a marketplace origin.')
       if (patch.defaultModel !== undefined) {
         const choice = ++defaultModelChange

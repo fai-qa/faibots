@@ -3,6 +3,7 @@
 
 import type { ApprovalDecision, Bot, Id, PermissionMode, ToolInfo } from '@shared/domain'
 import { activePermissionPreset, resolveToolAccess } from '@shared/permission-presets'
+import { turnAccessIssue, WORKSPACE_CHANGED } from './selected-result'
 import { botInactive } from '@shared/bot-availability'
 import type {
   ApprovalService, EventBus, SecretVault, Store, ToolContext, ToolDefinition, ToolRegistry, ToolResult
@@ -173,6 +174,8 @@ export function createToolRegistry(deps: {
 
     async execute(name, input, ctx) {
       if (ctx.signal.aborted) return cancelled()
+      if (ctx.workspaceCurrent && !ctx.workspaceCurrent())
+        return { ...errorResult(WORKSPACE_CHANGED), outcome: 'denied', refusedBeforeRun: true }
       if (ctx.handoffLocked && isHandoff(name) && !ctx.reviewedHandoff)
         return { ...errorResult('The user did not select this handoff. Do not delegate again.'), outcome: 'denied', refusedBeforeRun: true }
       if (botInactive(deps.store.bots.get(ctx.bot.id) ?? ctx.bot))
@@ -300,6 +303,11 @@ export function createToolRegistry(deps: {
             return errorResult(`Could not ask the user for approval: ${err instanceof Error ? err.message : String(err)}`)
           }
           if (isConnector && !(await granted())) return revoked()
+          if (decision === 'always') {
+            if (ctx.signal.aborted) return cancelled()
+            const issue = turnAccessIssue(ctx)
+            if (issue) return { ...errorResult(issue), outcome: 'denied', refusedBeforeRun: true }
+          }
           if (decision !== 'never' && decision !== 'deny' && target &&
               (!ctx.grantsCurrent?.() || target.revision !== def.reviewTarget?.(input, ctx)?.revision)) {
             return { ...errorResult('The bot, model or skill changed during review. Nothing ran. Check the current selection and try again.'),
@@ -319,6 +327,8 @@ export function createToolRegistry(deps: {
         if (ctx.signal.aborted) return cancelled()
         // The approval card may have been open a while: check the grant again right before dispatch.
         if (isConnector && !(await granted())) return revoked()
+        if (ctx.workspaceCurrent && !ctx.workspaceCurrent())
+          return { ...errorResult(WORKSPACE_CHANGED), outcome: 'denied', refusedBeforeRun: true }
         const current = resolve(def, deps.store.bots.get(ctx.bot.id) ?? bot)
         if (botInactive(deps.store.bots.get(ctx.bot.id) ?? bot) || current.mode === 'never' || (autoAllowed && current.mode === 'ask' && (current.limit || mode === 'always'))) {
           return { ...errorResult('The permission changed before this action ran.'), outcome: 'denied' }

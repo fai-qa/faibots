@@ -33,7 +33,7 @@ import { claudeCodeEnv, claudeCodePathOption } from '../providers/external'
 import { ProviderError } from '../providers/types'
 import { privateTargetReason } from '../tools/builtin/web-fetch'
 import { isReallyInside } from '../tools/paths'
-import { checkSelectedOutput, selectionAvailable } from '../tools/selected-result'
+import { checkSelectedOutput, turnAccessIssue } from '../tools/selected-result'
 import { sessionBinding, verifyTurnInputs, type EngineTurn, type TurnEngine } from './engine'
 import { attachmentDirs, contentText, statusFromText, toCallToolResult, turnPrompt } from './external-common'
 import { promptText } from './prompt'
@@ -82,6 +82,12 @@ export interface ClaudeCodeEngineDeps {
 }
 
 const str = (v: unknown) => (typeof v === 'string' ? v : '')
+
+/** Claude sessions belong to their working directory. Keep raw paths out of stored bindings. */
+function claudeBinding(turn: EngineTurn): string {
+  const folder = createHash('sha256').update(turn.toolContext.workspaceDir).digest('hex')
+  return sessionBinding('claude-code', turn.route) + ':workspace:' + folder
+}
 
 /** Card title for a Claude Code tool call. */
 export function claudeToolTitle(name: string, input: Record<string, unknown>, activityFor: (n: string, i?: unknown) => string): string {
@@ -167,7 +173,7 @@ function displayToolName(name: string, connectors: Map<string, ToolDefinition>):
 function connectorServer(turn: EngineTurn, tools: Map<string, ToolDefinition>, registry: Pick<ToolRegistry, 'execute'>): McpServerConfig {
   const instance = new McpServer({ name: CONNECTORS_SERVER, version: '0.1.0' }, { capabilities: { tools: {} } })
   instance.server.setRequestHandler(ListToolsRequestSchema, async () => ({
-    tools: selectionAvailable(turn.toolContext) ? [...tools].map(([name, def]) => ({
+    tools: !turnAccessIssue(turn.toolContext) ? [...tools].map(([name, def]) => ({
       name,
       description: def.description,
       inputSchema: { ...def.inputSchema, type: 'object' as const }
@@ -202,8 +208,8 @@ function gate(turn: EngineTurn, deps: ClaudeCodeEngineDeps, readableFiles: strin
   const deny = (message: string): GateDecision => ({ allow: false, message })
 
   return async (toolName: string, input: Record<string, unknown>, callId: string, signal: AbortSignal, title?: string): Promise<GateDecision> => {
-    const unavailable = () => !selectionAvailable(turn.toolContext)
-    if (unavailable()) return deny('The selected project result is unavailable.')
+    const issue = turnAccessIssue(turn.toolContext)
+    if (issue) return deny(issue)
     // An approval card cannot carry answers; in a chat the bot simply asks.
     if (toolName === 'AskUserQuestion') return deny('Ask your question in your reply instead; the user answers in the chat.')
     const permission = PERMISSION_OF[toolName] ?? toolName
@@ -221,7 +227,8 @@ function gate(turn: EngineTurn, deps: ClaudeCodeEngineDeps, readableFiles: strin
     if (toolName === 'WebFetch') {
       const blocked = await privateTargetReason(str(input['url']))
       if (blocked) return deny(`WebFetch cannot open local or private network addresses (${blocked}).`)
-      if (unavailable()) return deny('The selected project result is unavailable.')
+      const changed = turnAccessIssue(turn.toolContext)
+      if (changed) return deny(changed)
     }
     if (mode === 'always') return { allow: true }
     if (!limit && FILE_PERMISSIONS.has(permission)) {
@@ -237,7 +244,8 @@ function gate(turn: EngineTurn, deps: ClaudeCodeEngineDeps, readableFiles: strin
       summary: deps.secrets.redact(permissionSummary(toolName, input, title)),
       toolInput: JSON.parse(deps.secrets.redact(JSON.stringify(input)))
     })
-    if (unavailable()) return deny('The selected project result is unavailable.')
+    const changed = turnAccessIssue(turn.toolContext)
+    if (changed) return deny(changed)
     const current = access()
     if (current.mode === 'never') return deny('The permission changed before this action ran.')
     if ((decision === 'always' && !limit && !current.limit) || decision === 'never') {
@@ -365,7 +373,7 @@ export function createClaudeCodeEngine(deps: ClaudeCodeEngineDeps): TurnEngine {
     const handle = (msg: SDKMessage) => {
       switch (msg.type) {
         case 'system':
-          if (msg.subtype === 'init') turn.saveContext({ engineSessionId: msg.session_id, engineBinding: sessionBinding('claude-code', turn.route) })
+          if (msg.subtype === 'init') turn.saveContext({ engineSessionId: msg.session_id, engineBinding: claudeBinding(turn) })
           else if (msg.subtype === 'api_retry') recorder.phase('thinking', 'Retrying after a hiccup')
           return
         case 'stream_event': {
@@ -422,7 +430,7 @@ export function createClaudeCodeEngine(deps: ClaudeCodeEngineDeps): TurnEngine {
           return
         }
         case 'result':
-          turn.saveContext({ engineSessionId: msg.session_id, engineBinding: sessionBinding('claude-code', turn.route) })
+          turn.saveContext({ engineSessionId: msg.session_id, engineBinding: claudeBinding(turn) })
           recorder.addUsage({
             inputTokens: msg.usage.input_tokens + (msg.usage.cache_read_input_tokens ?? 0) + (msg.usage.cache_creation_input_tokens ?? 0),
             outputTokens: msg.usage.output_tokens
@@ -441,6 +449,7 @@ export function createClaudeCodeEngine(deps: ClaudeCodeEngineDeps): TurnEngine {
     }
 
     try {
+      verifyTurnInputs(turn)
       mkdirSync(workspace, { recursive: true })
       verifyTurnInputs(turn)
       turn.disclose?.([
@@ -469,8 +478,8 @@ export function createClaudeCodeEngine(deps: ClaudeCodeEngineDeps): TurnEngine {
   return {
     async run(turn) {
       let resume = turn.context.engineSessionId
-      // A session made by another engine is not ours to resume: start fresh (history is included).
-      if (resume && turn.context.engineBinding && turn.context.engineBinding !== sessionBinding('claude-code', turn.route)) {
+      // With an old or incomplete binding, replay the local chat in a fresh session.
+      if (resume && turn.context.engineBinding !== claudeBinding(turn)) {
         turn.saveContext({ engineSessionId: undefined, engineBinding: undefined, systemHash: undefined })
         resume = undefined
       }

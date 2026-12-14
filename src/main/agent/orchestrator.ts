@@ -20,7 +20,8 @@
 import { resolveToolAccess } from '@shared/permission-presets'
 
 import { createHash, randomUUID } from 'node:crypto'
-import { join } from 'node:path'
+import { pinBotWorkspace } from '../store/workspaces'
+import { WORKSPACE_CHANGED } from '../tools/selected-result'
 import {
   DEFAULT_GROUP_SETTINGS,
   MAX_GROUP_BOTS,
@@ -99,6 +100,7 @@ export interface TurnOutcome {
 }
 
 interface TurnRequest {
+  expectedWorkspace?: string
   team?: TeamRequest
   selectedSkills?: SkillSelection[]
   /** Preserve ordinary catch-up without borrowing a newer message's permissions. */
@@ -467,6 +469,7 @@ export class Orchestrator implements Runtime, CollabRuntime {
     const outcome = await this.scheduleTurn(conversation.id, input.botId, {
       trigger: 'routine',
       triggerEntryId: entry.id,
+      expectedWorkspace: input.expectedWorkspace,
       mustAnswer: true,
       inGroup: false,
       chain: [],
@@ -1062,7 +1065,8 @@ export class Orchestrator implements Runtime, CollabRuntime {
     try {
       const engine = this.options.engines[route.engine]
       const settings = store.settings.get()
-      const workspaceDir = join(settings.workspaceRoot, bot.handle)
+      const { path: workspaceDir, current: workspaceCurrent, canonical } = pinBotWorkspace(store, bot.id, settings)
+      if (req.expectedWorkspace !== undefined && req.expectedWorkspace !== canonical) throw new Error(WORKSPACE_CHANGED)
       const excluded: Record<'scope' | 'permission', string[]> = { scope: [], permission: [] }
       const projectResultTrigger = selectedResultTrigger && {entryId:selectedResultTrigger.id, ...(req.wake && {wake:req.wake})}
       const interactive = req.interactive ?? (req.trigger === 'user' || req.trigger === 'group')
@@ -1089,6 +1093,7 @@ export class Orchestrator implements Runtime, CollabRuntime {
         chain: req.chain,
         inGroup: req.inGroup,
         workspaceDir,
+        workspaceCurrent,
         readProjectNote: req.readProjectNote,
         publishHtmlPreview: source => recorder.htmlPreview(source),
         mcpTools,

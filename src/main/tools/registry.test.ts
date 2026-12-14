@@ -145,6 +145,21 @@ describe('ToolRegistry', () => {
     expect(() => registry.register(echo('mcp__x__y', 'always'))).toThrow(/reserved/)
   })
 
+  it('does not dispatch or save an always grant for a folder replaced during approval', async () => {
+    let current = true
+    let ran = false
+    registry.register(echo('file_check', 'ask', {
+      execute: async () => { ran = true; return textResult('unexpected') }
+    }))
+    const pending = registry.execute('file_check', { text: 'work' }, ctx({ workspaceCurrent: () => current }))
+    expect(lastApproval().approval?.status).toBe('pending')
+    current = false
+    await answer('always')
+    expect(await pending).toMatchObject({ outcome: 'denied', refusedBeforeRun: true })
+    expect(ran).toBe(false)
+    expect((await registry.info(bot.id)).find(t => t.name === 'file_check')?.effectivePermission).toBe('ask')
+  })
+
   it('reviews workspace writes, keeps read exceptions and respects existing denials', async () => {
     const workspace = { autoAllowedInWorkspace: true, autoAllow: () => true }
     registry.register(echo('write_file', 'ask', workspace))

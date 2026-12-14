@@ -2,6 +2,8 @@
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { EntryTrigger } from '@shared/domain'
+import { join } from 'node:path'
+import { pinBotWorkspace } from '../store/workspaces'
 import { buildBotView } from './history'
 import { createHarness, type Harness } from './testing/fakes'
 
@@ -16,6 +18,16 @@ describe('automatic runs', () => {
   afterEach(async () => {
     await h.runtime.shutdown()
     h.cleanup()
+  })
+
+  it('rejects a queued request when the reviewed destination changed before dispatch', async () => {
+    const bot = h.bot('Analyst')
+    const { store } = h.services
+    const expectedWorkspace = pinBotWorkspace(store, bot.id).canonical
+    store.settings.update({ workspaceRoot: join(store.settings.get().workspaceRoot, 'later') })
+    const result = await h.runtime.runAutomated({ botId: bot.id, text: 'Make report', trigger: trigger(), expectedWorkspace })
+    expect(result).toMatchObject({ status: 'error', error: expect.stringMatching(/folder/) })
+    expect(h.engine.turns).toHaveLength(0)
   })
 
   it('posts the task as faibots in the bot chat and returns the reply', async () => {

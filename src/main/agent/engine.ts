@@ -10,7 +10,7 @@ import type { BotContextState, ToolContext, ToolDefinition, ToolResult } from '.
 import type { ResolvedRoute } from '../providers/provider-service'
 import type { SystemPrompt, ToolCallRequest } from '../providers/types'
 import type { TurnRecorder } from './turn-recorder'
-import { selectionAvailable } from '../tools/selected-result'
+import { turnAccessIssue } from '../tools/selected-result'
 
 export interface EngineTurn {
   turnId: Id
@@ -50,7 +50,8 @@ export interface EngineTurn {
 }
 
 export function verifyTurnInputs(turn: EngineTurn) {
-  if (!selectionAvailable(turn.toolContext)) throw new Error('The selected project result is unavailable.')
+  const issue = turnAccessIssue(turn.toolContext)
+  if (issue) throw new Error(issue)
   turn.verifySkills?.()
   turn.verifyConnections?.()
 }

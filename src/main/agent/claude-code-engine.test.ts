@@ -1,4 +1,5 @@
 import { join } from 'node:path'
+import { workspaceFor } from '../store/workspaces'
 import type { CanUseTool, Options, SDKMessage, query as claudeQuery } from '@anthropic-ai/claude-agent-sdk'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { Bot, Entry } from '@shared/domain'
@@ -109,7 +110,7 @@ describe('Claude Code engine', () => {
     expect(h.transcript(dm.id)).toEqual(['you: hi there', 'coder: Hello, I am Coder.'])
     const { prompt, options } = fake.calls[0]!
     expect(prompt).toBe('[Alex] hi there')
-    expect(options.cwd).toBe(join(h.services.store.settings.get().workspaceRoot, 'coder'))
+    expect(options.cwd).toBe(workspaceFor(h.services.store.settings.get(), bot.id))
     expect(options.systemPrompt).toMatchObject({ type: 'preset', preset: 'claude_code', append: expect.stringContaining('You write careful code.') })
     expect(options.settingSources).toEqual([])
     expect(options.permissionMode).toBe('default')
@@ -408,12 +409,33 @@ describe('Claude Code engine', () => {
     expect(ctx(dm.id)).toMatchObject({ engineSessionId: 'mine', engineBinding: expect.stringMatching(/^claude-code:/), summary: 'kept' })
   })
 
-  it('resumes a session with no binding and records the binding', async () => {
-    const dm = setup([ok('old')])
-    h.services.store.botContext.set({ ...ctx(dm.id), engineSessionId: 'old' })
-    await h.send(dm.id, 'hi')
-    expect(fake.calls[0]!.options.resume).toBe('old')
-    expect(ctx(dm.id).engineBinding).toMatch(/^claude-code:/)
+  it('preserves recent conversation history but never offers a session with an unknown folder', async () => {
+    const dm = setup([ok('old'), ok('fresh'), ok('fresh')])
+    await h.send(dm.id, 'earlier message')
+    const { store } = h.services
+    store.botContext.set({ ...ctx(dm.id), engineSessionId: 'old', engineBinding: undefined })
+    store.settings.update({ workspaceRoot: join(store.settings.get().workspaceRoot, 'new') })
+    await h.send(dm.id, 'continue')
+    expect(fake.calls[1]!.options).not.toHaveProperty('resume')
+    expect(fake.calls[1]!.prompt).toContain('Earlier in this conversation:\n\n[Alex] earlier message')
+    expect(ctx(dm.id)).toMatchObject({ engineSessionId: 'fresh', engineBinding: expect.stringMatching(/^claude-code:/) })
+    await h.send(dm.id, 'again')
+    expect(fake.calls[2]!.options.resume).toBe('fresh')
+  })
+
+  it('keeps the session on rename and starts fresh on a different workspace root', async () => {
+    const dm = setup([ok('s1'), ok('s2'), ok('s3')])
+    const { store } = h.services
+    await h.send(dm.id, 'one')
+    store.bots.update(bot.id, { handle: 'new-name' })
+    await h.send(dm.id, 'two')
+    expect(fake.calls[1]!.options.resume).toBe('s1')
+    expect(fake.calls[1]!.options.cwd).toBe(fake.calls[0]!.options.cwd)
+    store.settings.update({ workspaceRoot: join(store.settings.get().workspaceRoot, 'another') })
+    await h.send(dm.id, 'three')
+    expect(fake.calls[2]!.options).not.toHaveProperty('resume')
+    expect(fake.calls[2]!.options.cwd).not.toBe(fake.calls[0]!.options.cwd)
+    expect(ctx(dm.id).engineBinding).not.toContain(store.settings.get().workspaceRoot)
   })
 
   it('does not resume a session made under another provider, and keeps other work state', async () => {

@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { workspaceFor } from '../store/workspaces'
 import { afterEach, describe, expect, it } from 'vitest'
 import { createHarness, type Harness } from '../agent/testing/fakes'
 import { createNativeEngine } from '../agent/native-engine'
@@ -199,7 +200,7 @@ describe('mission run (M1c)', () => {
     expect(reviews[0]).toMatchObject({ reviewer: reviewerId, decision: 'accepted', rubric: DEFAULT_PROPOSAL_RUBRIC })
 
     // The deliverable file really exists in the chief's workspace, with the drafted content.
-    const deliverable = join(h!.services.store.settings.get().workspaceRoot, 'atlas', `mission-${started.id}`, DELIVERABLE_PATH)
+    const deliverable = join(workspaceFor(h!.services.store.settings.get(), chiefId), `mission-${started.id}`, DELIVERABLE_PATH)
     expect(existsSync(deliverable)).toBe(true)
     expect(readFileSync(deliverable, 'utf8')).toBe(DRAFT)
     const snapshot = revisions[0]!.provenance.file!
@@ -316,7 +317,7 @@ describe('mission run (M1c)', () => {
     expect(evaluation).toMatchObject({ status: 'failed', reason: finished.error })
     expect(store.db.prepare('select state from artifact_saves where run_id=?').get(id)?.state).toBe('expected')
     expect(store.artifacts.revisions(finished.artifactId!)).toHaveLength(0)
-    const workspaceFile = join(store.settings.get().workspaceRoot, store.bots.get(chiefId)!.handle, 'mission-'+id, DELIVERABLE_PATH)
+    const workspaceFile = join(workspaceFor(store.settings.get(), chiefId), 'mission-'+id, DELIVERABLE_PATH)
     expect(readFileSync(workspaceFile, 'utf8')).toBe(DRAFT)
     await h!.runtime.shutdown()
     h!.cleanup()
@@ -360,8 +361,8 @@ describe('mission run (M1c)', () => {
   })
 
   it('fails if the bot writes no proposal even with an older workspace proposal present', async () => {
-    const { adapter, missions, projectId } = setup()
-    const workspace = join(h!.services.store.settings.get().workspaceRoot, 'atlas')
+    const { adapter, missions, projectId, chiefId } = setup()
+    const workspace = workspaceFor(h!.services.store.settings.get(), chiefId)
     mkdirSync(workspace, { recursive: true })
     writeFileSync(join(workspace, DELIVERABLE_PATH), DRAFT)
     adapter.push(say('Done.'), endTurn)
@@ -677,7 +678,7 @@ describe('mission run (M1c)', () => {
 
     const readNote: ScriptedStep = (events, signal) => {
       const path = /- (mission-[^\s]+\/project-notes\/[^\s]+)/.exec(latestTask(h!, chiefId))![1]!
-      expect(existsSync(join(store.settings.get().workspaceRoot, 'atlas',path))).toBe(false)
+      expect(existsSync(join(workspaceFor(store.settings.get(), chiefId), path))).toBe(false)
       return callTools([{ id:'read-current-note', name:'read_file', input:{path} }])(events,signal)
     }
     adapter.push(readNote,writeDraft(h!,chiefId),say('Saved.'),reviewDispatch(h!,chiefId),say('VERDICT: accepted — grounded.'),endTurn)

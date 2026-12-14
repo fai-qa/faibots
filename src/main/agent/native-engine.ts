@@ -49,7 +49,7 @@ export function createNativeEngine(deps: NativeEngineDeps): TurnEngine {
       const { bot, route, recorder, signal } = turn
       const incomplete = (message: string): never => { recorder.event(message); throw new IncompleteTurnError(message) }
       // Provider SDKs can retry or resume inside one step. Recheck each outgoing request.
-      const guarded = turn.toolContext.selectedResultAvailable || turn.verifySkills || turn.verifyConnections ||
+      const guarded = turn.toolContext.workspaceCurrent || turn.toolContext.selectedResultAvailable || turn.verifySkills || turn.verifyConnections ||
         (turn.toolContext.projectScoped && turn.toolContext.grantsCurrent)
       const adapter = deps.providers.adapterFor(route.provider, guarded ? () => verifyTurnInputs(turn) : undefined)
       const conversationId = turn.conversation.id

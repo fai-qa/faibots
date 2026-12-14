@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { workspaceFor } from '../store/workspaces'
 import type { CodexOptions, Input, ThreadEvent, ThreadOptions } from '@openai/codex-sdk'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
@@ -118,7 +119,7 @@ describe('Codex engine', () => {
     const run = fake.runs[0]!
     expect(run.resumed).toBeUndefined()
     expect(run.threadOptions).toEqual({
-      workingDirectory: join(h.services.store.settings.get().workspaceRoot, 'builder'),
+      workingDirectory: workspaceFor(h.services.store.settings.get(), bot.id),
       skipGitRepoCheck: true,
       // shell defaults to ask, and Codex cannot ask: read-only until the user says Always.
       sandboxMode: 'read-only',

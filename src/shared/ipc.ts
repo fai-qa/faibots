@@ -140,6 +140,7 @@ export interface InvokeMap extends ContentLibraryInvoke, ReportInvoke, Dashboard
 
   // Bots
   'bots:list': { req: void; res: Bot[] }
+  'bots:workspace': { req: { id: Id }; res: string }
   'bots:create': { req: NewBot; res: Bot }
   'bots:update': { req: { id: Id; patch: Partial<Omit<Bot, 'id' | 'createdAt' | 'updatedAt'>> }; res: Bot }
   'bots:delete': { req: { id: Id }; res: void }
@@ -321,7 +322,7 @@ export const INVOKE_CHANNELS = [
   ...ESCALATION_CHANNELS,
   'app:info',
   'app:check-update',
-  'bots:list', 'bots:create', 'bots:update', 'bots:delete', 'bots:export-recipe', 'bots:import-recipe',
+  'bots:list', 'bots:workspace', 'bots:create', 'bots:update', 'bots:delete', 'bots:export-recipe', 'bots:import-recipe',
   'conv:list', 'conv:open-dm', 'conv:create-group', 'conv:update', 'conv:delete', 'conv:entries',
   'conv:send', 'conv:stop', 'conv:reset', 'conv:mark-read', 'conv:live-states', 'team:directory',
   'approval:resolve',
