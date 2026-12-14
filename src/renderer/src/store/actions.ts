@@ -5,7 +5,7 @@ import type { Bot, Conversation, Entry, GroupSettings, Id, Project, ProjectSourc
 import type { InvokeChannel, InvokeMap } from '@shared/ipc'
 import { errorMessage, initBridge, invoke, on } from '../lib/bridge'
 import { findDm, resolveMentions } from '../lib/bots'
-import { addressing, appendLiteral } from '../lib/composer-draft'
+import { addressing, appendLiteral, selectedSkills } from '../lib/composer-draft'
 import { AT_SIGN } from '@shared/mentions'
 import type { TeamRequest } from '@shared/team'
 import { basename, nonce } from '../lib/format'
@@ -280,10 +280,10 @@ export async function sendMessage(conv: Conversation, draft: Draft, members: Bot
   const clientNonce = nonce()
   // Reviewed and literal references are inseparable from their addressing. Never
   // create a plain-text resend button that can lose this scope or replay a task.
-  if (team || AT_SIGN.test(text) || draft.choices?.length || draft.literals?.length) {
+  if (team || draft.skills?.length || AT_SIGN.test(text) || draft.choices?.length || draft.literals?.length) {
     const entry = await attempt('conv:send', { conversationId: conv.id, clientNonce, text,
       attachmentPaths: draft.attachmentPaths, replyToId: draft.replyToId, mentions: [],
-      mentionsEveryone: false, addressing: addressing(draft), team }, 'Message kept in drafts.')
+      mentionsEveryone: false, addressing: addressing(draft), team, selectedSkills: selectedSkills(draft) }, 'Message kept in drafts.')
     if (!entry) return false
     upsertEntry(entry)
     return true

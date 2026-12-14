@@ -70,6 +70,12 @@ export function referenceBoundaries(text: string, start: number, end: number): b
 
 function inProse(text: string, start: number, end: number): boolean {
   if (!referenceBoundaries(text, start, end)) return false
+  if (text[start] === '$') {
+    const line = text.slice(text.lastIndexOf('\n', start) + 1, start)
+    // A value assignment, a PowerShell expression or a shell pipeline.
+    if (/(?:[=|&+]|=>)\s*$/.test(line) ||
+        /^\s*(?:\$\w+\s*[-=.\[]|(?:const|let|var|return|export|set|function)\s+$|(?:if|foreach|param)\s*\(|(?:get|set|new|remove|invoke|write|read|test|select|add)-[a-z]+\s)/i.test(line)) return false
+  }
   return referenceProse(text.slice(0, end)).endsWith(text.slice(start, end))
 }
 

@@ -4,7 +4,7 @@
 import { ContextCapture } from './ContextCapture'
 import { VoiceControl } from '../voice/VoiceControl'
 import clsx from 'clsx'
-import { ArrowUp, AtSign, CornerUpLeft, FileText, Paperclip, Scan, Square, X } from 'lucide-react'
+import { ArrowUp, AtSign, BookOpen, CornerUpLeft, FileText, Paperclip, Scan, Square, X } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Bot, Id } from '@shared/domain'
 import { availabilityIssue } from '@shared/bot-availability'
@@ -85,7 +85,7 @@ export function Composer({ draftKey, placeholder, members, allowEveryone, busy, 
   }, [draft.text])
 
   const send = async (team?: TeamRequest) => {
-    if (disabled || setup || sendingNow.current) return
+    if (disabled || setup || sendingNow.current || picker.problem) return
     if (!draft.text.trim() && draft.attachmentPaths.length === 0) return
     picker.reset()
     if (!team && picker.selection.length) {
@@ -127,7 +127,7 @@ export function Composer({ draftKey, placeholder, members, allowEveryone, busy, 
     }
   }
 
-  const canSend = !sending && !disabled && !setup && (draft.text.trim().length > 0 || draft.attachmentPaths.length > 0)
+  const canSend = !sending && !disabled && !setup && !picker.problem && (draft.text.trim().length > 0 || draft.attachmentPaths.length > 0)
 
   return (
     <div className="mx-auto w-full max-w-[820px] px-5 pb-4">
@@ -151,11 +151,11 @@ export function Composer({ draftKey, placeholder, members, allowEveryone, busy, 
         )}
         {reviewing && picker.lead && picker.selection.length > 0 && (
           <TeamReview draft={draft} group={allowEveryone ? members : undefined} lead={picker.lead} people={picker.people} items={picker.directory.items}
-            update={update} onSend={team => void send(team)} onClose={() => setReviewing(false)} sending={sending}/>
+            update={update} onSend={team => void send(team)} onClose={() => setReviewing(false)} sending={sending} skillIssue={picker.problem}/>
         )}
-        {!!draft.choices?.length && (
+        {(!!draft.choices?.length || !!draft.skills?.length) && (
           <div className="scroll-y flex max-h-[90px] flex-wrap gap-1.5 px-3 pt-2">
-            {draft.choices.map(pick => {
+            {draft.choices?.map(pick => {
               const bot = picker.people.get(pick.botId)
               const label = ({ ask: 'Ask', assign: 'Assign', reference: 'Reference', mention: 'Address' })[pick.role]
               return <button key={pick.start} className="inline-flex min-h-7 max-w-full items-center gap-1.5 rounded-pill border border-line-strong bg-sunken px-2.5 text-[12px] hover:bg-hover"
@@ -163,8 +163,21 @@ export function Composer({ draftKey, placeholder, members, allowEveryone, busy, 
                 <span className="truncate">{label} {bot ? '@' + bot.handle : pick.token + ' · unavailable'}</span><X size={12} />
               </button>
             })}
+            {draft.skills?.map(pick => {
+              const item = picker.directory.items.get(pick.selection.botId)
+              const bot = picker.people.get(pick.selection.botId)
+              const label = pick.token + (bot ? ' for @' + bot.handle : ' · unavailable')
+              return <button key={pick.start} className="inline-flex min-h-7 max-w-full items-center gap-1.5 rounded-pill border border-line-strong bg-sunken px-2.5 text-[12px] hover:bg-hover"
+                type="button" aria-label={'Remove ' + label} title={pick.selection.name + ' · ' + (item?.route ?? 'Checking setup') + ' · Remove selection'} onClick={() => picker.remove(pick)}>
+                <BookOpen size={13}/><span className="truncate">{label}{item?.readSkill === 'ask' && ' · Approval required'}</span><X size={12}/>
+              </button>
+            })}
           </div>
         )}
+        {!!draft.skills?.length && <div className="mx-4 mt-1 text-[12px] text-fg-3" role="status">
+          {picker.problem ? <span className="text-danger-fg">{picker.problem} <button type="button" className="underline" onClick={picker.retrySkills}>Check again</button></span> :
+            <>{allowEveryone && !picker.selection.length && 'Only the selected member will reply. '}Each selected skill sends its instructions to that bot’s model for this message.</>}
+        </div>}
 
         {draft.replyToId && (
           <div className="flex items-center gap-2 border-b border-line-soft px-3.5 py-2 text-[12.5px] text-fg-3">
@@ -240,6 +253,9 @@ export function Composer({ draftKey, placeholder, members, allowEveryone, busy, 
               <AtSign size={16} />
             </ToolbarButton>
           )}
+          {!!members.length && <ToolbarButton label="Use a skill ($)" onClick={picker.insertSkill} disabled={disabled}>
+            <BookOpen size={16}/>
+          </ToolbarButton>}
           {voice && conversationId && (
             <VoiceControl key={conversationId} api={voice} host={voiceHost} conversationId={conversationId}
               blocked={setup ? 'Connect a model to fai before using voice.' :

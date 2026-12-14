@@ -1,5 +1,6 @@
 import type { Bot } from '@shared/domain'
 import type { Addressing, DirectoryItem, SpecialistRequest } from '@shared/team'
+import type { SkillSelection } from '@shared/selected-skills'
 import { isComposerToken } from '@shared/composer-trigger'
 import { AT_SIGN } from '@shared/mentions'
 
@@ -14,11 +15,21 @@ export interface BotChoice {
   shared?: string[]
 }
 
+export interface SkillChoice {
+  kind: 'skill'
+  selection: SkillSelection
+  specialist: boolean
+  updatedAt: number
+  start: number
+  token: string
+}
+
 export interface ChatDraft {
   text: string
   attachmentPaths: string[]
   replyToId?: string
   choices?: BotChoice[]
+  skills?: SkillChoice[]
   /** Pasted @ signs stay literal across edits and restart. */
   literals?: number[]
 }
@@ -47,10 +58,10 @@ export function addressing(draft: ChatDraft): Addressing {
 
 /** Keep anchors attached to their text. Editing a selected word invalidates intent.
  * Use UTF-16 offsets like selectionStart, including in mixed Arabic / English drafts. */
-export function editDraft(draft: ChatDraft, text: string, pasted = false, selected?: BotChoice,
+export function editDraft(draft: ChatDraft, text: string, pasted = false, selected?: BotChoice | SkillChoice,
   range?: { start: number; end: number }): ChatDraft {
   const previous = draft.text
-  if (!draft.choices?.length && !draft.literals?.length && !pasted && !selected) return { ...draft, text }
+  if (!draft.choices?.length && !draft.skills?.length && !draft.literals?.length && !pasted && !selected) return { ...draft, text }
   let start = 0
   while (start < text.length && text[start] === previous[start]) start++
   let oldEnd = previous.length, end = text.length
@@ -83,12 +94,32 @@ export function editDraft(draft: ChatDraft, text: string, pasted = false, select
       if (text[next] === '@') literal.add(next)
     } else choices.push({ ...pick, start: next })
   }
-  if (selected && isComposerToken(text, selected.start, selected.token)) {
+  const skills: SkillChoice[] = []
+  for (const pick of draft.skills ?? []) {
+    const next = move(pick.start)
+    // Replacing even one part of a token with identical clipboard text revokes
+    // the binding. Untouched prefixes and suffixes keep their original identity.
+    if (pasted && start < pick.start + pick.token.length && oldEnd > pick.start) continue
+    if (next >= 0 && next !== selected?.start && isComposerToken(text, next, pick.token)) {
+      skills.push({ ...pick, start: next })
+    }
+  }
+  if (selected?.kind === 'bot' && isComposerToken(text, selected.start, selected.token)) {
     literal.delete(selected.start)
     choices.push(selected)
   }
+  if (selected?.kind === 'skill' && isComposerToken(text, selected.start, selected.token)) skills.push(selected)
   return { ...draft, text, choices: choices.length ? choices.sort((a, b) => a.start - b.start) : undefined,
+    skills: skills.length ? skills.sort((a, b) => a.start - b.start) : undefined,
     literals: literal.size ? [...literal] : undefined }
+}
+
+export function selectedSkills(draft: ChatDraft): SkillSelection[] | undefined {
+  if (!draft.skills?.length) return
+  return draft.skills.map(item => {
+    if (!isComposerToken(draft.text, item.start, item.token)) throw new Error('A skill reference changed. Remove it and select it again.')
+    return item.selection
+  })
 }
 
 /** Start with only the instruction after this recipient. Never include a quoted reply,

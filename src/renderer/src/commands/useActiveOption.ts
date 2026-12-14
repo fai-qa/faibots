@@ -7,7 +7,7 @@ export function useActiveOption(options: readonly { id: string }[], context: str
   const selected = current?.context === context ? current.id : undefined
   const first = options[0]?.id
   useLayoutEffect(() => {
-    if (!selected && first && first !== 'workflow-loading') set({ context, id: first })
+    if (!selected && first && first !== 'workflow-loading' && first !== 'skill-loading') set({ context, id: first })
     else if (current && current.context !== context) set(undefined)
   }, [context, selected, first, current])
   return {

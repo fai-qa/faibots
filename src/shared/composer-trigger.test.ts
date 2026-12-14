@@ -34,6 +34,8 @@ describe('composer triggers', () => {
       'https://site.test/help', 'https://site.test?q=me,@writer', 'www.example.org/help', './help', '../help', 'C:\\apps\\@writer', '/home', '/usr/bin',
       '~/file', '/2026', '14/12/2026', '١٤ /', '24 /12', '12/03', '/tmp', '//', '/help/topic', 'cd /docs',
       '$1', '$١٢٠', '$1.50', 'US$20', '$HOME', '$PATH', '$env', '$env:USER', '$my_var', '$?', '$$',
+      'const total = $amount', 'return $result', '$one -eq $two', 'Get-ChildItem $pathName', 'total = $item',
+      'set $foo', 'left | $right', 'x => $value', 'let rate = $cost', 'foreach ($x',
       'echo $foo', 'Write-Host $item', 'export VALUE=$item', '$' + '{name}', '$(pwd)', 'npm i @scope/package'
     ]) expect(atEnd(text), text).toBeUndefined()
     expect(composerTrigger('/help/topic', 5)).toBeUndefined()

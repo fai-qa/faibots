@@ -5,18 +5,22 @@ import type { Command } from '../../commands/registry'
 import { useActiveOption } from '../../commands/useActiveOption'
 import { useCommandResources } from '../../commands/useCommandResources'
 import { actionMenu, filterWithin, type CommandTrigger } from './ActionMenu'
-import type { Bot } from '@shared/domain'
+import type { Bot, Skill } from '@shared/domain'
+import type { DirectoryItem } from '@shared/team'
 import { botInactive } from '@shared/bot-availability'
-import { editDraft, specialists, type ChatDraft, type BotChoice } from '../../lib/composer-draft'
-import { attempt, openBot } from '../../store/actions'
+import { editDraft, specialists, type ChatDraft, type BotChoice, type SkillChoice } from '../../lib/composer-draft'
+import { attempt, openBot, reportError } from '../../store/actions'
+import { invoke } from '../../lib/bridge'
 import { useData } from '../../store/data'
-import { confirmDialog, openDetails, setDraft, useUi } from '../../store/ui'
+import { confirmDialog, navigate, openDetails, setDraft, useUi } from '../../store/ui'
 import { ComposerMenu, type Suggestion } from './ComposerMenu'
 import { peopleMenu } from './PeopleMenu'
 import { useDirectory } from './useDirectory'
+import { skillIssue, skillMenu, skillTargets, skillToken, useAssignedSkills } from './SkillMenu'
 
 interface MenuState extends CommandTrigger {
   personId?: string
+  allSkills?: boolean
 }
 
 // Routes can unmount the composer. Keep selection with that exact draft, without
@@ -39,14 +43,23 @@ export function useComposerMenu(input: {
   const pendingCaret = useRef<ChatDraft | undefined>(undefined)
   const paste = useRef<{ start: number; end: number } | undefined>(undefined)
   const composing = useRef(false)
-  const directory = useDirectory(menu?.kind === '@' || !!draft.choices?.length)
+  const usingSkills = menu?.kind === '$' || !!draft.skills?.length
+  const directory = useDirectory(menu?.kind === '@' || usingSkills || !!draft.choices?.length)
   const resources = useCommandResources(menu?.kind === '/')
   const people = useData(s => s.botMap)
   const bots = useData(s => s.bots)
   const conversations = useData(s => s.conversations)
   const lead = members.find(b => b.isPrimary && !botInactive(b)) ?? members.find(b => !botInactive(b))
   const selection = specialists(draft)
-  const reset = () => { setMenu(undefined) }
+  const targets = usingSkills ? skillTargets(draft, members, lead, people, menu?.start ?? draft.text.length) : []
+  const nearest = menu?.kind === '$' && !menu.allSkills ?
+    draft.choices?.filter(p => p.role !== 'reference' && p.start < menu.start).at(-1) : undefined
+  const focused = nearest ? targets.filter(bot => bot.id === nearest.botId) : targets
+  const data = useAssignedSkills(usingSkills, targets)
+  const problem = draft.skills?.length && (data.failed || directory.error) ? 'Could not verify your skills.' :
+    skillIssue(draft, targets, directory.items, data.lists)
+  const pending = useRef<symbol | undefined>(undefined)
+  const reset = () => { pending.current = undefined; setMenu(undefined) }
   useEffect(reset, [draftKey])
   useLayoutEffect(() => {
     const el = ref.current
@@ -68,15 +81,17 @@ export function useComposerMenu(input: {
 
   const detect = (value: ChatDraft, caret: number) => {
     const trigger = (menu && filterWithin(menu, value.text, caret)) ?? composerTrigger(value.text, caret)
-    const valid = trigger?.kind === '/' || (trigger?.kind === '@' && !value.literals?.includes(trigger.start) &&
+    const valid = trigger?.kind === '/' || (trigger?.kind === '$' && !value.skills?.some(p => p.start === trigger.start)) ||
+      (trigger?.kind === '@' && !value.literals?.includes(trigger.start) &&
       !value.choices?.some(p => p.start === trigger.start))
-    setMenu(valid ? trigger : undefined)
+    const expanded = trigger?.kind === '$' && menu?.allSkills && trigger.start === menu.start
+    setMenu(valid ? expanded ? { ...trigger, allSkills: true } : trigger : undefined)
   }
 
-  function replace(start: number, end: number, insert: string, choice?: BotChoice, reopen = false) {
+  function replace(start: number, end: number, insert: string, choice?: BotChoice | SkillChoice, reopen = false) {
     const el = ref.current
     if (!el || el.value !== draft.text) return
-    const next = editDraft(draft, draft.text.slice(0, start) + insert + draft.text.slice(end), false, choice)
+    const next = editDraft(draft, draft.text.slice(0, start) + insert + draft.text.slice(end), false, choice, { start, end })
     // Use the native edit command so Ctrl+Z stays in the textarea's undo chain.
     editing.current = true
     try {
@@ -91,12 +106,12 @@ export function useComposerMenu(input: {
     if (reopen) detect(next, start + insert.length)
   }
 
-  const insertAt = () => {
+  const insertTrigger = (kind: '@' | '$') => {
     const el = ref.current
     if (!el) return
     const position = el.selectionStart
     const space = position > 0 && !/\s/.test(draft.text[position - 1] ?? '')
-    replace(position, el.selectionEnd, (space ? ' ' : '') + '@', undefined, true)
+    replace(position, el.selectionEnd, (space ? ' ' : '') + kind, undefined, true)
   }
 
   function pick(role: BotChoice['role'], bot?: Bot) {
@@ -105,7 +120,33 @@ export function useComposerMenu(input: {
     replace(menu.start, menu.end, token + ' ', bot ? { kind: 'bot', role, botId: bot.id, start: menu.start, token } : undefined)
   }
 
-  function remove(pick: BotChoice) {
+  async function pickSkill(bot: Bot, skill: Skill, item: DirectoryItem) {
+    if (!menu || pending.current) return
+    const requested = Symbol()
+    pending.current = requested
+    const current = () => pending.current === requested && useUi.getState().drafts[draftKey] === draft &&
+      ref.current?.value === draft.text && ref.current.selectionStart === menu.end && ref.current.selectionEnd === menu.end
+    try {
+      const choice = await invoke('skills:prepare', { botId: bot.id, revision: item.revision,
+        skillId: skill.id, name: skill.name, updatedAt: skill.updatedAt })
+      if (!current()) return
+      const token = skillToken(skill)
+      replace(menu.start, menu.end, token + ' ', { kind: 'skill', start: menu.start, token, selection: choice,
+        specialist: selection.some(job => job.botId === bot.id), updatedAt: skill.updatedAt })
+    } catch (error) {
+      if (current()) {
+        reportError(error, 'Could not select this skill.')
+        data.retry()
+        directory.retry()
+      }
+    } finally { if (pending.current === requested) pending.current = undefined }
+  }
+
+  function remove(pick: BotChoice | SkillChoice) {
+    if (pick.kind === 'skill' && !draft.text.startsWith(pick.token, pick.start)) {
+      setDraft(draftKey, { ...draft, skills: draft.skills?.filter(item => item !== pick) })
+      return
+    }
     const end = pick.start + pick.token.length
     replace(pick.start, end + Number(draft.text[end] === ' '), '')
   }
@@ -147,8 +188,19 @@ export function useComposerMenu(input: {
   }
   const commands = menu?.kind === '/' ? composerCommands({ ...resources, ...input.commands, lead, insert }) : []
   const title = menu?.kind === '/' ? commands.find(c => c.id === menu.folder)?.title ?? 'Commands' :
+    menu?.kind === '$' ? (focused.length === 1 ? 'Skills for @' + focused[0]!.handle : 'Skills for this message') :
     person ? `${person.name} · @${person.handle}` : 'Bots'
-  const items: Suggestion[] = menu?.kind === '/' ? actionMenu(commands, menu, openFolder, activate) : menu ? peopleMenu({
+  const items: Suggestion[] = menu?.kind === '/' ? actionMenu(commands, menu, openFolder, activate) :
+    menu?.kind === '$' ? skillMenu({ query: menu.query, draft, directory: directory.items, targets: focused, data,
+      expand: nearest && targets.length > focused.length ? () => setMenu({ ...menu, allSkills: true }) : undefined,
+      pick: (bot, skill, item) => void pickSkill(bot, skill, item),
+      manage: async (bot, tools) => {
+        insert('')
+        if (!conversationId || !members.some(member => member.id === bot.id)) await openBot(bot.id)
+        openDetails(tools ? 'tools' : 'skills', bot.id)
+      },
+      discover: () => { insert(''); navigate({ kind: 'marketplace' }) }
+    }) : menu ? peopleMenu({
     query: menu.query, current: person, members, bots, recent, directory: directory.items,
     group, canInvite: !!conversationId, draft, coordinator: lead,
     open: bot => { setMenu({ ...menu, personId: bot?.id }) },
@@ -201,7 +253,8 @@ export function useComposerMenu(input: {
   }
 
   return {
-    selection, lead, people, directory, insertAt, remove, reset, handleKey,
+    selection, lead, people, directory, insertAt: () => insertTrigger('@'), insertSkill: () => insertTrigger('$'),
+    problem, retrySkills: () => { directory.retry(); data.retry() }, remove, reset, handleKey,
     popup: menu && <ComposerMenu id={id} title={title} items={items} active={active} onHover={highlight}
       empty={menu.kind === '/' ? 'No matching commands. Press Escape to keep writing.' : 'No matching bots. Search by name, role or skill.'}/>,
     inputProps: {

@@ -133,6 +133,9 @@ export function MessageBubble({
         {isUser && entry.clientNonce?.startsWith('project-result-') && <ProjectInstruction entry={entry} />}
         <AttachmentChips entry={entry} onInk={isUser} />
       </div>
+      {isUser && !!entry.meta?.selectedSkills?.length && <div className="mt-1 max-w-full text-end text-xs text-fg-3 [overflow-wrap:anywhere]">
+        Selected {entry.meta.selectedSkills.map(pick => '$' + pick.name + ' for @' + pick.handle).join(' · ')}
+      </div>}
       {team && !local && <TeamReceipt entry={entry} team={team} />}
       {pending && <span className="mt-1 text-2xs text-fg-4">Sending…</span>}
       {failed && (!team || local) && (

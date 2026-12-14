@@ -32,6 +32,8 @@ function chatCommands(ctx: ComposerCommands): Command[] {
       unavailable: full, keywords: 'upload إرفاق ملف', run: ctx.attach },
     { id: 'capture', slug: 'capture', title: 'Capture context', icon: Scan, detail: 'Choose a window and review the capture before sharing',
       unavailable: full, keywords: 'screenshot لقطة', run: ctx.capture },
+    { id: 'use-skill', slug: 'use', title: 'Use a skill', icon: BookOpen, detail: 'Choose an assigned skill with $ for this message',
+      unavailable: !ctx.lead ? 'Choose a bot first.' : undefined, keywords: 'apply skill استخدم مهارة', run: () => ctx.insert('$', true) },
     { id: 'skills', slug: 'skills', title: 'Manage bot skills', icon: BookOpen, detail: 'Review which skills this bot can use',
       unavailable: !ctx.lead ? 'Choose a bot first.' : chat, keywords: 'مهارات', run: () => openDetails('skills', ctx.lead!.id) },
     { id: 'translate', slug: 'translate', title: 'Draft a translation request', icon: Languages,

@@ -45,7 +45,8 @@ export function buildRequest(draft: ChatDraft, lead: Bot, items: Map<string, Dir
   return plan
 }
 
-export function TeamReview({ draft, group, lead, people, items, update, onSend, onClose, sending }: {
+export function TeamReview({ draft, group, lead, people, items, update, onSend, onClose, sending, skillIssue }: {
+  skillIssue?: string
   draft: ChatDraft
   group?: Bot[]
   lead: Bot
@@ -61,7 +62,11 @@ export function TeamReview({ draft, group, lead, people, items, update, onSend, 
   const source = items.get(lead.id)
   const changed = [lead.id, ...selected.map(p => p.botId)].some(id => items.get(id)?.revision !== seen.get(id)?.revision)
   const plan = buildRequest(draft, lead, items, group)
-  const problem = typeof plan === 'string' ? plan : changed ? 'A recipient or model changed. Close and reopen this review.' : ''
+  const problem = skillIssue || (typeof plan === 'string' ? plan : changed ? 'A recipient or model changed. Close and reopen this review.' : '')
+  const skillsFor = (botId: string) => {
+    const picks = draft.skills?.filter(pick => pick.selection.botId === botId)
+    return picks?.length ? <p className="break-words">Selected skills · {picks.map(pick => pick.token).join(', ')}</p> : null
+  }
   const edit = (pick: BotChoice, patch: Partial<BotChoice>) =>
     update({ choices: draft.choices?.map(item => item === pick ? { ...item, ...patch } : item) })
 
@@ -77,6 +82,7 @@ export function TeamReview({ draft, group, lead, people, items, update, onSend, 
       <div className="space-y-3 text-[13px]">
         <div className="space-y-1 rounded-control bg-sunken px-3 py-2.5 text-fg-2">
           <div className="font-medium text-fg"><bdi>{lead.name}</bdi> · {source?.route}</div>
+          {skillsFor(lead.id)}
           <p>{group ? 'This group keeps the message, files and results. Other bots do not join the group.' :
             'Your message and all attached files stay in this chat with the coordinator.'}</p>
           <p>Up to {selected.length + 1} bot turns. Each uses its own model and may incur charges. Tool approvals still apply.</p>
@@ -95,6 +101,7 @@ export function TeamReview({ draft, group, lead, people, items, update, onSend, 
                     {person?.remaining != null && ` · ${person.remaining} left today`}</div>
                 </div>
               </div>
+              {skillsFor(pick.botId)}
               {bot && pick.token !== '@' + bot.handle && <p role="status">This bot was renamed from {pick.token}. Review its current handle.</p>}
               <label className="block space-y-1">
                 <span>{pick.role === 'assign' ? 'Task' : 'Question'}</span>
