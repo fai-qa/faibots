@@ -71,7 +71,10 @@ export interface ContentInvoke {
   'content:revoke': { req: { projectId: Id; itemId: Id; targetProjectId?: Id }; res: void }
   'content:restore': { req: { projectId: Id; itemId: Id }; res: void }
   'content:share': { req: { projectId: Id; itemId: Id; targetProjectId: Id }; res: void }
-  'content:revise': { req: { projectId: Id; itemId: Id; path: string }; res: void }
+  'content:revise': {
+    req: { projectId: Id; itemId: Id; path: string; expectedSourceId: Id; reviewedProjects: Id[] }
+    res: void
+  }
   'content:read-source': { req: { projectId: Id; sourceId: Id }; res: { text: string; sha256: string } }
   'content:read-page': {
     req: { projectId: Id; pageId: Id }

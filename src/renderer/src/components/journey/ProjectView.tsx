@@ -6,7 +6,7 @@ import { FileCheck2, FileText, Paperclip, ChevronDown, Rocket } from 'lucide-rea
 import { useState } from 'react'
 import type { ArtifactWithRevisions } from '@shared/ipc'
 import type { JourneyRun, ProjectSource, ReviewDecision } from '@shared/domain'
-import { isMockBridge, invoke } from '../../lib/bridge'
+import { errorMessage, isMockBridge, invoke } from '../../lib/bridge'
 import { useAsync } from '../../lib/hooks'
 import { formatBytes, formatFull, plural } from '../../lib/format'
 import { useData } from '../../store/data'
@@ -38,6 +38,8 @@ export function ProjectView({ projectId, pageId }: { projectId: string; pageId?:
   const artifacts = useAsync(() => invoke('artifacts:list', { projectId }), [projectId, journeyVersion])
   const runs = useAsync(() => invoke('projects:list-runs', { projectId, limit: 10 }), [projectId, journeyVersion])
   const [attaching, setAttaching] = useState(false)
+  const [failed, setFailed] = useState<{ projectId: string; message: string }>()
+  const attachError = failed?.projectId === projectId ? failed.message : undefined
   const [starting, setStarting] = useState(false)
 
   if (!project) {
@@ -63,15 +65,15 @@ export function ProjectView({ projectId, pageId }: { projectId: string; pageId?:
   const otherArtifacts = artifactRows.filter((row) => row !== firstSavedArtifact)
 
   const attach = async () => {
-    const paths = await pickNoteFiles()
-    if (paths.length === 0) return
     setAttaching(true)
     try {
+      const paths = await pickNoteFiles()
+      if (!paths.length) return
+      setFailed(undefined)
       const added = await attachProjectNotes(projectId, paths)
-      if (added && added.length > 0) {
-        toast(`Attached ${plural(added.length, 'note')} to ${project.name}.`, 'success')
-        sources.reload()
-      }
+      toast(`Attached ${plural(added.length, 'note')} to ${project.name}.`, 'success')
+    } catch (error) {
+      setFailed({ projectId, message: errorMessage(error) })
     } finally {
       setAttaching(false)
     }
@@ -138,7 +140,8 @@ export function ProjectView({ projectId, pageId }: { projectId: string; pageId?:
                 attach here.
               </EmptyState>
             )}
-          </section> : <ProjectSpace key={pageId ?? projectId} projectId={projectId} initialPageId={pageId} version={journeyVersion} attaching={attaching} onAttach={()=>void attach()} />}
+            {attachError && <p role="alert" className="break-words text-[12.5px] text-danger-fg">{attachError}</p>}
+          </section> : <ProjectSpace key={pageId ?? projectId} projectId={projectId} initialPageId={pageId} version={journeyVersion} attaching={attaching} attachError={attachError} onAttach={()=>void attach()} />}
           <ProjectImprovements key={projectId + '-instructions'} projectId={projectId} version={journeyVersion} />
 
           {/* Mission ----------------------------------------------------------------- */}
@@ -158,7 +161,7 @@ export function ProjectView({ projectId, pageId }: { projectId: string; pageId?:
                   variant="primary"
                   icon={Rocket}
                   onClick={() => void mission()}
-                  disabled={!ready || !!activeRun || starting}
+                  disabled={!ready || !!activeRun || starting || attaching}
                   aria-busy={starting}
                   title={
                     activeRun

@@ -23,10 +23,13 @@ export interface ProjectRepo {
   delete(id: Id): void
 }
 
+type ProjectSourceInput = { libraryItemId?: Id; projectId: Id; attachmentId: Id; name: string; sha256: string; sizeBytes: number; kind: NoteKind }
+
 export interface ProjectSourceRepo {
   listByProject(projectId: Id): ProjectSource[]
   get(id: Id): ProjectSource | undefined
-  insert(input: { libraryItemId?: Id; projectId: Id; attachmentId: Id; name: string; sha256: string; sizeBytes: number; kind: NoteKind }): ProjectSource
+  insert(input: ProjectSourceInput): ProjectSource
+  insertMany(inputs: ProjectSourceInput[]): ProjectSource[]
   remove(id: Id): void
 }
 
@@ -132,27 +135,29 @@ export function createProjectSourceRepo(db: Db): ProjectSourceRepo {
     const row = db.prepare('select * from project_sources where id = ?').get(id)
     return row ? toSource(row) : undefined
   }
+  // Callers finish file I/O before entering this transaction. The source,
+  // Library revision and access row always become visible together.
+  const insert = (input: ProjectSourceInput): ProjectSource => {
+    projectExists(db, input.projectId)
+    if (!NOTE_KINDS.includes(input.kind)) throw new Error('A note source is Markdown (.md), plain text (.txt) or PDF (.pdf).')
+    if (!Number.isInteger(input.sizeBytes) || input.sizeBytes < 0) throw new Error('Note size must be a non-negative whole number of bytes.')
+    if (!input.name.trim()) throw new Error('A note source needs a name.')
+    if (!input.attachmentId) throw new Error('A note source needs its attachment id.')
+    const source: ProjectSource = {
+      id: randomUUID(), projectId: input.projectId, attachmentId: input.attachmentId, name: input.name.trim(),
+      sha256: checkSha256(input.sha256), sizeBytes: input.sizeBytes, kind: input.kind, createdAt: Date.now()
+    }
+    db.prepare(`insert into project_sources (id, project_id, attachment_id, name, sha256, size_bytes, kind, created_at)
+      values (?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(source.id, source.projectId, source.attachmentId, source.name, source.sha256, source.sizeBytes, source.kind, source.createdAt)
+    linkLibraryRevision(db, source, input.libraryItemId)
+    return source
+  }
   return {
     listByProject: (projectId) => db.prepare('select * from project_sources where project_id = ? order by created_at, rowid').all(projectId).map(toSource),
     get,
-    insert(input) {
-      projectExists(db, input.projectId)
-      if (!NOTE_KINDS.includes(input.kind)) throw new Error('A note source is Markdown (.md), plain text (.txt) or PDF (.pdf).')
-      if (!Number.isInteger(input.sizeBytes) || input.sizeBytes < 0) throw new Error('Note size must be a non-negative whole number of bytes.')
-      if (!input.name.trim()) throw new Error('A note source needs a name.')
-      if (!input.attachmentId) throw new Error('A note source needs its attachment id.')
-      const source: ProjectSource = {
-        id: randomUUID(), projectId: input.projectId, attachmentId: input.attachmentId, name: input.name.trim(),
-        sha256: checkSha256(input.sha256), sizeBytes: input.sizeBytes, kind: input.kind, createdAt: Date.now()
-      }
-      return transaction(db, () => {
-        db.prepare(`insert into project_sources (id, project_id, attachment_id, name, sha256, size_bytes, kind, created_at)
-        values (?, ?, ?, ?, ?, ?, ?, ?)`)
-        .run(source.id, source.projectId, source.attachmentId, source.name, source.sha256, source.sizeBytes, source.kind, source.createdAt)
-        linkLibraryRevision(db, source, input.libraryItemId)
-        return source
-      })
-    },
+    insert: input => transaction(db, () => insert(input)),
+    insertMany: inputs => transaction(db, () => inputs.map(insert)),
     remove(id) {
       db.prepare('delete from project_sources where id = ?').run(id)
     }

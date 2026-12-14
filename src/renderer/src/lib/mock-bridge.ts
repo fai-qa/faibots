@@ -1496,7 +1496,7 @@ export function createMockBridge(): FaiBotsBridge {
     'projects:attach-notes': ({ projectId, paths }) => {
       if (!journeyProjects.some((p) => p.id === projectId)) throw new Error('Project not found')
       if (!Array.isArray(paths) || paths.length === 0) throw new Error('Pick at least one note file')
-      return paths.map((path): ProjectSource => {
+      const added = paths.map((path): ProjectSource => {
         const name = basename(path)
         const ext = name.split('.').pop()?.toLowerCase() ?? ''
         if (ext !== 'md' && ext !== 'txt' && ext !== 'pdf') {
@@ -1512,9 +1512,10 @@ export function createMockBridge(): FaiBotsBridge {
           kind: ext as NoteKind,
           createdAt: now()
         }
-        journeySources.push(source)
         return source
       })
+      journeySources.push(...added)
+      return added
     },
     'projects:list-sources': ({ projectId }) => journeySources.filter((s) => s.projectId === projectId),
     'artifacts:list': ({ projectId }) => journeyArtifacts.filter((a) => a.artifact.projectId === projectId),

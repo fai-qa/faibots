@@ -26,7 +26,7 @@ import { revisionText } from '../attachments/project-reads'
 import { workScope } from '../store/work-scope'
 import { workBriefs } from '../store/work-briefs'
 import { deliverWorkReplies } from '../agent/work-brief-tools'
-import { projectContentHandlers } from './project-content'
+import { notifyProject, projectContentHandlers } from './project-content'
 import { turnContextHandlers } from '../store/turn-context'
 import { projectSessionHandlers } from './project-sessions'
 import { improvementHandlers } from './project-improvements'
@@ -394,15 +394,18 @@ export function buildHandlers(s: Services, getWindow: () => BrowserWindow | null
     },
     'projects:attach-notes': ({ projectId, paths }) => {
       if (!Array.isArray(paths) || paths.length === 0) throw new Error('Pick at least one note file')
-      // The snapshot service (built lazily: it is stateless and needs no wiring at startup)
-      // copies the files and enforces md/txt/pdf and 10 MB per note before anything is stored;
-      // its errors are plain messages for the renderer.
-      const added = createSnapshotService({
+      const snapshots = createSnapshotService({
         attachments: s.attachments,
         projects: store.projects,
         projectSources: store.projectSources
-      }).attach(projectId, paths)
-      s.bus.emit('journey:changed', { projectId })
+      })
+      let added
+      try { added = snapshots.attach(projectId, paths) }
+      catch (error) {
+        const detail = error instanceof Error && !('code' in error) ? error.message : 'Check available space and try again.'
+        throw new Error(`No notes from this selection were added. ${detail}`)
+      }
+      notifyProject(s, projectId)
       return added
     },
     'projects:list-sources': ({ projectId }) => {

@@ -265,7 +265,7 @@ export interface InvokeMap extends ContentLibraryInvoke, ReportInvoke, Dashboard
   'export:pdf': { req: import('./export-document').ExportDocument; res: Uint8Array }
   /** directories: pick folders instead of files (e.g. importing skill folders). */
   'dialog:open-files': {
-    req: { title?: string; filters?: { name: string; extensions: string[] }[]; directories?: boolean }
+    req: { title?: string; filters?: { name: string; extensions: string[] }[]; directories?: boolean; single?: boolean }
     res: string[]
   }
 }
