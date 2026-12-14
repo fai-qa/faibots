@@ -92,6 +92,11 @@ jobs:
         shell: pwsh
         run: |
           node tests/windows-specialist-access.cjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Check selected project results and access withdrawal
+        timeout-minutes: 4
+        shell: pwsh
+        run: |
           node tests/windows-result-access.cjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Check project instructions after reopening
