@@ -40,6 +40,10 @@ MCP browser sign-in uses OAuth with PKCE and a temporary loopback callback. Auth
 
 Prompts and selected context go to the model you choose. Connected services receive the data used in their actions. The app's local storage does not make external model or connector requests local.
 
+**Your name.** New profiles start with an empty name. Older profiles can have a Windows account name saved in **Settings → General**. faibots leaves that saved name out of bot instructions and speaker labels by default. To personalize bot requests, save a name or nickname and turn on **Share my name with models**. Editing the name turns sharing off. The change applies to new turns. A reply in progress can still use the previous name. The model that selects speakers in a group does not need your profile name.
+
+**Folders and history.** Ordinary bot instructions use a relative working folder. File attachments, tool results, history, memory and text you provide can still include names or full paths. External coding tools use the actual working folder. Changing a setting cannot take back information already included in a conversation or sent to another service.
+
 ## Browser and custom connections
 
 Open **Marketplace → Apps → Browser**. Choose **Add Browser**, open **Review browser setup**, then choose **Connect and check browser tools**. Install Node.js and Google Chrome first. The initial connection downloads the pinned Microsoft Playwright MCP package through npm. A ready status shows how many tools it discovered. [Microsoft Playwright MCP guide](https://github.com/microsoft/playwright-mcp)

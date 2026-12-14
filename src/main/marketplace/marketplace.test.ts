@@ -302,7 +302,7 @@ it.each([...catalog.values()])('imports $id through reviewed handoff and portabl
         },
         others: [], userName: 'Test operator', memoryBlock: '',
         skillsBlock: skills.promptBlock(created.id), mcpInstructions: '',
-        workspaceDir: dir, now: new Date(0), platform: 'win32', engine: 'native'
+        now: new Date(0), platform: 'win32', engine: 'native'
       })
       expect(system.stable).toContain(created.soul)
       for (const skill of expectedSkills) expect(system.stable).toContain(skill.name)

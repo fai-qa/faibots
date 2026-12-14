@@ -41,11 +41,21 @@ export function GeneralSection() {
   if (!s) return null
   return (
     <div className="max-w-[620px] space-y-6">
-      <Field label="Your name" hint="Bots use it when they talk about you, and in group chats.">
-        <SettingText value={s.userName} onSave={(userName) => void saveSettings({ userName })} placeholder="Enter your name" />
+      <Field label="Your name" hint="Optional. Press Enter to save your display name on this device. Changing it turns off sharing.">
+        <SettingText aria-label="Your name" value={s.userName} onSave={(userName) => void saveSettings({ userName, shareNameWithModels: false })} placeholder="Name or nickname" />
       </Field>
 
       <div className="divide-y divide-line-soft rounded-xl border border-line-soft px-4">
+        <SettingRow title="Share my name with models" description="Include your name when a bot starts a reply. Changes apply to new turns. Replies in progress and previous sessions can still use the old name.">
+          {/* A press that started on the previous name cannot opt the new name in after blur. */}
+          <Toggle
+            key={s.userName}
+            label="Share my name with models"
+            checked={s.shareNameWithModels === true}
+            disabled={!s.userName.trim()}
+            onChange={(enabled) => void saveSettings(enabled ? { userName: s.userName, shareNameWithModels: true } : { shareNameWithModels: false })}
+          />
+        </SettingRow>
         <SettingRow title="Notifications" description="Show a desktop notification when a bot finishes or is waiting for you. Each bot can turn this off.">
           <Toggle label="Notifications" checked={s.notifications.enabled} onChange={(enabled) => void saveSettings({ notifications: { ...s.notifications, enabled } })} />
         </SettingRow>

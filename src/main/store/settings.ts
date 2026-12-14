@@ -1,5 +1,6 @@
 import { join } from 'node:path'
 import type { AppSettings } from '@shared/domain'
+import { nameSharingAfter } from '@shared/profile-name'
 import { PERMISSION_PRESETS } from '@shared/permission-presets'
 import type { SettingsRepo } from '../contracts'
 import { parseJson, type Db } from './db'
@@ -14,6 +15,7 @@ export function defaultSettings(homeDir: string, userName = '', workspaceRoot = 
     notifications: { enabled: true, sound: true },
     compactAt: 0.7,
     userName,
+    shareNameWithModels: false,
     // Off by default: closing the window quits, as people expect. Routines ask to turn it on.
     background: { keepRunning: false, openAtLogin: false, routinesPaused: false, activityCompanion: true, activityPreviews: true },
     webhooks: { enabled: false, port: DEFAULT_WEBHOOK_PORT }
@@ -65,7 +67,8 @@ export function createSettingsRepo(db: Db, defaults: AppSettings): SettingsRepo 
   return {
     get,
     update(patch) {
-      const next: AppSettings = { ...get(), ...patch }
+      const current = get()
+      const next: AppSettings = { ...current, ...patch, shareNameWithModels: nameSharingAfter(current, patch) }
       validate(next)
       write.run(JSON.stringify(next))
       return next

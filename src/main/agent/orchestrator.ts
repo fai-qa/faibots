@@ -60,6 +60,7 @@ import { inOrdinaryPrompt, speakerName } from './history'
 import { LiveStates } from './live-state'
 import { resolveMentionHints } from './mentions'
 import { buildSystemPrompt, turnNote } from './prompt'
+import { nameForModels } from '@shared/profile-name'
 import { checkModelPreferences } from '../providers/model-preferences'
 import { SerialQueues } from './queue'
 import { routeMessage } from './router'
@@ -751,7 +752,6 @@ export class Orchestrator implements Runtime, CollabRuntime {
         adapter: providers.adapterFor(route.provider),
         modelId: route.modelId,
         members,
-        userName: settings.userName,
         text,
         signal: AbortSignal.any([signal, AbortSignal.timeout(60_000)])
       })
@@ -975,22 +975,21 @@ export class Orchestrator implements Runtime, CollabRuntime {
       const others = members.filter((b) => b.id !== bot.id)
       const lastAsker = [...unseen].reverse().find((e) => e.author.kind === 'bot')
       const asker = lastAsker?.author.kind === 'bot' ? store.bots.get(lastAsker.author.botId) : undefined
+      const userName = nameForModels(store.settings.get())
       const system = buildSystemPrompt({
         bot,
         conversation,
         others,
         ...(asker && { asker }),
-        userName: settings.userName,
+        userName,
         memoryBlock: this.deps.memory.promptBlock(bot.id),
         skillsBlock: this.deps.skills.promptBlock(bot.id),
         mcpInstructions: this.deps.mcp.instructionsForBot(bot),
-        workspaceDir,
         now: this.now(),
         platform: process.platform,
         engine: route.engine,
         ...(req.manifestLite && { manifestLite: req.manifestLite })
       })
-      const userName = settings.userName
       if (req.assignment) {
         const systemHash = createHash('sha256').update(JSON.stringify([system.stable, system.volatile])).digest('hex')
         this.delegations.pin(req.assignment.lease, route.engine, systemHash)

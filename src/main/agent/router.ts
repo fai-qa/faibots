@@ -11,7 +11,6 @@ export async function routeMessage(input: {
   adapter: ModelAdapter
   modelId: string
   members: Bot[]
-  userName: string
   text: string
   signal: AbortSignal
 }): Promise<Id[] | undefined> {
@@ -21,7 +20,7 @@ export async function routeMessage(input: {
   const system =
     'You route messages in a group chat of AI assistants. Decide which assistants should answer. ' +
     'Pick the fewest that are clearly relevant, at least one. Reply with JSON only, like {"handles": ["writer"]}.'
-  const prompt = `Assistants:\n${roster}\n\nMessage from ${input.userName || 'the user'}:\n"""\n${input.text.slice(0, 8_000)}\n"""`
+  const prompt = `Assistants:\n${roster}\n\nMessage from the user:\n"""\n${input.text.slice(0, 8_000)}\n"""`
   let reply: string
   try {
     reply = await input.adapter.complete({ modelId: input.modelId, system, prompt, maxTokens: ROUTER_MAX_TOKENS, signal: input.signal })
