@@ -3,6 +3,7 @@
 
 import type { Bot, Conversation, Entry, GroupSettings, Id, Project, ProjectSource } from '@shared/domain'
 import type { InvokeChannel, InvokeMap } from '@shared/ipc'
+import { settingsFields } from '@shared/background-settings'
 import { errorMessage, initBridge, invoke, on } from '../lib/bridge'
 import { findDm, resolveMentions } from '../lib/bots'
 import { addressing, appendLiteral, selectedSkills } from '../lib/composer-draft'
@@ -407,11 +408,18 @@ export async function resolveApproval(approvalId: Id, decision: InvokeMap['appro
 
 export async function saveSettings(patch: InvokeMap['settings:update']['req']): Promise<void> {
   const prev = useData.getState().settings
-  if (prev) useData.setState({ settings: { ...prev, ...patch } })
+  let pending = prev
   try {
-    useData.setState({ settings: await invoke('settings:update', patch) })
+    // Wait for confirmation before advertising a pause or a stopped listener.
+    if (prev && !patch.background && !patch.webhooks) {
+      pending = { ...prev, ...settingsFields(prev, patch) }
+      useData.setState({ settings: pending })
+    }
+    const saved = await invoke('settings:update', patch)
+    // An intervening settings:changed event (including a tray action) wins over a late reply.
+    if (useData.getState().settings === pending) useData.setState({ settings: saved })
   } catch (err) {
-    if (prev) useData.setState({ settings: prev })
+    if (pending !== prev && useData.getState().settings === pending) useData.setState({ settings: prev })
     reportError(err, "Couldn't save.")
   }
 }

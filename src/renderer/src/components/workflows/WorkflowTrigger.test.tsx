@@ -33,7 +33,7 @@ beforeEach(async () => {
     if(channel==='routines:webhook-status') return {enabled:true,listening:true,port:43211}
     throw Error(channel)
   })
-  useData.setState({bots:seed.bots,settings:seed.settings})
+  useData.setState({bots:seed.bots,settings:{...seed.settings,webhooks:{enabled:true,port:43211}}})
   useUi.setState({route:{kind:'workflows',workflowId:workflow.id,runId:old.id}})
   const dom=installTestDom(),create=dom.createElement.bind(dom)
   vi.spyOn(dom,'createElement').mockImplementation(tag => {

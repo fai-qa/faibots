@@ -9,9 +9,34 @@ async function availablePort() {
   return port
 }
 
+async function checkBusyPort(invoke, original) {
+  const probe = createServer()
+  await new Promise((resolve, reject) => { probe.once('error', reject); probe.listen(0, '127.0.0.1', resolve) })
+  const port = probe.address().port
+  const { routinesPaused } = (await invoke('settings:get')).background
+  try {
+    await invoke('settings:update', { webhooks: { enabled: true, port } })
+    const failed = await invoke('routines:webhook-status')
+    assert.equal(failed.listening, false)
+    assert.match(failed.error, /already used/)
+    await new Promise(resolve => probe.close(resolve))
+    await invoke('settings:update', { background: { routinesPaused: true } })
+    assert.deepEqual(await invoke('routines:webhook-status'), failed, 'Pausing schedules cannot start an unavailable listener')
+    await invoke('settings:update', { webhooks: { enabled: false } })
+    await invoke('settings:update', { webhooks: { enabled: true } })
+    assert.deepEqual(await invoke('routines:webhook-status'), { enabled: true, port, listening: true })
+    assert.equal((await invoke('settings:get')).background.routinesPaused, true)
+  } finally {
+    if (probe.listening) await new Promise(resolve => probe.close(resolve))
+    await invoke('settings:update', { webhooks: original, background: { routinesPaused } })
+    assert.equal((await invoke('routines:webhook-status')).listening, false)
+  }
+}
+
 async function checkDashboardWorkflowReview({ invoke, click, route, contains, evaluate, until }) {
   const original = (await invoke('settings:get')).webhooks
   assert.equal(original.enabled, false, 'This check uses a fresh test workspace')
+  await checkBusyPort(invoke, original)
   const port = await availablePort()
   const flow = await invoke('workflows:save', { name: 'Dispatch handoff', steps: [{ id: 'gate', kind: 'review', name: 'Check delivery' }] })
   const { workflow, token } = await invoke('workflows:webhook', { id: flow.id, revision: flow.revision, action: 'enable' })

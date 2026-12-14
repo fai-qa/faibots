@@ -158,6 +158,7 @@ function explicitProfile(): string | undefined {
 
 /** Tray, sign-in item, routine timer and webhook server follow the settings. */
 function applyBackgroundSettings(s: Services, settings: AppSettings): void {
+  if (quitting) return
   if (process.platform === 'win32' && mainWindow && !mainWindow.isDestroyed()) mainWindow.setTitleBarOverlay(titleBarColors(settings.theme))
   companion?.configure(settings)
   tray?.setVisible(settings.background.keepRunning)
@@ -169,8 +170,10 @@ function applyBackgroundSettings(s: Services, settings: AppSettings): void {
   }
   s.routines.refresh()
   if (settings.webhooks.enabled) {
+    // A failed bind stays off until the owner changes the port or explicitly switches it back on.
+    if (s.webhooks.status().port === settings.webhooks.port) return
     void s.webhooks.listen(settings.webhooks.port).then((status) => {
-      if (!status.listening) console.error('[main] webhook server:', status.error)
+      if (status.error) console.error('[main] webhook server:', status.error)
     })
   } else {
     void s.webhooks.close()

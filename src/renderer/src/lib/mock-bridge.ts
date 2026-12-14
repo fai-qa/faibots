@@ -36,6 +36,7 @@ import {
 } from '@shared/domain'
 import type { ExchangeMessage, ExchangeSummary } from '@shared/exchange-activity'
 import { nextRunAfter, normalizeSchedule, onceScheduleIssue } from '@shared/routines'
+import { settingsFields } from '@shared/background-settings'
 import type {
   EventChannel,
   EventMap,
@@ -1469,7 +1470,8 @@ export function createMockBridge(): FaiBotsBridge {
     'settings:get': () => db.settings,
     'settings:update': (patch) => {
       if (Object.hasOwn(patch, 'workspaceOrigins')) throw new Error('Bot folder ownership is managed by faibots.')
-      const next = { ...db.settings, ...patch, shareNameWithModels: nameSharingAfter(db.settings, patch) }
+      const fields = settingsFields(db.settings, patch)
+      const next = { ...db.settings, ...fields, shareNameWithModels: nameSharingAfter(db.settings, fields) }
       if (!next.workspaceRoot.trim()) throw new Error('Workspace folder cannot be empty')
       if (!(next.compactAt >= 0.1 && next.compactAt <= 0.95)) throw new Error('compactAt must be between 0.1 and 0.95')
       db.settings = next

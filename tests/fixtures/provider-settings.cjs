@@ -1,6 +1,54 @@
 const assert = require('node:assert/strict')
 
-async function verifySettingsPage({ click, route, evaluate, invoke, screenshot, until }) {
+async function verifyBackgroundSettings({ click, fill, evaluate, invoke, until }) {
+  await click('Background & routines')
+  const preview = 'Reply previews on the desktop'
+  const pause = 'Pause schedules and workflow webhooks'
+  const toggle = label => `document.querySelector('button[role="switch"][aria-label="${label}"]')`
+  const shown = (label, value) => until(() => evaluate(`${toggle(label)}?.getAttribute("aria-checked") === "${value}"`), label)
+  const current = (await invoke('settings:get')).background
+  assert.equal(current.routinesPaused, false)
+  assert.equal(current.activityPreviews, true)
+  const reset = async () => {
+    await invoke('settings:update', { background: current })
+    await shown(pause, false)
+    await shown(preview, true)
+  }
+
+  // Queue another writer's update before the click, on the same renderer tick.
+  // The switch cannot have seen the newer tray or privacy choice yet.
+  const race = async (first, label) => {
+    await evaluate(`(async () => {
+      const write = window.faibots.invoke('settings:update', ${JSON.stringify({ background: { ...current, ...first } })})
+      ${toggle(label)}.click()
+      await write
+    })()`)
+    return (await invoke('settings:get')).background
+  }
+  await reset()
+  const scope = await evaluate(`document.getElementById(${toggle(pause)}.getAttribute('aria-describedby'))?.textContent`)
+  assert.match(scope, /including one-time runs/)
+  assert.match(scope, /routine webhooks still work/)
+  const afterPause = await race({ routinesPaused: true }, preview)
+  await reset()
+  const afterPrivacy = await race({ activityPreviews: false }, pause)
+  const expected = { ...current, routinesPaused: true, activityPreviews: false }
+  assert.deepEqual({ afterPause, afterPrivacy }, { afterPause: expected, afterPrivacy: expected })
+  await shown(preview, false)
+  await shown(pause, true)
+  await reset()
+  const original = (await invoke('settings:get')).webhooks
+  assert.equal(original.enabled, false)
+  await fill('Webhook port', '1024.5')
+  await evaluate('document.activeElement.blur()')
+  await until(() => evaluate(`Boolean(document.querySelector('#webhook-port-error')) && ${toggle('Accept webhook calls')}.disabled`), 'invalid port blocks activation')
+  assert.deepEqual((await invoke('settings:get')).webhooks, original)
+  await fill('Webhook port', String(original.port))
+  await evaluate('document.activeElement.blur()')
+  await until(() => evaluate(`!${toggle('Accept webhook calls')}.disabled`), 'valid port')
+}
+
+async function verifySettingsPage({ click, fill, route, evaluate, invoke, screenshot, until }) {
   const page = 'main section[aria-label="faibots settings"]'
   const atSection = (name) => until(() => evaluate(`document.querySelector('#settings-heading')?.textContent === ${JSON.stringify(name)}`), name)
   const atMarketplace = () => until(() => evaluate("document.querySelector('main h1')?.textContent === 'Marketplace'"), 'return to marketplace')
@@ -8,6 +56,7 @@ async function verifySettingsPage({ click, route, evaluate, invoke, screenshot, 
   await route('Marketplace')
   await click('Settings')
   await until(() => evaluate(`Boolean(document.querySelector('${page}')) && !document.querySelector('[aria-modal="true"]')`), 'settings is the main page')
+  if (process.platform === 'win32') await verifyBackgroundSettings({ click, fill, evaluate, invoke, until })
   assert(await evaluate("Boolean(document.querySelector('aside button[aria-label=\"Settings\"][aria-current=\"page\"]'))"))
   for (const theme of ['Light', 'Dark']) {
     await click('Appearance')

@@ -2,6 +2,7 @@ import { join } from 'node:path'
 import type { AppSettings } from '@shared/domain'
 import { nameSharingAfter } from '@shared/profile-name'
 import { PERMISSION_PRESETS } from '@shared/permission-presets'
+import { validWebhookPort } from '@shared/background-settings'
 import type { SettingsRepo } from '../contracts'
 import { parseJson, type Db } from './db'
 
@@ -39,7 +40,7 @@ function validate(s: AppSettings): void {
   if (!THEMES.includes(s.theme)) throw new Error(`Unknown theme "${s.theme}"`)
   if (!(s.compactAt >= 0.1 && s.compactAt <= 0.95)) throw new Error('compactAt must be between 0.1 and 0.95')
   if (!s.workspaceRoot.trim()) throw new Error('Workspace folder cannot be empty')
-  if (!Number.isInteger(s.webhooks.port) || s.webhooks.port < 1024 || s.webhooks.port > 65535) {
+  if (!validWebhookPort(s.webhooks.port)) {
     throw new Error('The webhook port must be a number from 1024 to 65535')
   }
 }

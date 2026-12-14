@@ -1,14 +1,15 @@
 import { act } from 'react'
 import type { Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { Bot, Routine, RoutineInput, RoutineSchedule } from '@shared/domain'
+import type { AppSettings, Bot, Routine, RoutineInput, RoutineSchedule } from '@shared/domain'
+import { useData } from '../../store/data'
 import { installTestDom } from '../chat/test-dom'
 
-const mocks = vi.hoisted(() => ({ invoke: vi.fn(), setup: vi.fn() }))
+const mocks = vi.hoisted(() => ({ invoke: vi.fn(), setup: vi.fn(), settings: vi.fn(), save: vi.fn() }))
 vi.mock('../../lib/bridge', () => ({ invoke: mocks.invoke, errorMessage: (error: Error) => error.message }))
 vi.mock('../../lib/providers', () => ({ modelSetupIssue: mocks.setup }))
-vi.mock('../../store/actions', () => ({ attempt: vi.fn(), openBot: vi.fn(), run: vi.fn(), saveSettings: vi.fn() }))
-vi.mock('../../store/ui', () => ({ confirmDialog: vi.fn(), toast: vi.fn(), useUi: { setState: vi.fn() } }))
+vi.mock('../../store/actions', () => ({ attempt: vi.fn(), openBot: vi.fn(), run: vi.fn(), saveSettings: mocks.save }))
+vi.mock('../../store/ui', () => ({ openSettings: mocks.settings, confirmDialog: vi.fn(), toast: vi.fn(), useUi: { setState: vi.fn() } }))
 vi.mock('./ModelPicker', () => ({ ModelSetupPrompt: () => null }))
 import { RoutinesTab } from './RoutinesTab'
 
@@ -55,6 +56,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await act(async () => root.unmount())
+  useData.setState({ settings: null })
   host.parentNode?.removeChild(host)
   vi.restoreAllMocks()
 })
@@ -80,6 +82,16 @@ async function edit(value: Routine) {
   await act(async () => root.render(<RoutinesTab bot={bot} />))
   await click('Edit routine')
 }
+
+it('explains the scope of a workspace pause without resuming every bot from one profile', async () => {
+  useData.setState({ settings: { background: { routinesPaused: true } } as AppSettings })
+  await act(async () => root.render(<RoutinesTab bot={bot} />))
+  expect(host.textContent).toContain('all bots')
+  expect(host.textContent).toContain('routine webhooks')
+  await click('Review background settings')
+  expect(mocks.settings).toHaveBeenCalledWith('background')
+  expect(mocks.save).not.toHaveBeenCalled()
+})
 
 describe('calendar routine editor', () => {
   it('permits a historical note edit and rejects moving the task to another past date', async () => {

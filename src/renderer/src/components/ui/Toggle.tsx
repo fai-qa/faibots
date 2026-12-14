@@ -6,12 +6,14 @@ export function Toggle({
   checked,
   onChange,
   label,
+  describedBy,
   disabled,
   size = 'md'
 }: {
   checked: boolean
   onChange: (next: boolean) => void
   label: string
+  describedBy?: string
   disabled?: boolean
   size?: 'sm' | 'md'
 }) {
@@ -21,6 +23,7 @@ export function Toggle({
       role="switch"
       aria-checked={checked}
       aria-label={label}
+      aria-describedby={describedBy}
       title={label}
       disabled={disabled}
       onClick={(e) => {

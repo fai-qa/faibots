@@ -4,6 +4,7 @@
 import clsx from 'clsx'
 import { AlarmClock, Ban, ChevronDown, CircleCheck, CircleMinus, CircleX, Copy, Pencil, Play, Plus, Trash, Webhook } from 'lucide-react'
 import { useRef, useState } from 'react'
+import { PAUSE_NOTICE } from '@shared/background-settings'
 import {
   MIN_ROUTINE_INTERVAL_MINUTES,
   type Bot,
@@ -53,7 +54,7 @@ export function RoutinesTab({ bot }: { bot: Bot }) {
           <button
             type="button"
             className="font-medium text-fg underline underline-offset-2"
-            onClick={() => void saveSettings({ background: { ...settings.background, keepRunning: true } })}
+            onClick={() => void saveSettings({ background: { keepRunning: true } })}
           >
             Keep it running in the tray
           </button>
@@ -61,13 +62,13 @@ export function RoutinesTab({ bot }: { bot: Bot }) {
       )}
       {settings?.background.routinesPaused && (
         <Notice>
-          All routines are paused.{' '}
+          {PAUSE_NOTICE}{' '}
           <button
             type="button"
             className="font-medium text-fg underline underline-offset-2"
-            onClick={() => void saveSettings({ background: { ...settings.background, routinesPaused: false } })}
+            onClick={() => openSettings('background')}
           >
-            Resume
+            Review background settings
           </button>
         </Notice>
       )}

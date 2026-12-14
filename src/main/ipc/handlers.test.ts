@@ -126,6 +126,37 @@ describe('IPC handlers', () => {
     }
   })
 
+  it('applies only the edited background fields to the latest stored settings and pushes the complete state', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'faibots-controls-'))
+    const open = () => openStore(join(dir, 'test.db'), { homeDir: dir })
+    let store = open()
+    try {
+      const emit = vi.fn()
+      const save = buildHandlers({ store, bus: { emit } } as unknown as Services, () => null)['settings:update']
+      const initial = store.settings.get().background
+      // The tray changes the workspace pause while the preferences view is open.
+      store.settings.update({ background: { ...initial, routinesPaused: true } })
+      const saved = await save({ background: { activityPreviews: false } })
+      expect(saved.background).toEqual({ ...initial, activityPreviews: false, routinesPaused: true })
+      expect(emit).toHaveBeenLastCalledWith('settings:changed', { settings: saved })
+      await save({ webhooks: { port: 46291 } })
+      await save({ webhooks: { enabled: false } })
+      await expect(save({ background: { routinesPaused: 0 as never } })).rejects.toThrow(/background/i)
+      await expect(save({ background: { extra: true } as never })).rejects.toThrow(/background/i)
+      await expect(save({ webhooks: { enabled: 'false' as never } })).rejects.toThrow(/webhook/i)
+      await expect(save({ webhooks: { port: 1024.5 } })).rejects.toThrow(/port/i)
+      expect(emit).toHaveBeenCalledTimes(3)
+      store.close()
+      store = open()
+      expect(store.settings.get()).toMatchObject({
+        background: saved.background, webhooks: { enabled: false, port: 46291 }
+      })
+    } finally {
+      store.close()
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it('checks the Electron app version on request using the official public release metadata', async () => {
     const store = openStore(':memory:', { homeDir: tmpdir() })
     const request = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({

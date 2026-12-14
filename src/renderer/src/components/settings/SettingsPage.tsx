@@ -18,7 +18,7 @@ const SECTION_KEYWORDS: Partial<Record<SettingsSection, string>> = {
   usage: 'spend billing calls input output errors trends charts',
   general: 'name notifications sound default model spelling personal dictionary English Arabic', providers: 'default model provider codex chatgpt subscription api key local ollama claude anthropic openai google gemini xai grok lm studio',
   connectors: `apps integrations connectors mcp composio oauth sign in ${APP_CATALOG.map(app => app.name).join(' ')}`,
-  plugins: 'skills bundles import json', permissions: 'privacy safety approval ask access', background: 'schedule automation webhook',
+  plugins: 'skills bundles import json', permissions: 'privacy safety approval ask access', background: 'pause resume schedule automation workflow webhook reply previews',
   workspace: 'files folder memory context history', appearance: 'dark light system theme', about: 'version update data support'
 }
 
