@@ -62,7 +62,14 @@ journey(__filename, {
     const complete = text => wait('answer ' + text, async () => (await entries()).find(e => e.text === text && !e.isStreaming))
     const permission = mode => invoke('tools:set-permission', { botId: lead.id, toolName: 'skill', mode })
     const assign = skillIds => invoke('bots:update', { id: lead.id, patch: { skillIds } })
+    // Native window deactivation blurs the textarea and dismisses its menu even
+    // when the DOM activeElement is unchanged. Keep page focus in this disposable
+    // renderer without stealing the desktop. Real element focus changes still apply.
+    const debuggerApi = window.webContents.debugger
+    debuggerApi.attach('1.3')
     try {
+      await debuggerApi.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true })
+      await wait('focused chat page', () => evaluate(() => document.hasFocus()))
       if (stage === 'select') {
         const provider = await invoke('providers:save', { kind: 'openai-compatible', label: 'Stock office',
           baseUrl, enabled: true, defaultModelId: 'desk' })
@@ -139,8 +146,12 @@ journey(__filename, {
         await permission('always')
         await selectAll()
         await write('$')
+        assert.equal(await value(), '$')
+        await seen('Manage skills for @' + lead.handle)
         await seen(label(lead, renamed))
         await assign([])
+        // A loading list also lacks the old option. Wait for the completed list.
+        await seen('No assigned skills')
         await seen(label(lead, renamed), false)
         await assign([renamed.id])
         await button(label(lead, renamed))
@@ -160,6 +171,8 @@ journey(__filename, {
     } catch (error) {
       console.error(await evaluate(() => document.querySelector('main')?.innerText.slice(-1120)), await value())
       throw error
+    } finally {
+      debuggerApi.detach()
     }
   }
 })
