@@ -35,6 +35,20 @@ async function until(check, description) {
   assert.fail(`Timed out waiting for ${description}`)
 }
 
+async function reviewedCopy(invoke, recipe, original) {
+  const count = (await invoke('bots:list')).length
+  await assert.rejects(invoke('bots:import-recipe', { recipe, options: { includeRoutines: true } }), /separate copy/)
+  assert.equal((await invoke('bots:list')).length, count)
+  const { duplicates } = await invoke('bots:preview-recipe', { recipe })
+  assert.deepEqual(duplicates.matches.map(match => match.botId), [original.id])
+  assert(duplicates.matches[0].installedVersion)
+  const copy = await invoke('bots:import-recipe', { recipe, options: { copyReview: duplicates.review, includeRoutines: true } })
+  assert.notEqual(copy.id, original.id)
+  assert.equal((await invoke('bots:list')).length, count + 1)
+  assert.deepEqual(await invoke('routines:list', { botId: original.id }), [])
+  return copy
+}
+
 async function checkCalendarRecipe(invoke) {
   assert.equal(calendarEntry?.recipe.version, 2)
   const recipe = calendarEntry.recipe
@@ -45,7 +59,7 @@ async function checkCalendarRecipe(invoke) {
   assert.deepEqual(preview.recipe.routines, recipe.routines)
   const skipped = await invoke('bots:import-recipe', { recipe })
   assert.deepEqual(await invoke('routines:list', { botId: skipped.id }), [])
-  const bot = await invoke('bots:import-recipe', { recipe, options: { includeRoutines: true } })
+  const bot = await reviewedCopy(invoke, recipe, skipped)
   const saved = (await invoke('routines:list', { botId: bot.id })).find(item => item.name === monthly.name)
   assert.deepEqual(saved?.schedule, expected)
   assert.equal(saved.enabled, false)
@@ -71,7 +85,7 @@ async function checkRoutine(window, app, profile, base) {
   assert.deepEqual(preview.recipe.routines, recipe.routines)
   const plain = await invoke('bots:import-recipe', { recipe })
   assert.deepEqual(await invoke('routines:list', { botId: plain.id }), [])
-  const bot = await invoke('bots:import-recipe', { recipe, options: { includeRoutines: true } })
+  const bot = await reviewedCopy(invoke, recipe, plain)
   assert.deepEqual(bot.mcpServerIds, [])
   const routines = await invoke('routines:list', { botId: bot.id })
   assert.equal(routines.length, recipe.routines.length)
