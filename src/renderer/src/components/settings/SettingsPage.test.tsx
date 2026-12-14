@@ -29,6 +29,9 @@ describe('settings discovery', () => {
     expect(findSettings('figma').map((s) => s.id)).toEqual(['connectors'])
     expect(findSettings('privacy').map((s) => s.id)).toEqual(['permissions'])
     expect(findSettings('codex').map((s) => s.id)).toEqual(['providers'])
+    for (const query of ['show fai', 'desktop activity companion', 'hide widget', 'floating icon', 'pet', 'mini chat']) {
+      expect(findSettings(query).map(s => s.id)).toEqual(['background'])
+    }
     expect(findSettings('unknown setting')).toEqual([])
     expect(findSettings('')).toHaveLength(10)
   })

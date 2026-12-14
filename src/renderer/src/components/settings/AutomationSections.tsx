@@ -3,7 +3,7 @@
 import { AlarmClock, CircleCheck, CircleX } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { Id } from '@shared/domain'
-import { PAUSE_LABEL, validWebhookPort } from '@shared/background-settings'
+import { companionFields, companionMode, COMPANION_LABEL, COMPANION_MODES, PAUSE_LABEL, validWebhookPort } from '@shared/background-settings'
 import { describeSchedule } from '@shared/routines'
 import { invoke } from '../../lib/bridge'
 import { upcoming } from '../../lib/format'
@@ -12,9 +12,10 @@ import { openBot, saveSettings } from '../../store/actions'
 import { useData } from '../../store/data'
 import { openDetails } from '../../store/ui'
 import { BotAvatar } from '../avatar/BotAvatar'
+import { FaiAvatar } from '../avatar/fai/FaiAvatar'
 import { EmptyState } from '../ui/Badge'
 import { TextInput } from '../ui/Field'
-import { SettingRow, Toggle } from '../ui/Toggle'
+import { Segmented, SettingRow, Toggle } from '../ui/Toggle'
 
 // ---------------------------------------------------------------------------------------------
 // Background & routines
@@ -25,13 +26,25 @@ export function BackgroundSection() {
   const windows = useData(st => st.appInfo?.platform === 'win32')
   if (!s) return null
   const bg = s.background
+  const mode = companionMode(bg)
   return (
     <div className="max-w-[680px] space-y-6">
       <div className="divide-y divide-line-soft rounded-xl border border-line-soft px-4">
-        {windows && <SettingRow title="Desktop activity companion" description="Click the floating fai to read and reply in a compact chat. After a reply, fai stays available until you dismiss it.">
-          <Toggle label="Desktop activity companion" checked={bg.activityCompanion !== false}
-            onChange={activityCompanion => void saveSettings({ background: { activityCompanion } })} />
-        </SettingRow>}
+        {windows && <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2 py-4">
+          <div className="flex min-w-0 flex-1 basis-64 items-center gap-3">
+            <FaiAvatar size={40} title="fai" className="shrink-0" />
+            <div>
+              <div className="text-ui font-medium text-fg">{COMPANION_LABEL}</div>
+              <p className="mt-0.5 text-[12.5px] text-fg-3" aria-live="polite">
+                {mode === 'always' ? 'Keep fai at the screen edge, even when faibots is minimized. Click fai to return to the app or open an active chat.'
+                  : mode === 'auto' ? 'fai appears when a bot works or replies. Click to chat, or dismiss the reply when you’re done.'
+                  : 'The floating icon is hidden. Your bots and desktop notifications keep their own settings.'}
+              </p>
+            </div>
+          </div>
+          <Segmented label={COMPANION_LABEL} options={COMPANION_MODES} value={mode}
+            onChange={next => void saveSettings({ background: companionFields(next) })} />
+        </div>}
         {windows && <SettingRow title="Reply previews on the desktop" description="Show the opening words of a completed reply in notifications and beside fai. Private project replies stay in the app.">
           <Toggle label="Reply previews on the desktop" checked={bg.activityPreviews !== false}
             onChange={activityPreviews => void saveSettings({ background: { activityPreviews } })} />

@@ -1,6 +1,24 @@
 import type { AppSettings } from './domain'
 
 export const PAUSE_LABEL = 'Pause schedules and workflow webhooks'
+export const COMPANION_LABEL = 'Show fai on desktop'
+export type CompanionMode = 'always' | 'auto' | 'off'
+export const COMPANION_MODES: { value: CompanionMode; label: string }[] = [
+  { value: 'always', label: 'Always' },
+  { value: 'auto', label: 'During activity' },
+  { value: 'off', label: 'Off' }
+]
+
+/** Preserve the original activity switch for existing profiles. Pinning is opt-in. */
+export function companionMode(background: AppSettings['background']): CompanionMode {
+  if (background.activityCompanion === false) return 'off'
+  return background.companionPinned === true ? 'always' : 'auto'
+}
+
+export function companionFields(mode: CompanionMode) {
+  return { activityCompanion: mode !== 'off', companionPinned: mode === 'always' }
+}
+
 export const PAUSE_NOTICE = 'Schedules and workflow webhooks are paused for all bots. Run now and enabled routine webhooks still work.'
 
 export function validWebhookPort(port: number) {
@@ -12,7 +30,7 @@ export type SettingsPatch = Omit<Partial<AppSettings>, 'background' | 'webhooks'
   webhooks?: Partial<AppSettings['webhooks']>
 }
 
-const switches = new Set(['keepRunning', 'openAtLogin', 'activityCompanion', 'activityPreviews', 'routinesPaused'])
+const switches = new Set(['keepRunning', 'openAtLogin', 'activityCompanion', 'companionPinned', 'activityPreviews', 'routinesPaused'])
 
 /** Resolve only the supplied fields against the latest settings, never the view that opened the switch. */
 export function settingsFields(current: AppSettings, patch: SettingsPatch): Partial<AppSettings> {

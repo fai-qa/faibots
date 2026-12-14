@@ -503,6 +503,8 @@ export interface AppSettings {
     keepRunning: boolean
     /** Show the Windows desktop activity companion during observed bot work. */
     activityCompanion?: boolean
+    /** Keep an empty launcher at the desktop edge between activities. */
+    companionPinned?: boolean
     activityPreviews?: boolean
     /** Start with Windows / macOS sign-in, straight to the tray. */
     openAtLogin: boolean

@@ -1,13 +1,17 @@
-import { app, BrowserWindow, ipcMain, screen, type IpcMainInvokeEvent, type Point, type Rectangle } from 'electron'
+import { app, BrowserWindow, ipcMain, Menu, screen, type IpcMainInvokeEvent, type Point, type Rectangle } from 'electron'
 import { join } from 'node:path'
 import type { AppSettings, BotLiveState } from '@shared/domain'
 import type { EventMap } from '@shared/ipc'
 import type { CompanionDockView, CompanionMove } from '@shared/activity-companion'
+import { COMPANION_LABEL, companionMode } from '@shared/background-settings'
+import { companionChoices, type CompanionControls } from '../platform/companion-menu'
 import { CompanionActivity, companionSnapshot } from './model'
 import { centered, dockAt, dockLayout, readDock, writeDock, type DockSetting } from './dock'
 import type { CompanionChatService } from './chat'
 
 interface CompanionOptions {
+  controls: CompanionControls
+  showWorkspace: () => void
   chat: CompanionChatService
   main: () => BrowserWindow | null
   live: () => BotLiveState[]
@@ -21,6 +25,7 @@ interface CompanionOptions {
 export function createActivityCompanion(opts: CompanionOptions) {
   let win: BrowserWindow | undefined
   let enabled = false, disposed = false, ready = false
+  let pinned = false
   let theme: AppSettings['theme'] = 'system'
   let allowPreviews = true
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -38,6 +43,8 @@ export function createActivityCompanion(opts: CompanionOptions) {
   let expanded = false
   let opened: { key: string; botId: string; conversationId: string } | undefined
   const dismissed = new Set<string>()
+
+  const hasContent = () => pinned || current.snapshot.items.length > 0
 
   function currentDisplay() {
     const displays = screen.getAllDisplays()
@@ -70,7 +77,7 @@ export function createActivityCompanion(opts: CompanionOptions) {
   }
 
   function visible() {
-    if (!enabled || disposed || !current.snapshot.items.length || !win || !ready) return
+    if (!enabled || disposed || !hasContent() || !win || !ready) return
     clearTimeout(releaseTimer); releaseTimer = undefined
     if (!win.isVisible()) reposition()
     current.snapshot.dock = dockView
@@ -83,7 +90,7 @@ export function createActivityCompanion(opts: CompanionOptions) {
   }
 
   function createWindow() {
-    if (win || disposed || !enabled || !current.snapshot.items.length) return
+    if (win || disposed || !enabled || !hasContent()) return
     const target = new BrowserWindow({
       width: 76, height: 144, show: false, frame: false, transparent: true, backgroundColor: '#00000000',
       title: 'fai activity', alwaysOnTop: true, skipTaskbar: true, hasShadow: false, resizable: false,
@@ -99,13 +106,27 @@ export function createActivityCompanion(opts: CompanionOptions) {
     target.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
     target.webContents.on('will-navigate', event => event.preventDefault())
     target.webContents.on('will-attach-webview', event => event.preventDefault())
-    target.on('closed', () => { if (win === target) { win = undefined; ready = false; delivered = '' } })
+    target.webContents.on('context-menu', (_event, params) => {
+      if (win !== target || params.isEditable || params.selectionText) return
+      Menu.buildFromTemplate([
+        { label: COMPANION_LABEL, enabled: false },
+        ...companionChoices(opts.controls)
+      ]).popup({ window: target })
+    })
+    target.on('closed', () => {
+      if (win !== target) return
+      // A native close (Alt+F4) bypasses the renderer. Never reopen a transcript automatically.
+      win = undefined
+      destroyWindow()
+      if (pinned && !disposed) opts.controls.setMode('off')
+    })
     const loading = opts.devUrl ? target.loadURL(new URL('companion.html', opts.devUrl).href) : target.loadFile(join(__dirname, '../renderer/companion.html'))
     void loading.catch(() => { if (win === target) destroyWindow() })
   }
 
   function refresh() {
     if (disposed || !enabled) return
+    const hadChat = !!current.snapshot.chat
     current = companionSnapshot(opts.live(), opts.name, Date.now(), activity)
     current.snapshot.items = current.snapshot.items.filter(item => {
       const [botId, id] = JSON.parse(item.key) as [string,string]
@@ -118,14 +139,16 @@ export function createActivityCompanion(opts: CompanionOptions) {
         current.snapshot.chat = opts.chat.read(opened.key,opened.botId,opened.conversationId)
         current.targets.set(opened.key,opened.conversationId)
         if (!current.snapshot.items.some(i => i.key === opened!.key)) current.snapshot.items.push({ key:opened.key,name:current.snapshot.chat.title,phase:'recent' })
-      } else { opened = undefined; reposition() }
+      } else { opened = undefined }
     }
-    if (current.snapshot.items.length) current.snapshot.theme = theme
+    if (pinned) current.snapshot.pinned = true
+    if (hasContent()) current.snapshot.theme = theme
     const wide = current.snapshot.items.some(item => item.detail || item.phase === 'finished')
-    if (expanded !== wide) { expanded = wide; reposition() }
+    // Commit the new bounds and dock offset together before sending the snapshot.
+    if (expanded !== wide || hadChat !== !!opened) { expanded = wide; reposition() }
     clearTimeout(expiryTimer)
     if (current.expiresAt !== undefined) expiryTimer = setTimeout(refresh, Math.max(1, current.expiresAt - Date.now()))
-    if (!current.snapshot.items.length) {
+    if (!hasContent()) {
       drag = undefined
       clearTimeout(timer); timer = undefined
       if (win) {
@@ -152,7 +175,7 @@ export function createActivityCompanion(opts: CompanionOptions) {
   }
   ipcMain.handle('companion:move', (event, action: CompanionMove) => {
     own(event)
-    if (!win?.isVisible() || !current.snapshot.items.length || !action || typeof action !== 'object') return
+    if (!win?.isVisible() || !hasContent() || !action || typeof action !== 'object') return
     if (action.type === 'enter') {
       // A mouse press on an inactive draggable surface must not activate its native window.
       pointerOnHandle = true
@@ -204,19 +227,19 @@ export function createActivityCompanion(opts: CompanionOptions) {
     own(event)
     opened = target(key)
     activity.recent = opened
-    refresh(); reposition(); visible(); win?.setFocusable(true); win?.focus()
+    refresh(); win?.setFocusable(true); win?.focus()
   })
-  ipcMain.handle('companion:back', event => { own(event); opened = undefined; reposition(); refresh() })
+  ipcMain.handle('companion:back', event => { own(event); opened = undefined; refresh() })
   ipcMain.handle('companion:dismiss', (event,key: unknown) => {
     own(event)
     const item = target(key)
     if (opened?.key === key) opened = undefined
     dismissed.add(item.key); activity.dismiss(item.botId, item.conversationId)
-    refresh(); reposition()
+    refresh()
   })
   ipcMain.handle('companion:full', (event,key: unknown) => {
     own(event); const item = target(key,true)
-    opened = undefined; refresh(); reposition()
+    opened = undefined; refresh()
     opts.open(item.conversationId)
   })
   ipcMain.handle('companion:send', async (event,key: unknown,text: unknown,nonce: unknown) => {
@@ -229,7 +252,15 @@ export function createActivityCompanion(opts: CompanionOptions) {
     opts.chat.respond(item.key,item.botId,item.conversationId,id,text)
     refresh()
   })
-  ipcMain.handle('companion:new-chat', event => { own(event); refresh(); if (current.snapshot.items.length) opts.open(null) })
+  ipcMain.handle('companion:new-chat', event => { own(event); refresh(); if (hasContent()) opts.open(null) })
+  ipcMain.handle('companion:workspace', event => {
+    own(event)
+    if (pinned && win?.isVisible()) opts.showWorkspace()
+  })
+  ipcMain.handle('companion:hide', event => {
+    own(event)
+    if (pinned && win?.isVisible() && !current.snapshot.items.length) opts.controls.setMode('off')
+  })
   function displaysChanged() { drag=undefined; reposition(); visible() }
   screen.on('display-metrics-changed', displaysChanged)
   screen.on('display-removed', displaysChanged)
@@ -272,7 +303,9 @@ export function createActivityCompanion(opts: CompanionOptions) {
       refresh()
     },
     configure(settings: AppSettings) {
-      enabled = settings.background.activityCompanion !== false
+      const mode = companionMode(settings.background)
+      enabled = mode !== 'off'
+      pinned = mode === 'always'
       theme = settings.theme
       const previews = settings.notifications.enabled && settings.background.activityPreviews !== false
       if (allowPreviews && !previews) activity.finished.clear()
@@ -287,7 +320,7 @@ export function createActivityCompanion(opts: CompanionOptions) {
     destroyWindow,
     dispose() {
       disposed = true; clearTimeout(timer); clearTimeout(expiryTimer); destroyWindow()
-      for (const name of ['state','move','open','back','dismiss','full','send','respond','new-chat']) ipcMain.removeHandler('companion:'+name)
+      for (const name of ['state','move','open','back','dismiss','full','send','respond','new-chat','workspace','hide']) ipcMain.removeHandler('companion:'+name)
       screen.removeListener('display-metrics-changed', displaysChanged)
       screen.removeListener('display-removed', displaysChanged)
       screen.removeListener('display-added', displaysChanged)

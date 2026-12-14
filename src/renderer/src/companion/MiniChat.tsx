@@ -4,7 +4,7 @@ import { Button, IconButton } from '../components/ui/Button'
 import { bubbleStyle } from '../components/chat/bubble-style'
 import type { CompanionBridge, CompanionChat } from '@shared/activity-companion'
 
-export function MiniChat({ chat, api }: { chat: CompanionChat; api: CompanionBridge }) {
+export function MiniChat({ chat, api, dismissLabel }: { chat: CompanionChat; api: CompanionBridge; dismissLabel: string }) {
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -36,7 +36,7 @@ export function MiniChat({ chat, api }: { chat: CompanionChat; api: CompanionBri
       <IconButton size="sm" icon={ArrowLeft} label="Back to fai" title="Back to fai (Esc)" onClick={()=>void api.back()} />
       <h1>{chat.title}</h1>
       <Button size="sm" variant="ghost" className="full-chat" onClick={()=>void api.full(chat.key)}>Open full chat <ArrowUpRight size={13}/></Button>
-      <IconButton size="sm" icon={X} label="Dismiss companion" onClick={()=>void api.dismiss(chat.key)} />
+      <IconButton size="sm" icon={X} label={dismissLabel} onClick={()=>void api.dismiss(chat.key)} />
     </header>
     <div className="mini-log" role="log" aria-label="Recent messages" aria-live="polite" ref={log}>
       {!chat.messages.length && <p className="mini-empty">Messages from this chat appear here.</p>}

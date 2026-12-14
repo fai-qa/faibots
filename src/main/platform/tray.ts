@@ -5,6 +5,7 @@ import { app, Menu, nativeImage, Tray } from 'electron'
 import { join } from 'node:path'
 import { createHash } from 'node:crypto'
 import { PAUSE_LABEL } from '@shared/background-settings'
+import { companionMenu, type CompanionControls } from './companion-menu'
 
 export function appIconPath(): string {
   return app.isPackaged ? join(process.resourcesPath, 'fai-icon.png') : join(app.getAppPath(), 'build', 'icon.png')
@@ -16,7 +17,7 @@ export const HIDDEN_ARG = '--hidden'
 export interface TrayController {
   /** Show or remove the icon. */
   setVisible(visible: boolean): void
-  /** Refresh the menu (paused state changed). */
+  /** Refresh checkmarks after settings change. */
   refresh(): void
   destroy(): void
 }
@@ -26,12 +27,14 @@ export function createTrayController(deps: {
   quit(): void
   routinesPaused(): boolean
   setRoutinesPaused(paused: boolean): void
+  companion?: CompanionControls
 }): TrayController {
   let tray: Tray | undefined
 
   const menu = () =>
     Menu.buildFromTemplate([
       { label: 'Open faibots', click: () => deps.open() },
+      ...(process.platform === 'win32' && deps.companion ? [companionMenu(deps.companion)] : []),
       { type: 'separator' },
       {
         label: PAUSE_LABEL,

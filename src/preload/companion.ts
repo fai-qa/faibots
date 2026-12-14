@@ -15,6 +15,8 @@ const api: CompanionBridge = {
   full: key => ipcRenderer.invoke('companion:full', key),
   send: (key, text, nonce) => ipcRenderer.invoke('companion:send', key, text, nonce),
   respond: (key, questionId, text) => ipcRenderer.invoke('companion:respond', key, questionId, text),
-  newChat: () => ipcRenderer.invoke('companion:new-chat')
+  newChat: () => ipcRenderer.invoke('companion:new-chat'),
+  showWorkspace: () => ipcRenderer.invoke('companion:workspace'),
+  hide: () => ipcRenderer.invoke('companion:hide')
 }
 if (process.isMainFrame) contextBridge.exposeInMainWorld('faiCompanion', api)

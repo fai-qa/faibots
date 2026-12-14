@@ -2,6 +2,8 @@ import { app, BrowserWindow, dialog, shell } from 'electron'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { AppSettings } from '@shared/domain'
+import { companionFields, companionMode } from '@shared/background-settings'
+import type { CompanionControls } from './platform/companion-menu'
 import type { EventBus, Services } from './contracts'
 import { buildHandlers, registerHandlers } from './ipc/handlers'
 import { createSafeStorageCipher, encryptionAvailable, isChatWindowFocused, notify } from './platform/electron'
@@ -49,6 +51,19 @@ const bus: EventBus = {
   }
 }
 
+function companionControls(settings: Services['store']['settings']): CompanionControls {
+  return {
+    getMode: () => companionMode(settings.get().background),
+    setMode(mode) {
+      if (quitting) return
+      const { background } = settings.get()
+      if (companionMode(background) === mode) return
+      const updated = settings.update({ background: { ...background, ...companionFields(mode) } })
+      bus.emit('settings:changed', { settings: updated })
+    }
+  }
+}
+
 let marketplaceFocusRequested = false
 const marketplace = createMarketplaceHandoff({
   recipes: () => {
@@ -89,8 +104,10 @@ function createWindow(): BrowserWindow {
 
   installMeetingCapture(win)
   if (process.platform === 'win32') installSpelling(win)
-  if (process.platform === 'win32' && services) voice = installVoice(win, services)
-  if (process.platform === 'win32') installWindowsTitleBar(win,windowTheme,quitApp)
+  if (process.platform === 'win32' && services) {
+    voice = installVoice(win, services)
+    installWindowsTitleBar(win, windowTheme, quitApp, companionControls(services.store.settings))
+  }
   installHtmlPreviewWindow(win)
   win.webContents.on('did-start-loading', () => marketplace.rendererUnavailable())
   win.once('ready-to-show', () => {
@@ -234,7 +251,10 @@ function startServices(): Services {
         onClick: () => focusWindow().webContents.send('nav:focus-conversation', { conversationId })
       })
   })
+  const controls = companionControls(all.store.settings)
   if (process.platform === 'win32') companion = createActivityCompanion({
+    controls,
+    showWorkspace: () => void focusWindow(),
     chat: companionChat(all),
     main: () => mainWindow, live: () => all.runtime.liveStates(), name: id => all.store.bots.get(id)?.name,
     reply: notifier.reply,
@@ -255,6 +275,7 @@ function startServices(): Services {
   all.approvals.subscribe((event) => notifier.onApproval(event))
 
   tray = createTrayController({
+    companion: controls,
     open: () => void focusWindow(),
     quit: quitApp,
     routinesPaused: () => all.store.settings.get().background.routinesPaused,

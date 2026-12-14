@@ -8,6 +8,7 @@ const { setTimeout: delay } = require('node:timers/promises')
 const { pathToFileURL } = require('node:url')
 const { startFixture } = require('./fixtures/desktop-metrics-model.cjs')
 const { moveCompanion } = require('./fixtures/companion-dock.cjs')
+const { observeTray, checkVisibility } = require('./fixtures/companion-visibility.cjs')
 const { captureRendered } = require('./fixtures/windows-renderer.cjs')
 const root = resolve(__dirname, '..')
 const result = 'Done. The weekly delivery summary is ready for your team.'
@@ -26,12 +27,13 @@ async function until(check, label) {
 }
 
 async function desktop() {
-  const { app, BrowserWindow, nativeTheme, Notification, screen, shell } = require('electron')
+  const { app, BrowserWindow, nativeTheme, Notification, screen, shell, Tray } = require('electron')
   const profile = process.argv.at(-1)
   const restore = process.argv.includes('--verify-dock')
   assert.equal(dirname(resolve(profile)), resolve(tmpdir()))
   assert(profile.startsWith(join(tmpdir(), 'faibots-companion-smoke-')) && process.argv.includes('--user-data-dir=' + profile))
   useProfile(app, profile)
+  const getTray = observeTray(Tray)
   app.setAsDefaultProtocolClient = () => { throw Error('Unexpected protocol registration') }
   shell.openExternal = async () => { throw Error('Unexpected external action') }
   // Exercise the dispatch path even on runners with toasts disabled. Inspect
@@ -64,12 +66,9 @@ async function desktop() {
     view.once('did-finish-load', async () => {
       try {
         await until(() => run('Boolean(document.querySelector(\'textarea[aria-label="Message fai"]\'))'), 'initial chat')
+        await checkVisibility({ main, popup, profile, restore, getTray })
         await invoke('settings:update', { notifications: { enabled: true, sound: false } })
         const provider = await invoke('providers:save', {kind:'openai-compatible',label:'Local demo',baseUrl:url,defaultModelId:'local-measure',enabled:true})
-        if (restore) {
-          const settings=await invoke('settings:get')
-          await invoke('settings:update',{background:{...settings.background,activityCompanion:true}})
-        }
         const specialist = await invoke('bots:create', {name:restore?'Dock check':'Dispatch', model:{providerId:provider.id,modelId:'local-measure'}})
         const chat = await invoke('conv:open-dm', {botId:specialist.id})
         const send = nonce => invoke('conv:send', {conversationId:chat.id,text:'Prepare a delivery note for this week.',mentions:[],mentionsEveryone:false,attachmentPaths:[],clientNonce:nonce})
@@ -97,7 +96,7 @@ async function desktop() {
         assert.equal(bounds.x + bounds.width, area.x + area.width)
         assert(await panel('Math.abs(document.querySelector(".pill").getBoundingClientRect().right-innerWidth)<1'),'visible capsule is flush right')
         assert.equal(bounds.y, area.y + Math.floor((area.height - bounds.height)/2))
-        assert(await panel('!window.faibots && !window.require && Object.keys(window.faiCompanion).sort().join() === "back,dismiss,full,move,newChat,open,respond,send,state,subscribe"'))
+        assert(await panel('!window.faibots && !window.require && Object.keys(window.faiCompanion).sort().join() === "back,dismiss,full,hide,move,newChat,open,respond,send,showWorkspace,state,subscribe"'))
         assert(await panel('!!document.querySelector(\'.fai-avatar[aria-label="fai"] .fai-avatar__vector\')'))
         assert(await panel('!!document.querySelector(\'[aria-label^="Open Dispatch"]\')'))
         assert(await run('window.faibots.invoke("companion:new-chat").then(()=>false,()=>true)'))
@@ -232,7 +231,16 @@ async function desktop() {
         await until(()=>panel('document.querySelector(".excerpt")?.textContent === '+JSON.stringify(oldReceipt)),'new reply preview before reset')
         await panel('document.querySelector(".activity").click()')
         await until(()=>panel('document.querySelector(".mini-log")?.textContent.includes('+JSON.stringify(oldReceipt)+')'),'open transcript before reset')
+        await invoke('settings:update',{background:{companionPinned:true}})
+        for (let i=0;i<5;i++) await panel('window.faiCompanion.move({type:"up"})')
+        await until(async()=> (await panel('window.faiCompanion.state()')).items[0]?.phase === 'recent', 'compact chat after expiry')
         await invoke('conv:reset',{conversationId:chat.id})
+        await until(()=>panel('document.querySelector(".status")?.textContent === "Ready" && !document.querySelector(".mini-chat")'),'pinned launcher after reset')
+        assert.equal(overlay.getBounds().height,144)
+        assert(await panel('document.querySelector(".pill").getBoundingClientRect().top >= 0 && !document.body.textContent.includes('+JSON.stringify(oldReceipt)+')'))
+        for (let i=0;i<4;i++) await panel('window.faiCompanion.move({type:"down"})')
+        writeFileSync(join(profile,'dock-smoke.json'),JSON.stringify(overlay.getBounds()))
+        await invoke('settings:update',{background:{companionPinned:false}})
         await until(()=>!popup() && panel('!document.body.textContent.includes('+JSON.stringify(oldReceipt)+')'),'cleared transcript disappears immediately')
         assert.deepEqual(await panel('window.faiCompanion.state()'),{items:[]},'Reset clears the cached reply preview and its launcher')
         const returns = await invoke('bots:create',{name:'Returns',model:{providerId:provider.id,modelId:'local-measure'}})
@@ -255,6 +263,7 @@ async function desktop() {
         const queued = await invoke('workflows:start',{id:workflow.id,revision:workflow.revision,input:''})
         await until(async()=> (await invoke('conv:entries',{conversationId:chat.id})).entries.some(e=>e.trigger?.runId===queued.id),'workflow queued behind held ordinary turn')
         assert.equal(count,9,'The queued workflow must not reach the model')
+        await invoke('settings:update',{background:{activityCompanion:true,companionPinned:true,keepRunning:true}})
         server.close()
         finishSmoke(app)
       } catch (error) {

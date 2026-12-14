@@ -12,6 +12,8 @@ export interface CompanionItem {
 }
 export interface CompanionSnapshot {
   items: CompanionItem[]
+  /** A pinned launcher is never a chat target. */
+  pinned?: boolean
   dock?: CompanionDockView
   theme?: AppSettings['theme']
   chat?: CompanionChat
@@ -44,4 +46,6 @@ export interface CompanionBridge {
   send(key: string, text: string, nonce: string): Promise<void>
   respond(key: string, questionId: string, text: string | null): Promise<void>
   newChat(): Promise<void>
+  showWorkspace(): Promise<void>
+  hide(): Promise<void>
 }
