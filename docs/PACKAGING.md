@@ -21,14 +21,30 @@ For local spelling, run `npm run build:spelling` before `npm run build`, then `n
 Run from the repository root:
 
 ```powershell
+npm audit --omit=dev --audit-level=moderate
+npm audit --audit-level=high
+node --test scripts/check-release-content.test.mjs scripts/check-packaged-credentials.test.mjs
+node scripts/check-release-content.mjs
 npm run typecheck
 npm test -- --maxWorkers=1
+npm run build:spelling
 npm run build
-node --test scripts/check-packaged-credentials.test.mjs
 npm run prestart
 $env:FAIBOTS_SMOKE_ELECTRON = (Resolve-Path 'node_modules/electron/dist/electron.exe').Path
+$env:FAIBOTS_SMOKE_POWERSHELL = (Get-Command pwsh.exe).Source
+node tests/windows-spelling.cjs
 node tests/windows-desktop-smoke.cjs
 node tests/windows-delegation-restart.cjs
+node tests/windows-bot-availability.cjs
+node tests/windows-composer.cjs
+node tests/windows-commands.cjs
+node tests/windows-selected-skills.cjs
+node tests/windows-marketplace-journey.cjs
+node tests/windows-local-documents.cjs
+node tests/windows-extension-lifecycle.cjs
+node tests/windows-specialist-access.cjs
+node tests/windows-result-access.cjs
+node tests/windows-workspace-identity.cjs
 node tests/windows-project-instructions.cjs
 node tests/windows-capabilities.cjs
 node tests/windows-html-preview-smoke.cjs
@@ -59,7 +75,7 @@ node scripts/check-windows-icons.mjs dist/win-unpacked/faibots.exe "dist/faibots
 
 `electron-builder.yml` defines the unsigned, per-user NSIS installer at `dist/faibots-Setup-<version>.exe`. It also produces `dist/win-unpacked`, the application used by the portable assembler. `--publish never` prevents the build command from uploading a release.
 
-The `afterPack` hook adds distribution notices. The installer workflow runs `scripts/windows-notices.cjs` against the resulting installer and checks that Authenticode reports `NotSigned`. Its artifact is a candidate, not an installation or upgrade test.
+The `afterPack` hook adds distribution notices. The installer workflow runs `scripts/windows-notices.cjs` against the resulting installer and checks that Authenticode reports `NotSigned`. It tests spelling, document creation and other workflows against the packaged app. Separate Windows jobs exercise a clean installation and upgrades from 1.0.0, 1.1.0, 1.2.0 and 1.3.0 using the same installer. Check every job before staging a release.
 
 The installer workflow and portable assembler also scan the packaged tree, including ASAR payloads and unpacked binaries, for personal profile paths and common credential formats. Failures report paths and rule names without printing matched secret values. The only credential-shaped dependency fixture exception is pinned to its exact path and file hash. This is a release safeguard, not proof against every possible secret format; never copy user-data or provider sign-in directories into build inputs.
 

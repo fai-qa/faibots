@@ -1,7 +1,7 @@
 // After npm run build:spelling and npm run build. A real sandboxed renderer,
 // native input and edit history, offline helper and personal profile restart.
 const assert = require('node:assert/strict')
-const { mkdtempSync, mkdirSync } = require('node:fs')
+const { mkdtempSync, mkdirSync, statSync } = require('node:fs')
 const { tmpdir } = require('node:os')
 const { join, resolve } = require('node:path')
 const { setTimeout: delay } = require('node:timers/promises')
@@ -155,7 +155,9 @@ async function exercise(win, stage, dir) {
 }
 
 async function run() {
+  const archive = process.env.FAIBOTS_SMOKE_ASAR
   if (!process.versions.electron) {
+    if (archive) assert(archive.endsWith('.asar') && statSync(archive).isFile(), 'Expected a packaged application archive')
     const dir = mkdtempSync(join(tmpdir(), 'spelling-'))
     mkdirSync(join(dir, 'workspaces'))
     for (const stage of ['write', 'restart']) await runElectron(__filename, dir, [dir, stage], { stage, timeout: 65000 })
@@ -172,7 +174,7 @@ async function run() {
       exercise(win, stage, dir).then(() => finishSmoke(app)).catch(error => { console.error(error); app.exit(1) })
     })
   })
-  await import(pathToFileURL(resolve(__dirname, '../out/main/index.js')).href)
+  await import(pathToFileURL(resolve(archive || join(__dirname, '..'), 'out/main/index.js')).href)
 }
 
 run().catch(error => { console.error(error); process.exitCode = 1 })

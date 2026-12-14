@@ -1,5 +1,6 @@
 # Third-party notices
 
+- **Local Whisper** uses [whisper.cpp](https://github.com/ggml-org/whisper.cpp) and multilingual [OpenAI Whisper](https://github.com/openai/whisper) models. The engine ships with the app. The selected model downloads separately. See the [voice licenses and source revisions](../native/whisper/LICENSE-whisper.txt) included in `resources/voice`.
 - **Offline spelling** uses [Hunspell](https://github.com/hunspell/hunspell) and [US English and Arabic dictionaries](https://github.com/LibreOffice/dictionaries). Windows packages include the original Hunspell source archive, dictionary source files and license texts in `resources/spelling`. See [the spelling notice](../native/spelling/NOTICE.txt) for upstream revisions and credits.
 
 - **Agent Trail (Clean)** by affectUI is integrated into the proposal workflow and chat. Its source file carries the affectUI Pro notice and remains under the [affectUI Pro license](https://www.affectui.com/license).

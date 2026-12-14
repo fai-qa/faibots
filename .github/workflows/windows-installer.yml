@@ -36,6 +36,20 @@ jobs:
         run: npm run dist -- --publish never
       - name: Check packaged files for credentials and personal profiles
         run: node scripts/check-packaged-credentials.mjs dist/win-unpacked
+      - name: Check offline English and Arabic spelling in the packaged app
+        shell: pwsh
+        timeout-minutes: 4
+        run: |
+          $env:FAIBOTS_SMOKE_ASAR = (Resolve-Path 'dist/win-unpacked/resources/app.asar').Path
+          node tests/windows-spelling.cjs
+          exit $LASTEXITCODE
+      - name: Create and reopen files from a blank draft without a model
+        shell: pwsh
+        timeout-minutes: 4
+        run: |
+          $env:FAIBOTS_SMOKE_ASAR = (Resolve-Path 'dist/win-unpacked/resources/app.asar').Path
+          node tests/windows-local-documents.cjs
+          exit $LASTEXITCODE
       - name: Qualify CSV import, report publishing and offline export in the packaged app
         shell: pwsh
         timeout-minutes: 4
@@ -147,6 +161,9 @@ jobs:
           - previous: '1.2.0'
             check-name: upgrade-from-1-2-0
             digest: 1b6b4b713e3ce3d1a09231073fefc0002c45bec9e4e0d4682e3d49551c4d3689
+          - previous: '1.3.0'
+            check-name: upgrade-from-1-3-0
+            digest: 95e68f62f9eb5adc8bf57d86c256233676bdd6ad153bf2b590d8fe94f765656a
     permissions:
       contents: read
       actions: read
