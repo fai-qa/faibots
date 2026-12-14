@@ -12,6 +12,15 @@ export function spellingDir(entry = fileURLToPath(import.meta.url)): string {
 type Reply = { correct: boolean; suggestions: string[] }
 type Batch = { count: number; replies: Reply[]; finish: (result: Reply[] | null) => void }
 
+export function parseSpellingReply(line: string): Reply | null {
+  const [status, ...items] = line.split('\t')
+  if ((status !== '+' && status !== '-') || items.length > 6) return null
+  // Hunspell can suggest abbreviations and ordinals. One unusable menu
+  // label must not discard other corrections or the next queued word.
+  const suggestions = items.filter(text => /^[\p{L}\p{M}\p{Nd}.'’ -]{1,128}$/u.test(text) && /[\p{L}\p{Nd}]/u.test(text))
+  return { correct: status === '+', suggestions }
+}
+
 /** Lazy, window-scoped helper. All words travel over an anonymous pipe, never
  * the command line. No user profile, connector configuration or model keys. */
 function start(directory: string) {
@@ -43,10 +52,9 @@ function start(directory: string) {
   child.stdout.once('error', dispose)
   output.on('line', line => {
     const batch = pending[0]
-    const [status, ...suggestions] = line.split('\t')
-    if (!batch || (status !== '+' && status !== '-') || suggestions.length > 6 ||
-        suggestions.some(text => !/^[\p{L}\p{M}'’ -]{1,128}$/u.test(text))) return dispose()
-    batch.replies.push({ correct: status === '+', suggestions })
+    const reply = parseSpellingReply(line)
+    if (!batch || !reply) return dispose()
+    batch.replies.push(reply)
     if (batch.replies.length === batch.count) {
       pending.shift()
       batch.finish(batch.replies)

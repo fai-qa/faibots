@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { randomUUID } from 'node:crypto'
-import { createSpelling, spellingDir } from '../src/main/spelling/engine'
+import { createSpelling, parseSpellingReply, spellingDir } from '../src/main/spelling/engine'
 import { SPELLING_BATCH, wordLanguage } from '../src/shared/spelling'
 import { shiftSelection, wordKey, writingWords } from '../src/renderer/src/spelling/words'
 
@@ -49,6 +49,17 @@ describe('local spelling', () => {
     expect(shiftSelection(word, 'spelling', 6, 6)).toEqual([12, 12])
     expect(shiftSelection(word, 'spelling', 12, 16)).toEqual([13, 17])
     expect(shiftSelection(word, 'short', 2, 16)).toEqual([2, 14])
+  })
+
+  it('keeps numbered and dotted corrections and drops only unusable menu items', () => {
+    // A real Hunspell REP rule can produce all three from one misspelling.
+    expect(parseSpellingReply('-\tinc.\t1st\tinc')).toEqual({ correct: false, suggestions: ['inc.', '1st', 'inc'] })
+    expect(parseSpellingReply('-\tbad\x00item\t' + 'x'.repeat(129) + '\tمدرسة\t\u202ebad')).toEqual({
+      correct: false, suggestions: ['مدرسة']
+    })
+    expect(parseSpellingReply('+')).toEqual({ correct: true, suggestions: [] })
+    expect(parseSpellingReply('?\tword')).toBeNull()
+    expect(parseSpellingReply('-' + '\tword'.repeat(7))).toBeNull()
   })
 
   it('locates a fixed runtime beside the archive instead of using PATH', () => {
