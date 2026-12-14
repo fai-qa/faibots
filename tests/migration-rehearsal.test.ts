@@ -577,8 +577,8 @@ describe('migration rehearsal (disposable data)', { timeout: DISK_TIMEOUT }, () 
     db.close()
     const preHash = fileHash(path)
 
-    // Commit one real migration first. Rolling back only the failing savepoint
-    // cannot restore the old version or the original bytes.
+    // A real migration succeeds on the stage before the failing savepoint.
+    // The outer transaction and publication must both abort.
     const broken = [...MIGRATIONS, 'create table partial_change (a integer); insert into no_such_table values (1);']
     expect(() => openDatabase(path, broken)).toThrow(/no such table: no_such_table/)
 

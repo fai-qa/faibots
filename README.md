@@ -16,6 +16,7 @@ The demo shows a fictional launch in 1.3.0. Build a workflow on the canvas, add 
 - **Set up Composio once.** Open its own plugin, review bot access and sign in. Approve each app separately. If you already use Composio, you can keep your saved connection.
 - **Go straight to the right account.** Open a service in your browser or follow its [connection guide](docs/CONNECTIONS.md). Google Docs and Stripe now have direct setup. Each service still needs your permission before a bot can use it.
 - **Manage a plugin's connections.** Open an installed bundle and select the connection you want to review. Return to the same bundle when you're done.
+- **Upgrade older workspaces with fewer disk writes.** faibots applies pending database changes in one transaction on a separate copy and checks it before replacing the original.
 
 ## More ways to work with fai
 

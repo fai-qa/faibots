@@ -42,10 +42,12 @@ export function openDatabase(path: string, migrations: string[] = MIGRATIONS): D
     }
     const backup = createVerifiedBackup(db, path)
     db.close()
-    restoreVerifiedBackup(backup, staged => {
+    // Commit the entire staged upgrade once. Per-version savepoints still
+    // isolate SQL errors, without a durable disk flush for every old version.
+    restoreVerifiedBackup(backup, staged => transaction(staged, () => {
       migrate(staged, migrations)
       if (schemaVersion(staged) !== migrations.length) throw new Error('Database upgrade did not complete.')
-    })
+    }))
     return connect(path)
   } catch (error) {
     if (db.isOpen) db.close()

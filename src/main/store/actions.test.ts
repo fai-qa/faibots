@@ -9,20 +9,27 @@ import { MIGRATIONS } from './schema'
 import { workBriefs } from './work-briefs'
 
 const directories: string[] = []
+// File upgrades include a real verified backup, checkpoint and replacement.
+// Use the same shared-disk budget as the migration rehearsal for those cases.
+const diskUpgrade = { timeout: 20_000 }
 afterEach(() => { for (const dir of directories.splice(0)) rmSync(dir, { recursive: true, force: true }) })
 describe('action persistence compatibility', () => {
-  it('upgrades an existing v2 database without replacing its data and repeats safely', () => {
+  it('upgrades an existing v2 database without replacing its data and repeats safely', diskUpgrade, () => {
     const dir = mkdtempSync(join(tmpdir(), 'faibots-migration-')); directories.push(dir)
     const path = join(dir, 'test.db'); const old = new DatabaseSync(path)
-    migrate(old, MIGRATIONS.slice(0, 2))
-    old.prepare('insert into settings(id,data) values (1,?)').run(JSON.stringify({ userName: 'Keep me' }))
-    old.close()
+    try {
+      transaction(old, () => {
+        migrate(old, MIGRATIONS.slice(0, 2))
+        old.prepare('insert into settings(id,data) values (1,?)').run(JSON.stringify({ userName: 'Keep me' }))
+      })
+    } finally { old.close() }
     const store = openStore(path, { homeDir: dir })
-    expect(store.settings.get().userName).toBe('Keep me')
-    expect(schemaVersion(store.db)).toBe(MIGRATIONS.length)
-    migrate(store.db)
-    expect(store.settings.get().userName).toBe('Keep me')
-    store.close()
+    try {
+      expect(store.settings.get().userName).toBe('Keep me')
+      expect(schemaVersion(store.db)).toBe(MIGRATIONS.length)
+      migrate(store.db)
+      expect(store.settings.get().userName).toBe('Keep me')
+    } finally { store.close() }
   })
   it('keeps an earlier reviewed brief and the original assignment budget when upgrading from preview 5', () => {
     const db = new DatabaseSync(':memory:')
@@ -37,7 +44,7 @@ describe('action persistence compatibility', () => {
         result: 'Meet at Gate 4.', assignmentLimit: 12, exclusions: '', stopWhen: '' })
     } finally { db.close() }
   })
-  it('migrating from the previous version keeps a bot_context row and its session id', () => {
+  it('migrating from the previous version keeps a bot_context row and its session id', diskUpgrade, () => {
     const dir = mkdtempSync(join(tmpdir(), 'faibots-migration-')); directories.push(dir)
     const path = join(dir, 'test.db'); const old = new DatabaseSync(path)
     try {
