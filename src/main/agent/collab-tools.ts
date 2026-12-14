@@ -9,8 +9,7 @@ import { billingRoute, kindInfo, resolveModelId } from '@shared/provider-catalog
 import { availabilityIssue, botInactive } from '@shared/bot-availability'
 import type { EventBus, SkillService, Store, ToolContext, ToolRegistry } from '../contracts'
 import { defineTool, errorResult, textResult, type PlatformToolDefinition } from '../tools/define'
-import { buildHandleIndex } from './mentions'
-import { handlesOf } from '@shared/mentions'
+import { buildHandleIndex, handlesOf } from './mentions'
 import { SPECIALIST_JOB_KINDS, type SpecialistJobKind } from '@shared/specialist-work'
 import { comparableRoute, type AssignmentSample, type JobComparison } from '../store/comparable-assignments'
 
@@ -73,16 +72,27 @@ export function configuredRoute(store: Pick<Store, 'providers'>, route: ModelRou
   return modelId ? { route, provider, modelId, billing: provider.kind === 'claude-code' ? 'check sign-in' : billingRoute(provider), label: `${modelId} via ${provider.label}` } : undefined
 }
 
-function alreadyNamed(ctx: ToolContext, bot: Bot) {
+function alreadyNamed(ctx: ToolContext, bot: Bot, directory: Bot[]) {
   if (!ctx.addressedText || ctx.reviewedHandoff) return false
+  // A quoted or ambiguous name still blocks a duplicate handoff, even though
+  // it cannot route a chat turn. Include the sender when matching longer names.
   const source = ctx.addressedText.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
-  return handlesOf(bot).some(({ handle }) => source.includes('@' + handle))
+  const index = buildHandleIndex(directory)
+  const handles = [...index.keys()].sort((a, b) => b.length - a.length)
+  const aliases = new Set(handlesOf(bot).map(item => item.handle))
+  for (let at = source.indexOf('@'); at !== -1; at = source.indexOf('@', at + 1)) {
+    const name = handles.find(handle => source.startsWith(handle, at + 1) &&
+      !/^[\p{L}\p{M}\p{N}_-]/u.test(source.slice(at + 1 + handle.length)))
+    if (name && aliases.has(name) && (index.get(name) ?? bot.id) === bot.id) return true
+  }
+  return false
 }
 
 export function reviewRecipient(store: Directory) {
   return (input: { to: string }, ctx: ToolContext) => {
-    const target = findBot(store.bots.list().filter(b => b.id !== ctx.bot.id), input.to)
-    if (!target || botInactive(target) || alreadyNamed(ctx, target)) return undefined
+    const directory = store.bots.list()
+    const target = findBot(directory.filter(b => b.id !== ctx.bot.id), input.to)
+    if (!target || botInactive(target) || alreadyNamed(ctx, target, directory)) return undefined
     const provider = store.providers.get(target.model.providerId)
     const route = provider ? `${resolveModelId(provider, target.model.modelId)} via ${provider.label}` : 'model unavailable'
     return {
@@ -160,7 +170,8 @@ export function collabTools(deps: { store: Pick<Store, 'bots' | 'providers' | 's
     reviewTarget: reviewRecipient(deps.store),
     summarize: (input) => `Message ${input.to}: ${input.message.slice(0, 300)}`,
     async execute(input, ctx) {
-      const candidates = deps.store.bots.list().filter((b) => b.id !== ctx.bot.id)
+      const directory = deps.store.bots.list()
+      const candidates = directory.filter((b) => b.id !== ctx.bot.id)
       const target = findBot(candidates, input.to)
       if (!target) {
         const known = others(ctx.bot.id).map((b) => `@${b.handle}`).join(', ')
@@ -172,7 +183,7 @@ export function collabTools(deps: { store: Pick<Store, 'bots' | 'providers' | 's
       try {
         const issue = availabilityIssue(target)
         if (issue) throw new CollabRefusal(issue)
-        if (alreadyNamed(ctx, target)) throw new CollabRefusal('Use the @ menu to request help from this specialist.')
+        if (alreadyNamed(ctx, target, directory)) throw new CollabRefusal('Use the @ menu to request help from this specialist.')
         if (deps.runtime.jobHistory(target, ctx.conversation.id).remaining === 0) throw new CollabRefusal(`@${target.handle} reached its daily limit for automatic runs.`)
         const revision = recipientRevision(deps.store, target)
         const reviewed = ctx.reviewedHandoff?.recipient

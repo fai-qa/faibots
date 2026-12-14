@@ -124,10 +124,11 @@ export function reviewedTeam(store: Store, chat: Conversation, req: SendMessageR
 export function teamReceipt(store: Store, team: TeamRequest, redact: (text: string) => string): TeamReceipt {
   return {
     coordinatorId: team.coordinator.botId,
-    requests: team.requests.map(({ botId, mode, brief, deliverable, files }) => ({
-      botId, mode, handle: store.bots.get(botId)!.handle, brief: redact(brief),
-      ...(deliverable && { deliverable: redact(deliverable) }), files
-    }))
+    requests: team.requests.map(job => {
+      const { botId, mode, brief, deliverable, files } = job
+      const { handle } = currentRecipient(store, job)
+      return { botId, mode, handle, brief: redact(brief), ...(deliverable && { deliverable: redact(deliverable) }), files }
+    })
   }
 }
 

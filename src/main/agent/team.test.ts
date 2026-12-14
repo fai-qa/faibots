@@ -6,7 +6,7 @@ import type { Bot, Conversation } from '@shared/domain'
 import type { SpecialistRequest } from '@shared/team'
 import { createAttachmentStore } from '../attachments/attachments'
 import { createHarness, type Harness } from './testing/fakes'
-import { teamDirectory } from './team'
+import { teamDirectory, teamReceipt } from './team'
 import type { ToolResult } from '../contracts'
 
 describe('explicit specialist requests', () => {
@@ -34,6 +34,28 @@ describe('explicit specialist requests', () => {
   }
   const entries = (conv: Conversation) => h.services.store.entries.since(conv.id, 0)
   const exchange = (bot: Bot) => h.services.store.conversations.findExchange(lead.id, bot.id)!
+
+  it('refuses a stale receipt if the reviewed specialist was deleted', () => {
+    const team = message(ask(writer)).team!
+    h.services.store.bots.delete(writer.id)
+    expect(() => teamReceipt(h.services.store, team, text => text)).toThrow(/unavailable|no longer|removed/i)
+  })
+
+  it('retains completed receipts when stopping a later assignment without synthesizing a new answer', async () => {
+    let started!: () => void
+    const running = new Promise<void>(resolve => { started = resolve })
+    h.engine.script('numbers', api => api.say('First confirmed result'))
+    h.engine.script('words', async api => { started(); await api.untilAborted() })
+    await h.runtime.send(message(ask(reviewer), ask(writer)))
+    await running
+    h.runtime.stop(dm.id)
+    await h.runtime.idle()
+    expect(h.engine.turns.map(turn => turn.botId)).toEqual([reviewer.id, writer.id])
+    const calls = entries(dm).flatMap(e => e.toolCall ? [e.toolCall] : [])
+    expect(calls[0]).toMatchObject({ status: 'done', resultText: expect.stringContaining('First confirmed result') })
+    expect(calls[1]?.status).toBe('error')
+    expect(h.transcript(exchange(reviewer).id).at(-1)).toContain('First confirmed result')
+  })
 
   it('uses persistent tool receipts, distinct briefs and just the approved attachments for namesakes', async () => {
     const first = join(h.services.dataDir, '..', 'numbers.csv')
