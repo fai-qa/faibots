@@ -70,7 +70,9 @@ export function PluginPreviewCard(props: PreviewProps) {
   </section>
 }
 
-export function PluginsTab({ initialPluginId, onAssignSkills }: { initialPluginId?: string; onAssignSkills?: () => void }) {
+export function PluginsTab({ initialPluginId, importing, onAssignSkills }: {
+  initialPluginId?: string; importing?: boolean; onAssignSkills?: () => void
+}) {
   const [focusedId, setFocusedId] = useState(initialPluginId)
   const [bundles, setBundles] = useState<{ installed: InstalledPlugin[]; catalog: PluginCatalogEntry[] } | null>(null)
   const [manifest, setManifest] = useState('')
@@ -142,7 +144,7 @@ export function PluginsTab({ initialPluginId, onAssignSkills }: { initialPluginI
     {loading && <p role="status" className="text-[12px] text-fg-3">Loading bundles…</p>}
     {unavailable && <p role="alert" className="text-[13px] text-fg-2">This bundle is no longer available. Choose Refresh to check again or All bundles to find another one.</p>}
     {preview && <PluginPreviewCard key={preview.token} preview={preview} busy={busy} onApply={() => void apply()} onCancel={() => setPreview(null)} />}
-    {!!catalog.length && <section aria-label="Local bundle catalog" className="space-y-2">
+    {!importing && !!catalog.length && <section aria-label="Local bundle catalog" className="space-y-2">
       <h3 className="text-[13px] font-semibold">Included bundles</h3>
       <p className="text-[12px] text-fg-3">Ready-to-review bundles included with faibots. Choose one to see its skills, connections and permissions before installing.</p>
       {catalog.map(entry => {
@@ -171,7 +173,7 @@ export function PluginsTab({ initialPluginId, onAssignSkills }: { initialPluginI
         </article>
       })}
     </section>}
-    {!focused && <details className="rounded-xl border border-line-soft p-4"><summary className="cursor-pointer text-[13px] font-medium">Advanced: import a plugin bundle</summary><section className="mt-4 space-y-2" aria-label="Import plugin bundle">
+    {!focused && <details open={importing} className="rounded-xl border border-line-soft p-4"><summary className="cursor-pointer text-[13px] font-medium">Advanced: import a plugin bundle</summary><section className="mt-4 space-y-2" aria-label="Import plugin bundle">
       <Field label="Bundle manifest" hint="JSON only, up to 2 MB. Bundle resources stay in faibots; credentials are configured separately.">
         <TextArea rows={7} mono placeholder={'{ "schemaVersion": 1, "id": "my-bundle", "version": "1.0.0", … }'} value={manifest} disabled={pending} onChange={(event) => { setManifest(event.target.value); setPreview(null) }} />
       </Field>

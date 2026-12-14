@@ -140,10 +140,16 @@ export async function refreshProviders(): Promise<void> {
   }
 }
 
+// A manual refresh can overlap a connection change. The later read owns the result.
+let mcpRequest = 0
 export async function refreshMcp(): Promise<void> {
+  const request = ++mcpRequest
   try {
-    useData.setState({ mcp: await invoke('mcp:list', undefined) })
+    const mcp = await invoke('mcp:list', undefined)
+    if (request === mcpRequest) useData.setState({ mcp, mcpStale: false })
   } catch (err) {
+    if (request !== mcpRequest) return
+    useData.setState({ mcpStale: true })
     reportError(err)
   }
 }

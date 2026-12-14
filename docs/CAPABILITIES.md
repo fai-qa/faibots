@@ -135,7 +135,7 @@ Use **Refresh image** if the content changed, or **Refresh list** to find a diff
 
 ## Find apps and review what you share
 
-Open **Settings → Apps & connections** for categorized setup guides, your saved connection states and advanced MCP configuration. Composio browser sign-in uses your own account; each upstream service requires separate authorization. See [Apps & connections](CONNECTIONS.md) for requirements, privacy and troubleshooting.
+Use **Marketplace → Plugins & apps** to browse apps and plugin bundles together. Search for a task or filter by category and availability. Select an app to see its setup options and copy a sample request. **Manage → Your connections** shows the saved connections on this computer. Each service you use through Composio needs its own authorization. See [Apps & connections](CONNECTIONS.md) for requirements, privacy and troubleshooting.
 
 The sidebar button and **Ctrl+B** collapse and reopen navigation. **Summary & share** lets you select completed messages, review the text and save a copy. You can also use **Export reply** on one bot reply. [Save a chat or report as Word, Excel, PowerPoint or PDF](OFFICE-EXPORT.md) offline, or keep a chat draft as Markdown.
 

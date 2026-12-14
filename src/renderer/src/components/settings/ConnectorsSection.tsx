@@ -39,13 +39,15 @@ async function saveServer(server: McpServerConfig, patch: Partial<McpServerConfi
 
 type ConnectionView = { tab: 'discover' | 'connected' | 'advanced'; id?: string }
 
-export function ConnectorsSection({ initialAppId, initialServerId, deferSignIn = false }: { initialAppId?: string; initialServerId?: string; deferSignIn?: boolean }) {
+export function ConnectorsSection({ initialAppId, initialServerId, initialTab = 'discover', deferSignIn = false }: {
+  initialAppId?: string; initialServerId?: string; initialTab?: ConnectionView['tab']; deferSignIn?: boolean
+}) {
   const rows = useData((s) => s.mcp)
   const status = useData(s => s.status)
   const [editing, setEditing] = useState<McpServerConfig | 'new' | null>(null)
   const [view, setView] = useState<ConnectionView>(initialServerId !== undefined
     ? { tab: 'connected', id: initialServerId }
-    : { tab: 'discover', id: initialAppId })
+    : { tab: initialTab, id: initialAppId })
   const visible = view.id === undefined ? rows : rows.filter(row => row.server.id === view.id)
   const [importing, setImporting] = useState<string | null>(null)
 

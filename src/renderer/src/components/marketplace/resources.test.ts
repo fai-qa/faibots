@@ -4,6 +4,8 @@ import type { Workflow, WorkflowStep } from '@shared/workflows'
 import { seedMockData } from '../../lib/mock-seed'
 import { chartStyles, documentFormats, visualModes } from '../../lib/output-options'
 import { listings, search, type Sources } from './resources'
+import { collections } from './collections'
+import { APP_CATALOG } from '../../lib/app-catalog'
 
 const seed = seedMockData(1)
 const secret = 'unsearchable-private-content'
@@ -25,6 +27,50 @@ function workspace(): Sources {
 }
 
 describe('live marketplace', () => {
+  it('lists every app and plugin exactly once, even without a workspace or provider', () => {
+    const sources = workspace()
+    sources.connections = []
+    sources.providers = []
+    sources.plugins = [{ id: 'local', name: 'My plugin', description: 'Local', active: false, version: '1', resources: [] }]
+    const rows = listings(sources)
+    const all = search(rows, '', 'All', '', 'All')
+    const discover = collections(all, 'All')
+    expect(discover.flatMap(section => section.items.map(row => row.key)).sort()).toEqual(all.map(row => row.key).sort())
+    expect(discover[0]).toMatchObject({ title: 'Popular', preview: 6 })
+    expect(discover[0]!.items.slice(0, 2).map(row => row.title)).toEqual(['Google Drive', 'Gmail'])
+    expect(discover[1]).toMatchObject({ title: 'New & noteworthy', preview: 6 })
+    const directory = search(rows, '', 'Plugins & apps', '', 'All')
+    const shown = collections(directory, 'Plugins & apps').flatMap(section => section.items.slice(0, section.preview))
+    expect(shown.filter(row => row.destination.kind === 'app').map(row => row.brand).sort())
+      .toEqual(APP_CATALOG.map(app => app.id).sort())
+    expect(shown.some(row => row.key === 'plugin:local')).toBe(true)
+    expect(shown.every(row => row.group === 'Apps' || row.group === 'Plugins')).toBe(true)
+    expect(search(rows, 'crm', 'Plugins & apps', 'Business', 'Available').map(row => row.key))
+      .toEqual(['app:salesforce', 'app:hubspot'])
+    expect(search(rows, 'overdue invoices', 'All', '', 'All')[0]?.key).toBe('app:stripe')
+    expect(search(rows, 'direct mcp', 'Apps', '', 'All').map(row => row.key))
+      .toEqual(expect.arrayContaining(['app:stripe', 'app:google-docs']))
+  })
+
+  it('checks the actual connector before assigning a brand to an installed plugin or saved server', () => {
+    const sources = workspace()
+    const name = 'Notion', id = 'notion-tools', description = 'Review selected notes'
+    const url = 'https://mcp.notion.com/mcp'
+    sources.bundles.push({ id, name, description, manifest: { schemaVersion: 1, id, name, description, version: '1',
+      skills: [], connectors: [{ name, transport: 'http', url }] } })
+    const brands = () => listings(sources).filter(row => row.key === 'plugin:' + id || row.key === 'server:one').map(r => r.brand)
+    expect(brands()).toEqual([undefined, 'notion'])
+    sources.plugins.push({ id, name, description, version: '1', active: true,
+      resources: [{ kind: 'connector', name, serverId: 'one' }] })
+    const server = sources.connections[0]!.server
+    Object.assign(server, { name, transport: 'http', url: url + '?different' })
+    expect(brands()).toEqual([undefined, undefined])
+    server.url = url
+    expect(brands()).toEqual(['notion', 'notion'])
+    sources.connections = []
+    expect(brands()).toEqual([undefined])
+  })
+
   it('finds offline files and Dashboard by the outcome in either language, even before setup', () => {
     const rows = listings({ ...workspace(), providers: [], connections: [], settings: null })
     const first = (q: string) => search(rows, q, 'All', '', 'All')[0]?.destination

@@ -78,6 +78,24 @@ async function accept() {
 }
 
 describe('marketplace destinations', () => {
+  it('uses the ready OAuth connection when another Composio entry is disabled and defers authorization', async () => {
+    const disabled = row('disabled')
+    const ready = row('ready')
+    for (const item of [disabled, ready]) {
+      item.server.url = 'https://connect.composio.dev/mcp'
+      item.server.authMode = 'oauth'
+    }
+    ready.server.enabled = true
+    ready.status = { state: 'ready', toolCount: 7 }
+    useData.setState({ mcp: [disabled, ready] })
+    await render(<ConnectorsSection initialAppId="salesforce" deferSignIn />)
+    expect(invoke).not.toHaveBeenCalled()
+    invoke.mockResolvedValueOnce({ state: 'signed-in', canSignIn: true })
+    await click('Review saved sign-in')
+    expect(invoke.mock.calls).toEqual([['mcp:auth-status', { id: 'ready' }]])
+    expect(host.textContent).toContain('does not mean Gmail, Slack or another app is authorized')
+  })
+
   it('opens one exact app and offers the normal directory for a stale ID', async () => {
     await render(<ConnectorsSection key="app" initialAppId="gmail" />)
     expect(host.textContent).toContain('Start in a chat')

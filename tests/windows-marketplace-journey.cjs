@@ -72,6 +72,80 @@ journey(__filename, {
         await open()
         await result(item.name)
         await checkLayout()
+        // The same directory must work offline and on a new profile. A catalog
+        // entry can open setup, never grant access just by browsing.
+        await button('Popular', searchResults)
+        await result('Figma')
+        await button('View app Figma', searchResults)
+        await visible('Connect directly to Figma Desktop')
+        await button('Back to results')
+        await wait('return to expanded list', () => evaluate(() => document.activeElement.dataset.resource === 'app:figma'))
+        await button('Plugins & apps', sections)
+        await wait('all local app logos', () => evaluate(() => {
+          const apps = [...document.querySelectorAll('main [data-resource^="app:"]')]
+          const branded = apps.filter(app => app.dataset.resource !== 'app:browser')
+          return branded.length === 29 && branded.every(app => {
+            const image = app.querySelector('img')
+            return image?.naturalWidth > 0 && /^(data:image\/|file:)/.test(image.src)
+          })
+        }))
+        await checkLayout()
+        for (const [app, expected] of [['Google Docs', 'docsmcp.googleapis.com'], ['Stripe', 'mcp.stripe.com'],
+          ['Salesforce', 'Sign in to Composio']]) {
+          await button('View app ' + app, searchResults)
+          await visible(expected)
+          await visible('Copy request')
+          await button('Back to results')
+        }
+        await button('Review bundle Notion meeting brief', searchResults)
+        await visible('All bundles')
+        await button('Back to results')
+        await button('Filter marketplace', 'main')
+        await evaluate(() => {
+          const field = document.querySelector('select[aria-label="Category"]')
+          field.value = 'Business'
+          field.dispatchEvent(new Event('change', { bubbles: true }))
+        })
+        await result('HubSpot')
+        await result('Google Drive', false)
+        await button('Refresh marketplace', 'main')
+        await wait('refresh complete', () => evaluate(() => !!document.querySelector('[aria-label="Refresh marketplace"]:enabled')))
+        await result('HubSpot')
+        await result('Google Drive', false)
+        await button('Clear filters', 'main')
+        const trigger = 'main [aria-label="Marketplace"] button[aria-haspopup="menu"]'
+        const clickTrigger = async () => {
+          const point = await evaluate(sel => {
+            const rect = document.querySelector(sel).getBoundingClientRect()
+            return { x: Math.floor(rect.x + rect.width / 2), y: Math.floor(rect.y + rect.height / 2) }
+          }, trigger)
+          for (const type of ['mouseDown', 'mouseUp']) {
+            window.webContents.sendInputEvent({ type, ...point, button: 'left', clickCount: 1 })
+          }
+        }
+        await clickTrigger()
+        await wait('Add menu opened', () => evaluate(() => !!document.querySelector('[role="menu"]')))
+        await clickTrigger()
+        await wait('second click dismisses Add', () => evaluate(() => !document.querySelector('[role="menu"]')))
+        await button('Add', 'main [aria-label="Marketplace"]')
+        await wait('menu focus', () => evaluate(() => !!document.activeElement.closest('[role="menu"]')))
+        key('Tab')
+        await wait('Tab dismisses menu', () => evaluate(() => !document.querySelector('[role="menu"]')))
+        await button('Manage', 'main [aria-label="Marketplace"]')
+        await button('Your connections', '[role="menu"]')
+        await wait('saved connections', () => evaluate(() =>
+          document.querySelector('[aria-label="Connection views"] [aria-pressed="true"]')?.textContent.includes('Your connections')))
+        await button('Back to results')
+        await button('Add', 'main [aria-label="Marketplace"]')
+        await button('Add MCP server', '[role="menu"]')
+        await visible('Connect an MCP server')
+        await button('Back to results')
+        await button('Add', 'main [aria-label="Marketplace"]')
+        await button('Import a plugin bundle', '[role="menu"]')
+        await visible('Import JSON file', 'details[open] [aria-label="Import plugin bundle"]')
+        await button('Back to results')
+        assert.deepEqual(await invoke('mcp:list'), [])
+        assert.deepEqual(await invoke('plugins:list'), [])
         await find('analyze spreadsheet')
         await result('Data explainer')
         await find('رسم بياني')

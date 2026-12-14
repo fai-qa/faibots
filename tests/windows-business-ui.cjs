@@ -164,7 +164,9 @@ function runDesktop() {
           await click('Apps & connections')
           await until(() => exists('input[aria-label="Search apps"]'), 'discover apps')
           await click('Documents')
-          assert.deepEqual(await evaluate(`[...document.querySelectorAll('button[aria-label^="Explore "]')].map(button=>button.getAttribute('aria-label'))`), ['Explore Google Drive', 'Explore Google Sheets', 'Explore Google Slides', 'Explore Notion'])
+          assert.deepEqual(await evaluate(`[...document.querySelectorAll('button[aria-label^="Explore "]')].map(button=>button.getAttribute('aria-label'))`),
+            ['Explore Google Drive', 'Explore Google Sheets', 'Explore Google Slides', 'Explore Notion',
+              'Explore Google Docs', 'Explore Microsoft OneDrive', 'Explore Microsoft Excel', 'Explore Dropbox'])
           await fill('input[aria-label="Search apps"]', 'notion')
           assert.equal(await evaluate(`document.querySelectorAll('button[aria-label^="Explore "]').length`), 1)
           assert(await evaluate(`Boolean(document.querySelector('button[aria-label="Explore Notion"] img'))`), 'Notion should show its app icon')

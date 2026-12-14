@@ -22,6 +22,8 @@ export const DIRECT_APPS: readonly DirectApp[] = [
     guide: 'https://developers.notion.com/guides/mcp/get-started-with-mcp', setup: 'Sign in to Notion and choose the workspace you want this bot team to use.' },
   { id: 'linear', name: 'Linear', endpoint: 'https://mcp.linear.app/mcp', oauth: true,
     guide: 'https://linear.app/docs/mcp', setup: 'Sign in with Linear and review the workspace access on the consent screen.' },
+  { id: 'stripe', name: 'Stripe', endpoint: 'https://mcp.stripe.com', oauth: true,
+    guide: 'https://docs.stripe.com/mcp', setup: 'Sign in to Stripe and check the account, mode and permissions before you approve. Start with a sandbox and grant only the access you need.' },
   { id: 'github', name: 'GitHub', endpoint: 'https://api.githubcopilot.com/mcp/', tokenVariable: 'GITHUB_MCP_TOKEN',
     guide: 'https://github.com/github/github-mcp-server#remote-github-mcp-server', setup: 'Set GITHUB_MCP_TOKEN to a scoped GitHub personal access token before starting faibots. Choose only the repositories and permissions you need.' },
   { id: 'figma', name: 'Figma Desktop', endpoint: 'http://127.0.0.1:3845/mcp',
@@ -29,7 +31,8 @@ export const DIRECT_APPS: readonly DirectApp[] = [
   { id: 'microsoft-learn', name: 'Microsoft Learn', endpoint: 'https://learn.microsoft.com/api/mcp',
     guide: 'https://learn.microsoft.com/en-us/training/support/mcp', setup: 'Search Microsoft’s public technical documentation. No account is needed.' },
   google('gmail', 'Gmail', 'gmail'), google('google-drive', 'Google Drive', 'drive'),
-  google('google-sheets', 'Google Sheets', 'sheets'), google('google-slides', 'Google Slides', 'slides'),
+  google('google-docs', 'Google Docs', 'docs'), google('google-sheets', 'Google Sheets', 'sheets'),
+  google('google-slides', 'Google Slides', 'slides'),
   google('google-calendar', 'Google Calendar', 'calendar')
 ]
 

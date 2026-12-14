@@ -126,9 +126,9 @@ Choose a bot for the work you have. Business User turns notes into a decision br
 
 ## Connect your work apps
 
-Open **Marketplace → Apps** or **Settings → Apps & connections → Discover apps**. For a first connection, select **Microsoft Learn → Connect and check tools** to search public documentation. For a reusable set of tools and instructions, open **Marketplace → Plugins** and review an included bundle.
+Open **Marketplace → Plugins & apps**. Search by name or task, such as “overdue invoices” or “draft replies”. Choose **+** to review an app or plugin. You can browse offline. Connecting a service or installing a bundle takes a separate step.
 
-Notion and Linear offer browser sign-in. GitHub and Google Workspace require scoped tokens for their direct connections. Figma Desktop uses its local server. Composio users authorize each upstream service separately. Use **Add MCP server** for your own connector. [Connection guide](docs/CONNECTIONS.md)
+For a first connection, choose **Microsoft Learn → Connect and check tools** to search public documentation. Notion, Linear and Stripe offer browser sign-in. GitHub and Google Workspace require scoped tokens for their direct connections. Figma Desktop uses its local server. Composio users authorize each service separately. [Connection guide](docs/CONNECTIONS.md)
 
 Connect your own model account after installation. The connection guide explains local credential storage, browser sign-in and which data goes to each provider. [Credentials and data](docs/CONNECTIONS.md#your-credentials-and-data)
 

@@ -1,6 +1,8 @@
 # Connect your work apps
 
-Open **Marketplace → Apps** or **Settings → Apps & connections**. **Discover apps** lets you search by name or task. **Your connections** lists saved servers and their current status. Look for **Connection ready** and the discovered tool count before assigning a task to a bot.
+Open **Marketplace → Plugins & apps**. Search by name or task, or use the filter to narrow the list. **Popular** shows a selection for common tasks. The order is the same for everyone. All logos are stored locally. You can browse offline without sending your search to a service.
+
+Choose **+** to review setup. **Copy request** gives you an example you can edit in chat. For a saved app, choose **…** to check its setup. **Manage → Your connections** lists the saved servers and their current status. Check the available tools before assigning a task to a bot.
 
 ## Choose a direct connection
 
@@ -11,7 +13,8 @@ These options connect through the service’s MCP server. Open an app’s card t
 | Microsoft Learn | Choose **Connect and check tools**. The server searches public documentation without an account. [Microsoft guide](https://learn.microsoft.com/en-us/training/support/mcp) |
 | Notion and Linear | Choose **Set up browser sign-in**, then **Sign in to Notion** or **Sign in to Linear**. Review the access requested by your workspace. [Notion guide](https://developers.notion.com/guides/mcp/get-started-with-mcp) · [Linear guide](https://linear.app/docs/mcp) |
 | GitHub | Set `GITHUB_MCP_TOKEN` to a personal access token scoped to the repositories you need and restart faibots. New direct connections default to **Read only**, which asks GitHub to offer only read tools. Choose **Use token permissions** if you also want actions such as posting comments, then select **Connect and check tools**. Bot grants and action approvals still apply. Existing connections show their saved configuration. [GitHub remote server settings](https://github.com/github/github-mcp-server/blob/main/docs/remote-server.md#optional-headers) |
-| Gmail, Drive, Sheets, Slides and Calendar | In your Google Cloud project, enable the relevant Workspace MCP service. Set `GOOGLE_WORKSPACE_ACCESS_TOKEN` to a current OAuth access token with the required scopes before starting faibots. Follow your organization’s process to renew it. [Google setup guide](https://developers.google.com/workspace/guides/configure-mcp-servers) |
+| Gmail, Drive, Docs, Sheets, Slides and Calendar | In your Google Cloud project, enable the relevant Workspace MCP service. Set `GOOGLE_WORKSPACE_ACCESS_TOKEN` to a current OAuth access token with the required scopes before starting faibots. Follow your organization’s process to renew it. [Google setup guide](https://developers.google.com/workspace/guides/configure-mcp-servers) |
+| Stripe | Choose **Set up browser sign-in**, then review your account and permissions. Try a sandbox first. [Stripe guide](https://docs.stripe.com/mcp) |
 | Figma Desktop | Open a design file in the desktop app, enable the desktop MCP server in Dev Mode, and keep Figma open. Choose **Check Figma Desktop connection**. [Figma guide](https://developers.figma.com/docs/figma-mcp-server/local-server-installation/) |
 
 New specialists created from **New Bot** or **New chat** start with no connections. In the bot’s **Connectors** tab, choose just the services it needs. Even a greeting can start an allowed local program or contact an allowed service to find its tools. Tool approvals apply separately.
@@ -24,7 +27,7 @@ With **Review actions** enabled, try “Use Microsoft Learn to look up Windows k
 
 ## Install a plugin bundle
 
-Open **Marketplace → Plugins**, choose **Review bundle**, inspect the skills and connections, then choose **Install bundle**. **Review notes** adds a local skill. **Microsoft Learn research**, **Linear project brief** and **Notion meeting brief** also add a connection. For those bundles, select **Review activation → Activate connectors**. Use **Manage app connections** to finish sign-in for Linear or Notion. Microsoft Learn uses its public endpoint. Assign the skill in the bot’s **Skills** tab and grant the connection in **Connectors**.
+Open **Marketplace → Plugins & apps**, select a plugin, then choose **Review bundle**. Inspect the skills and connections before choosing **Install bundle**. **Review notes** adds a local skill. **Microsoft Learn research**, **Linear project brief** and **Notion meeting brief** also add a connection. For those bundles, select **Review activation → Activate connectors**. Use **Manage app connections** to finish sign-in for Linear or Notion. Microsoft Learn uses its public endpoint. Assign the skill in the bot’s **Skills** tab and grant the connection in **Connectors**.
 
 ## Composio browser sign-in
 
@@ -52,7 +55,7 @@ Prompts and selected context go to the model you choose. Connected services rece
 
 ## Browser and custom connections
 
-Open **Marketplace → Apps → Browser**. Choose **Add Browser**, open **Review browser setup**, then choose **Connect and check browser tools**. Install Node.js and Google Chrome first. The initial connection downloads the pinned Microsoft Playwright MCP package through npm. A ready status shows how many tools it discovered. [Microsoft Playwright MCP guide](https://github.com/microsoft/playwright-mcp)
+Open **Marketplace → Plugins & apps → Browser**. Choose **Add Browser**, open **Review browser setup**, then choose **Connect and check browser tools**. Install Node.js and Google Chrome first. The initial connection downloads the pinned Microsoft Playwright MCP package through npm. A ready status shows how many tools it discovered. [Microsoft Playwright MCP guide](https://github.com/microsoft/playwright-mcp)
 
 New connections open Chrome in an isolated session. Closing the browser session clears its cookies and sign-ins. Earlier saved presets keep their dedicated persistent profile. Both run separately from your personal Chrome tabs. A custom connection with the name “browser” stays available under **Your connections**.
 

@@ -1,40 +1,56 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { ArrowLeft, BookOpen, Cable, Package, Search, X } from 'lucide-react'
+import { ArrowLeft, BookOpen, Bot, Cable, ChevronDown, ListFilter, Package, RefreshCw, Search, X } from 'lucide-react'
+import clsx from 'clsx'
 import { run } from '../../store/actions'
 import { navigate, useUi, type Route } from '../../store/ui'
 import type { VisualStart } from '../../lib/output-options'
 import { VisualExportDialog } from '../insights/VisualExportDialog'
 import { Button, IconButton } from '../ui/Button'
 import { Select } from '../ui/Field'
-import { WorkspacePageFrame } from '../workspace/WorkspacePageFrame'
-import { ListingCard } from './ListingCard'
+import { Menu, type MenuEntry } from '../ui/Popover'
+import { DirectoryResults } from './DirectoryResults'
 import { Setup } from './Setup'
-import { groups, search, type Filter, type Focus, type Group, type Listing } from './resources'
+import { inScope, search, type Filter, type Focus, type Listing, type Scope } from './resources'
 import { useListings } from './useListings'
 
-const PAGE_SIZE = 18
 const filters: Filter[] = ['All', 'Featured', 'In workspace', 'Needs setup', 'Available']
+const tabs: Scope[] = ['All', 'Plugins & apps', 'Skills', 'Bots', 'Workflows']
 type Entry = Extract<Route, { kind: 'marketplace' }>
 function focusFor(entry?: Entry): Focus | undefined {
   if (entry?.serverId) return { kind: 'server', id: entry.serverId }
   if (entry?.pluginId) return { kind: 'plugin', id: entry.pluginId }
 }
 
+function MenuButton({ title, items }: { title: 'Add' | 'Manage'; items: MenuEntry[] }) {
+  const button = useRef<HTMLButtonElement>(null)
+  const [anchor, setAnchor] = useState<DOMRect>()
+  return <>
+    <button ref={button} type="button" aria-haspopup="menu" aria-expanded={!!anchor}
+      className={clsx('inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-ui font-medium',
+        title === 'Add' ? 'bg-ink text-on-ink hover:opacity-90' : 'text-fg-2 hover:bg-hover hover:text-fg')}
+      onClick={event => setAnchor(anchor ? undefined : event.currentTarget.getBoundingClientRect())}>
+      {title}<ChevronDown size={15} aria-hidden="true" />
+    </button>
+    {anchor && <Menu anchor={anchor} trigger={button.current} placement="bottom-end" items={items}
+      onClose={() => { setAnchor(undefined); button.current?.focus() }} />}
+  </>
+}
+
 export function MarketplaceView() {
   const route = useUi(s => s.route)
   const entry = route.kind === 'marketplace' ? route : undefined
-  return <WorkspacePageFrame title="Marketplace">
+  return <section aria-label="Marketplace" className="scroll-y h-full min-w-0 flex-1 bg-pane text-fg">
     <Marketplace key={JSON.stringify(entry)} entry={entry} />
-  </WorkspacePageFrame>
+  </section>
 }
 
 function Marketplace({ entry }: { entry?: Entry }) {
-  const { rows, loading, failures } = useListings()
+  const { rows, loading, failures, reload } = useListings()
   const [query, setQuery] = useState('')
-  const [group, setGroup] = useState<Group | 'All'>(entry?.browse ?? 'All')
+  const [group, setGroup] = useState<Scope>(entry?.browse ?? 'All')
   const [filter, setFilter] = useState<Filter>('All')
   const [category, setCategory] = useState('')
-  const [limit, setLimit] = useState(PAGE_SIZE)
+  const [filterOpen, setFilterOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [visual, setVisual] = useState<VisualStart>()
   const [focus, show] = useState<Focus | undefined>(() => focusFor(entry))
@@ -42,14 +58,21 @@ function Marketplace({ entry }: { entry?: Entry }) {
   const back = useRef<HTMLButtonElement>(null)
   const input = useRef<HTMLInputElement>(null)
   const origin = useRef<string | null>(null)
-  const results = useRef<HTMLUListElement>(null)
-  const categories = useMemo(() => [...new Set(rows.filter(row => group === 'All' || row.group === group)
+  const results = useRef<HTMLDivElement>(null)
+  const categories = useMemo(() => [...new Set(rows.filter(row => inScope(row.group, group))
     .map(row => row.category))].sort((a, b) => a.localeCompare(b)), [rows, group])
   const selected = categories.includes(category) ? category : ''
   const matches = useMemo(() => search(rows, query, group, selected, filter), [rows, query, group, selected, filter])
-  const arabic = /\p{Script=Arabic}/u.test(query)
+  const filtered = !!selected || filter !== 'All'
+  const searching = !!query.trim() || filtered
+  const combined = group === 'Apps' || group === 'Plugins' || group === 'Plugins & apps'
+  const changeGroup = (scope: Scope) => {
+    setGroup(scope)
+    setCategory('')
+    setFilter('All')
+  }
   const reset = () => {
-    setQuery(''); setGroup('All'); setCategory(''); setFilter('All'); setLimit(PAGE_SIZE)
+    setQuery(''); changeGroup('All'); setFilterOpen(false)
     input.current?.focus()
   }
 
@@ -59,7 +82,7 @@ function Marketplace({ entry }: { entry?: Entry }) {
     if (opened.current === entry) return
     opened.current = entry
     origin.current = null
-    setQuery(''); setGroup(entry?.browse ?? 'All'); setCategory(''); setFilter('All'); setLimit(PAGE_SIZE)
+    setQuery(''); changeGroup(entry?.browse ?? 'All'); setFilterOpen(false)
     show(focusFor(entry))
     input.current?.focus()
   }, [entry])
@@ -97,67 +120,95 @@ function Marketplace({ entry }: { entry?: Entry }) {
     }
   }
 
-  if (focus) return <div className="space-y-4">
-    <button type="button" ref={back} className="inline-flex min-h-8 scroll-mt-3 items-center gap-2 text-ui font-medium text-fg-2 hover:text-fg"
-      onClick={() => show(undefined)}><ArrowLeft size={15} />Back to results</button>
-    <Setup key={JSON.stringify(focus)} focus={focus} change={show} />
-  </div>
+  return <div className="mx-auto w-full max-w-[1100px] px-5 py-6 sm:px-8">
+    {focus && <div className="space-y-4">
+      <button type="button" ref={back} className="inline-flex min-h-8 scroll-mt-6 items-center gap-2 text-ui font-medium text-fg-2 hover:text-fg"
+        onClick={() => show(undefined)}><ArrowLeft size={15} />Back to results</button>
+      <Setup key={JSON.stringify(focus)} focus={focus} change={show} />
+    </div>}
 
-  return <div className="space-y-4">
-    <div className="flex flex-wrap items-center justify-between gap-2">
-      <h2 className="text-lg font-semibold tracking-tight">Find help for a task</h2>
-      <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Manage resources">
-        <Button size="sm" variant="ghost" icon={Cable} onClick={() => show({ kind: 'app' })}>Connections</Button>
-        <Button size="sm" variant="ghost" icon={Package} onClick={() => show({ kind: 'plugin' })}>Manage plugins</Button>
-        <Button size="sm" variant="ghost" icon={BookOpen} onClick={() => show({ kind: 'skill' })}>Manage skills</Button>
+    <div ref={results} hidden={!!focus} className="@container">
+      <header className="flex flex-wrap items-center gap-x-3 gap-y-4">
+        <h1 className="mr-auto text-[25px] font-semibold tracking-tight">Marketplace</h1>
+        <div className="flex min-h-9 min-w-0 flex-1 basis-52 items-center gap-2 rounded-full border border-line-strong px-3 focus-within:border-fg-3 sm:max-w-72">
+          <Search className="shrink-0 text-fg-3" size={16} aria-hidden="true" />
+          <input ref={input} spellCheck={false} dir="auto" value={query} aria-label="Search marketplace" maxLength={200}
+            className="min-w-0 flex-1 bg-transparent py-1 text-ui outline-none placeholder:text-fg-3"
+            placeholder={group === 'All' ? 'Search marketplace' : 'Search ' + group.toLowerCase()}
+            onChange={event => setQuery(event.target.value)}
+            onKeyDown={event => {
+              if (event.key === 'Escape' && query && !event.nativeEvent.isComposing) {
+                event.stopPropagation(); setQuery('')
+              }
+            }} />
+          {!!query && <IconButton size="sm" icon={X} label="Clear search" onClick={() => { setQuery(''); input.current?.focus() }} />}
+        </div>
+        <div className="flex items-center gap-2">
+          <IconButton icon={RefreshCw} label="Refresh marketplace" disabled={loading} onClick={reload} />
+          <MenuButton title="Add" items={[
+            { label: 'Connect an app', icon: Cable, onSelect: () => show({ kind: 'app' }) },
+            { label: 'Import a plugin bundle', icon: Package, onSelect: () => show({ kind: 'plugin', importing: true }) },
+            { label: 'Add a skill', icon: BookOpen, onSelect: () => show({ kind: 'skill' }) },
+            { label: 'Create a bot', icon: Bot, onSelect: () => useUi.setState({ newBotOpen: true }) },
+            'separator',
+            { label: 'Add MCP server', icon: Cable, onSelect: () => show({ kind: 'connections', tab: 'advanced' }) }
+          ]} />
+        </div>
+      </header>
+      <div className="mt-4 mb-5 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Marketplace sections">
+          {tabs.map(name => {
+            const active = group === name || name === 'Plugins & apps' && combined
+            return <button key={name} type="button" aria-pressed={active} onClick={() => changeGroup(name)}
+              className={clsx('min-h-9 rounded-full px-2 text-ui font-medium @min-[650px]:px-3.5',
+                active ? 'bg-active text-fg' : 'text-fg-3 hover:bg-hover hover:text-fg')}>
+              {name === 'All' ? 'Discover' : name}
+            </button>
+          })}
+        </div>
+        <div className="flex items-center gap-2">
+          <MenuButton title="Manage" items={[
+            { label: 'Your connections', icon: Cable, onSelect: () => show({ kind: 'connections', tab: 'connected' }) },
+            { label: 'Manage plugins', icon: Package, onSelect: () => show({ kind: 'plugin' }) },
+            { label: 'Manage skills', icon: BookOpen, onSelect: () => show({ kind: 'skill' }) }
+          ]} />
+          <span className="h-4 w-px bg-line-strong" />
+          <IconButton icon={ListFilter} label="Filter marketplace" active={filtered || filterOpen}
+            aria-expanded={filterOpen} onClick={() => setFilterOpen(!filterOpen)} />
+        </div>
       </div>
-    </div>
-    <div className="flex min-h-11 items-center gap-3 rounded-xl border border-line-strong px-3 focus-within:border-focus focus-within:ring-[3px] focus-within:ring-focus/15">
-      <Search className="shrink-0 text-fg-3" size={17} aria-hidden="true" />
-      <input ref={input} spellCheck={false} dir="auto" value={query} aria-label="Search marketplace" maxLength={200}
-        className="min-w-0 flex-1 bg-transparent py-2 text-[14px] outline-none placeholder:text-fg-3"
-        placeholder="Search by name or task, like analyze a spreadsheet"
-        onChange={event => { setQuery(event.target.value); setLimit(PAGE_SIZE) }}
-        onKeyDown={event => {
-          if (event.key === 'Escape' && query && !event.nativeEvent.isComposing) {
-            event.stopPropagation(); setQuery(''); setLimit(PAGE_SIZE)
-          }
-        }} />
-      {!!query && <IconButton size="sm" icon={X} label="Clear search" onClick={() => { setQuery(''); setLimit(PAGE_SIZE); input.current?.focus() }} />}
-    </div>
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Marketplace sections">
-        {(['All', ...groups] as const).map(name => <Button key={name} size="sm" variant={group === name ? 'primary' : 'ghost'} aria-pressed={group === name}
-          onClick={() => { setGroup(name); setCategory(''); setLimit(PAGE_SIZE) }}>{name}</Button>)}
+      {(combined || filterOpen) && <div className="mb-4 flex flex-wrap items-center gap-2">
+        {combined && <Select aria-label="Resource type" className="max-w-44" value={group}
+          onChange={e => changeGroup(e.target.value as Scope)}>
+          <option value="Plugins & apps">Plugins &amp; apps</option>
+          <option>Apps</option><option>Plugins</option>
+        </Select>}
+        {filterOpen && <>
+          <Select aria-label="Category" className="min-w-0 max-w-44" value={selected} onChange={e => setCategory(e.target.value)}>
+            <option value="">All categories</option>
+            {categories.map(name => <option key={name} value={name}>{name}</option>)}
+          </Select>
+          <Select aria-label="Availability" className="max-w-40" value={filter} onChange={e => setFilter(e.target.value as Filter)}>
+            {filters.map(name => <option key={name} value={name}>{name === 'All' ? 'Any status' : name}</option>)}
+          </Select>
+        </>}
+      </div>}
+      {failures.map(failure => <p key={failure.label} role="alert" className="mb-3 text-ui text-fg-2">
+        {failure.label} couldn’t load. {failure.label === 'Connections' && 'Refresh to see apps, plugins and workflows. '}
+        <button type="button" className="underline" onClick={failure.retry}>Retry</button>
+      </p>)}
+      <div className={searching ? 'mb-4 flex flex-wrap items-center justify-between gap-2 text-xs text-fg-3' : 'sr-only'}>
+        <span role="status">{loading ? 'Checking this workspace…' : matches.length + (matches.length === 1 ? ' result' : ' results')}</span>
+        {searching && <button type="button" className="font-medium text-fg-2 hover:underline" onClick={reset}>Clear filters</button>}
       </div>
-      <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <Select aria-label="Category" className="min-w-0 max-w-44" value={selected} onChange={e => { setCategory(e.target.value); setLimit(PAGE_SIZE) }}>
-          <option value="">All categories</option>
-          {categories.map(name => <option key={name} value={name}>{name}</option>)}
-        </Select>
-        <Select aria-label="Availability" className="max-w-40" value={filter} onChange={e => { setFilter(e.target.value as Filter); setLimit(PAGE_SIZE) }}>
-          {filters.map(name => <option key={name} value={name}>{name === 'All' ? 'Any status' : name}</option>)}
-        </Select>
-      </div>
+      {!loading && !matches.length && <div className="space-y-2 py-9 text-center text-ui text-fg-2">
+        <h2 className="font-semibold text-fg">No matches in this view</h2>
+        <p>Try a shorter task or clear the filters to search across the workspace.</p>
+        <Button size="sm" onClick={reset}>Search everything</Button>
+      </div>}
+      <DirectoryResults key={JSON.stringify([group, query, selected, filter])} rows={matches} browse={searching ? undefined : group}
+        onSelect={review} busy={busy} arabic={/\p{Script=Arabic}/u.test(query)} />
     </div>
-    {failures.map(failure => <p key={failure.label} role="alert" className="text-ui text-fg-2">
-      {failure.label} couldn’t load. <button type="button" className="underline" onClick={failure.retry}>Retry</button>
-    </p>)}
-    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-fg-3">
-      <span role="status">{loading ? 'Checking this workspace…' : matches.length + (matches.length === 1 ? ' result' : ' results')}</span>
-      {(query || group !== 'All' || selected || filter !== 'All') && <button type="button" className="font-medium text-fg-2 hover:underline" onClick={reset}>Clear filters</button>}
-    </div>
-    {!loading && !matches.length && <div className="space-y-2 py-9 text-center text-ui text-fg-2">
-      <h2 className="font-semibold text-fg">No matches in this view</h2>
-      <p>Try a shorter task or clear the filters to search across the workspace.</p>
-      <Button size="sm" onClick={reset}>Search everything</Button>
-    </div>}
-    <ul ref={results} aria-label="Marketplace results" className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,294px),1fr))] gap-3">
-      {matches.slice(0, limit).map(row => <ListingCard key={row.key} row={row} onSelect={review} busy={busy} arabic={arabic} />)}
-    </ul>
-    {matches.length > limit && <div className="flex justify-center pb-3">
-      <Button onClick={() => setLimit(n => n + PAGE_SIZE)}>Show more · {matches.length - limit} remaining</Button>
-    </div>}
     {visual && <VisualExportDialog start={visual} onClose={() => setVisual(undefined)} />}
   </div>
 }

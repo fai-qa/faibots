@@ -53,6 +53,7 @@ export interface DataState {
   providers: ProviderConfig[]
   providerTests: Record<Id, ProviderTestResult>
   mcp: McpRow[]
+  mcpStale: boolean
   /** Journey (M1b/M1c): record-only projects, loaded at boot. */
   projects: Project[]
   /** Bumped by push events so panels know to refetch. */
@@ -74,6 +75,7 @@ export const useData = create<DataState>()(() => ({
   providers: [],
   providerTests: {},
   mcp: [],
+  mcpStale: false,
   projects: [],
   versions: { skills: 0, mcp: 0, memory: {}, routines: {}, journey: {} }
 }))
