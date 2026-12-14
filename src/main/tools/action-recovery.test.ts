@@ -1,12 +1,12 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { fileTools } from './builtin/files'
 import type { ToolContext, ToolDefinition, ToolResult } from '../contracts'
 import { openStore, type PlatformStore } from '../store'
 import { fakeBus } from '../store/test-helpers'
 import { createApprovalService } from './approvals'
-import { fileTools } from './builtin/files'
 import { textResult } from './define'
 import { createToolRegistry } from './registry'
 import { toolStatus } from '../agent/turn-recorder'
@@ -61,8 +61,12 @@ describe('durable native actions', () => {
       const registry = makeRegistry()
       for (const tool of fileTools({ homeDir: dir, skillDirsForBot: () => [] })) registry.register(tool)
       const ctx = { ...context, workspaceDir: dir }
-      const input = { path: 'dispatch.csv', old_text: '200', new_text: '196' }
+      const input = { path: 'orders/dispatch.csv', old_text: '200', new_text: '196' }
       const file = join(dir, input.path)
+      const missing = await registry.execute('edit_file', input, { ...ctx, callId: 'before', actionId: 'missing' })
+      expect(missing).toMatchObject({ isError: true, refusedBeforeRun: true })
+      expect(store.actions.get('missing')?.state).toBe('denied')
+      mkdirSync(join(dir, 'orders'))
       writeFileSync(file, 'Doha,200\r\nLusail,200\r\n')
       const first = await registry.execute('edit_file', input, ctx)
       expect(first.recovery).toBeUndefined()
