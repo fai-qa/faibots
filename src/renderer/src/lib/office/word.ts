@@ -3,17 +3,43 @@ import {
   Paragraph, Table, TableCell, TableLayoutType, TableRow, TextRun, WidthType
 } from 'docx'
 import { pageTables, type ExportDocument, type ExportRow, type ExportRun } from '@shared/export-document'
+import { startsRtl as rtl, wordRunDirection } from '../export-direction'
 
 const accent = '195C62'
 const inset = { top: 82, bottom: 82, left: 105, right: 105 }
 const edge = { style: BorderStyle.SINGLE, size: 5, color: 'D4E0E2' }
-const rtl = (text: string) => /^[^\p{L}]*[\u0590-\u08ff]/u.test(text)
 
 function runs(fragments: ExportRun[], size = 22, color = '1B2938') {
-  return fragments.flatMap(({ text, bold, italic, code }) => text.split('\n').map((line, i) => new TextRun({
-    text: line, break: i ? 1 : 0, bold, italics: italic, rightToLeft: rtl(line),
+  return fragments.flatMap(({ text, bold, italic, code }) => text.split(/\r\n?|\n/).map((line, i) => new TextRun({
+    text: line, break: i ? 1 : 0, bold, italics: italic, rightToLeft: wordRunDirection(line),
     color, font: code ? 'Consolas' : 'Calibri', size: code ? size - 2 : size
   })))
+}
+
+// Word sets the base direction on a paragraph, not on a break within it.
+// Keep hard breaks and formatting together until the writing direction changes.
+function paragraphs(fragments: ExportRun[]) {
+  const lines: ExportRun[][] = [[]]
+  for (const run of fragments) {
+    run.text.split(/\r\n?|\n/).forEach((text, i) => {
+      if (i) lines.push([])
+      lines.at(-1)!.push({ ...run, text })
+    })
+  }
+  const groups: { bidirectional: boolean; parts: ExportRun[] }[] = []
+  for (const line of lines) {
+    const last = groups.at(-1)
+    const value = line.map(part => part.text).join('')
+    const bidirectional = value.trim() ? rtl(value) : last?.bidirectional ?? false
+    if (!last || last.bidirectional !== bidirectional) groups.push({ bidirectional, parts: line })
+    else {
+      line[0]!.text = '\n' + line[0]!.text
+      last.parts.push(...line)
+    }
+  }
+  return groups.map(({ bidirectional, parts }, index) => new Paragraph({
+    children: runs(parts), bidirectional, spacing: { after: index === groups.length - 1 ? 145 : 0, line: 298 }
+  }))
 }
 
 function table(rows: ExportRow[]) {
@@ -48,8 +74,7 @@ export async function createWord(data: ExportDocument) {
     }))
     for (const block of section.blocks) {
       if (block.kind === 'paragraph') {
-        children.push(new Paragraph({ children: runs(block.runs), bidirectional: rtl(block.runs.map(r => r.text).join('')),
-          spacing: { after: 145, line: 298 } }))
+        for (const paragraph of paragraphs(block.runs)) children.push(paragraph)
       } else if (block.kind === 'table') {
         for (const rows of pageTables(block.rows)) children.push(table(rows), new Paragraph({ spacing: { after: 100 } }))
       } else {
@@ -58,7 +83,7 @@ export async function createWord(data: ExportDocument) {
           new ImageRun({ type: 'png', data: png, transformation: { width: 624, height: 312 },
             altText: { name: 'Chart', title: section.heading, description: section.heading + '. Values follow in the table.' } })
         ] }))
-        if (block.caption) children.push(new Paragraph({ spacing: { after: 145 },
+        if (block.caption) children.push(new Paragraph({ bidirectional: rtl(block.caption), spacing: { after: 145 },
           children: runs([{ text: block.caption }], 18, '516678') }))
       }
     }

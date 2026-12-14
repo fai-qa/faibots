@@ -1,13 +1,29 @@
 import PowerPoint from 'pptxgenjs'
 import { pageTables, type ExportDocument, type ExportRow } from '@shared/export-document'
+import { startsRtl } from '../export-direction'
 
 const accent = '195C62'
 const ink = '1B2938'
-const arabic = (s: string) => /^[^\p{L}]*[\u0590-\u08ff]/u.test(s)
+
+function direction(value: string | number): { rtlMode: boolean; align: 'left' | 'right' } {
+  const rtlMode = typeof value === 'string' && startsRtl(value)
+  return { rtlMode, align: typeof value === 'number' || rtlMode ? 'right' : 'left' }
+}
+
+// Artificial wraps must keep the paragraph's direction, even on the next slide.
+function linesOf(body: string) {
+  return body.split(/\r\n?|\n/).flatMap(line => {
+    const options = direction(line)
+    return wrapped(line, 64).map(text => ({ text, options }))
+  })
+}
+const paragraphs = (lines: ReturnType<typeof linesOf>) => lines.map(({ text, options }, i) => ({
+  text, options: { ...options, breakLine: i < lines.length - 1 }
+}))
 
 // Wrap at words where possible. Count wide characters conservatively and preserve explicit breaks.
 function wrapped(text: string, width: number): string[] {
-  return text.split('\n').flatMap(line => {
+  return text.split(/\r\n?|\n/).flatMap(line => {
     const chars = Array.from(line)
     const parts: string[] = []
     let start = 0, lastSpace = -1, used = 0
@@ -43,32 +59,31 @@ export async function createSlides(data: ExportDocument) {
     slide.addText(heading || data.title, {
       x: 0.63, y: cover ? 1.5 : 0.24, w: 12.06, h: cover ? 1.7 : 1.04, fontSize: titleSize,
       bold: true, color: cover ? 'FFFFFF' : ink, margin: 0,
-      fit: 'shrink', rtlMode: arabic(heading || data.title)
+      fit: 'shrink', ...direction(heading || data.title)
     })
     if (heading) slide.addText(data.title, {
-      x: 0.63, y: 6.95, w: 11, h: 0.35, fit: 'shrink', fontSize: 12, margin: 0, color: '506C72'
+      x: 0.63, y: 6.95, w: 11, h: 0.35, fit: 'shrink', fontSize: 12, margin: 0, color: '506C72', ...direction(data.title)
     })
     slide.addText(String(number), { x: 11.9, y: 6.95, w: 0.8, h: 0.35, align: 'right', margin: 0,
       fontSize: 12, bold: true, color: cover ? '6CC6B5' : accent })
     return slide
   }
   for (const { heading, blocks } of data.sections) {
-    let text: string[] = []
+    let text: ReturnType<typeof linesOf> = []
     function flush() {
       if (!text.length) return
-      const body = text.join('\n')
       const cover = number === 0 && !heading && data.sections.length > 1 && text.length <= 5 &&
         blocks.every(block => block.kind === 'paragraph')
-      page(heading, cover).addText(body, {
+      page(heading, cover).addText(paragraphs(text), {
         x: 0.67, y: cover ? 3.4 : 1.51, w: 12, h: cover ? 2.9 : 5.2, valign: 'top', margin: 0, fit: 'shrink',
-        fontSize: 21, color: cover ? 'D5EDE8' : ink, rtlMode: arabic(body)
+        fontSize: 21, color: cover ? 'D5EDE8' : ink
       })
       text = []
     }
     const paragraph = (body: string) => {
-      const lines = wrapped(body, 64)
+      const lines = linesOf(body)
       if (text.length && text.length + lines.length > 10) flush()
-      if (text.length) text.push('')
+      if (text.length) text.push({ text: '', options: direction('') })
       for (const line of lines) {
         if (text.length === 11) flush()
         text.push(line)
@@ -99,13 +114,13 @@ export async function createSlides(data: ExportDocument) {
         const slide = page(heading)
         let y = 1.4
         if (text.length) {
-          slide.addText(text.join('\n'), { x: 0.63, y, w: 12.06, h: intro, margin: 0, fontSize: 19, color: ink, fit: 'shrink' })
+          slide.addText(paragraphs(text), { x: 0.63, y, w: 12.06, h: intro, margin: 0, fontSize: 19, color: ink, fit: 'shrink' })
           text = []
           y += intro + 0.1
         }
         slide.addTable(onPage.map((row, i) => row.map(cell => ({
           text: String(cell), options: {
-            color: i ? ink : 'FFFFFF', bold: i === 0, align: typeof cell === 'number' ? 'right' : 'left',
+            color: i ? ink : 'FFFFFF', bold: i === 0, ...direction(cell),
             fill: { color: !i ? accent : i % 2 ? 'EDF4F5' : 'FFFFFF' }
           }
         }))), {
@@ -124,7 +139,7 @@ export async function createSlides(data: ExportDocument) {
           slide.addImage({ data: block.data, x: 20 / 3 - height, y: 1.38, w: 2 * height, h: height,
             altText: heading + '. The next slide contains the chart values.' })
           if (block.caption) slide.addText(block.caption, { x: 0.63, y: 6.34, w: 12.06, h: 0.49, margin: 0,
-            fit: 'shrink', fontSize: 13, color: '506C72' })
+            fit: 'shrink', fontSize: 13, color: '506C72', ...direction(block.caption) })
         } else for (const rows of pageTables(block.rows)) grid(rows)
       }
     }

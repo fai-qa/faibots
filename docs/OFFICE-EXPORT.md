@@ -23,6 +23,8 @@ For a useful Excel export, start with a reply that includes a Markdown table, or
 
 To set a chat export title, put `# Weekly review` on the first line of the draft and replace **Weekly review** with your title. Headings and tables use Markdown syntax. Links become labels, external images are omitted and code stays text. Struck-through text stays visible with a deletion marker, so `~~Reject budget~~` becomes `[deleted Reject budget]`. Use **Save Markdown** if you need the original Markdown syntax. Files are unencrypted, so share them only with the intended recipients.
 
+When mixing Arabic and English, start each paragraph or chart label with the language you want to read first. Leading digits and punctuation do not set the direction. Word and PowerPoint keep phrases such as `نتائج Doha Q4 — 98%` in their original text order. A new line can switch direction. Table columns keep their original order.
+
 ## If the selection is too large
 
 Split the draft or select fewer messages or cards. Wide tables repeat their first column across pages in Word, PowerPoint and PDF. Excel keeps the complete grid.

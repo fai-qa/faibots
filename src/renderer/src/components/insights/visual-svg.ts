@@ -1,5 +1,7 @@
 import { cardSeries, chartScale, displayNumber, plottedSegments, type ChartCard } from './chart-model'
 
+import { startsRtl } from '../../lib/export-direction'
+
 export interface DiagramStep { name: string; detail: string }
 export type DiagramStyle = 'process' | 'timeline'
 type Visual = { title: string; caption: string } & (
@@ -44,6 +46,9 @@ class Figure {
     const { bold, color = ink, align = 'start', lines = 1 } = options
     const label = clean(raw)
     if (!label) return
+    // start and end are relative to text direction. Preserve the physical edge of each box.
+    const rtl = startsRtl(label)
+    const anchor = !rtl || align === 'middle' ? align : align === 'start' ? 'end' : 'start'
     const rows = [label]
     if (lines === 2 && this.measure(label, size, bold) > width) {
       const words = label.split(' ')
@@ -64,7 +69,7 @@ class Figure {
         this.warnings.add('Some labels are shortened. Edit them to show the full text.')
       }
       const y = cy + (i - (rows.length - 1) / 2) * font * 1.12 + font * .34
-      this.parts.push(`<text x="${x}" y="${y}" font-size="${font}" font-weight="${bold ? 700 : 400}" fill="${color}" text-anchor="${align}">${xml(row)}</text>`)
+      this.parts.push(`<text x="${x}" y="${y}" font-size="${font}" font-weight="${bold ? 700 : 400}" fill="${color}" text-anchor="${anchor}"${rtl ? ' direction="rtl"' : ''}>${xml(row)}</text>`)
     })
   }
 }

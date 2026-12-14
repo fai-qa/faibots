@@ -1,5 +1,7 @@
 import { cardSeries, chartScale, displayNumber, plottedSegments, type ChartCard } from '../../components/insights/chart-model'
 
+import { startsRtl } from '../export-direction'
+
 const colors = ['#195c62', '#a64f29', '#694b96', '#426732', '#3563a3', '#9e3873', '#8b7218', '#306e88']
 const short = (label: string, n: number) => Array.from(label).length > n ? Array.from(label).slice(0, n - 1).join('') + '…' : label
 
@@ -10,6 +12,14 @@ export function drawFigure(chart: ChartCard) {
   canvas.height = 1000
   const ctx = canvas.getContext('2d')
   if (!ctx) throw new Error('Unable to draw this chart. Export to Excel for the full values.')
+  const labelText = (text: string, x: number, y: number, maxWidth?: number) => {
+    const previous = ctx.direction
+    ctx.direction = startsRtl(text) ? 'rtl' : 'ltr'
+    if (maxWidth === undefined) ctx.fillText(text, x, y)
+    else ctx.fillText(text, x, y, maxWidth)
+    ctx.direction = previous
+  }
+  ctx.textAlign = 'left'
   ctx.scale(2, 2)
   ctx.fillStyle = '#ffffff'
   ctx.fillRect(0, 0, 1000, 500)
@@ -32,8 +42,8 @@ export function drawFigure(chart: ChartCard) {
       ctx.fillStyle = colors[i]!
       ctx.fillRect(490, y - 8, 16, 16)
       ctx.fillStyle = '#1b2938'
-      ctx.fillText(short(label, 30), 522, y, 325)
-      ctx.fillText((share * 100).toFixed(1) + '%', 880, y)
+      labelText(short(label, 30), 522, y, 325)
+      labelText((share * 100).toFixed(1) + '%', 880, y)
     })
   } else {
     const scale = chartScale(series.flatMap(s => s.values))
@@ -45,14 +55,14 @@ export function drawFigure(chart: ChartCard) {
     ctx.textAlign = 'right'
     for (const tick of scale.ticks) {
       ctx.fillStyle = '#425967'
-      ctx.fillText(displayNumber(tick, true), left - 12, y(tick), left - 17)
+      labelText(displayNumber(tick, true), left - 12, y(tick), left - 17)
       ctx.fillStyle = tick === 0 ? '#839497' : '#d8e1e1'
       ctx.fillRect(left, y(tick), plot, tick === 0 ? 2 : 1)
     }
     ctx.textAlign = 'center'
     ctx.fillStyle = '#425967'
     chart.points.forEach(({ label }, i) => {
-      if (i % Math.ceil(chart.points.length / 6) === 0) ctx.fillText(short(label, 12), x(i), 453, 122)
+      if (i % Math.ceil(chart.points.length / 6) === 0) labelText(short(label, 12), x(i), 453, 122)
     })
     ctx.textAlign = 'left'
     series.forEach(({ name, values }, si) => {
@@ -61,7 +71,7 @@ export function drawFigure(chart: ChartCard) {
       ctx.fillStyle = color
       ctx.fillRect(18 + slot * si, 17, 16, 16)
       ctx.fillStyle = '#1b2938'
-      ctx.fillText(short(name + (chart.unit ? ' · ' + chart.unit : ''), Math.floor(slot / 10)), 44 + slot * si, 25, slot - 40)
+      labelText(short(name + (chart.unit ? ' · ' + chart.unit : ''), Math.floor(slot / 10)), 44 + slot * si, 25, slot - 40)
       ctx.strokeStyle = color
       ctx.fillStyle = color
       ctx.lineWidth = 3.5
