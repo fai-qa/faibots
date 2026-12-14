@@ -4,7 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Bot, ProviderConfig } from '@shared/domain'
 import type { Meeting } from '@shared/meetings'
 import { installTestDom } from '../chat/test-dom'
-import { setProjects } from '../../store/data'
+import { pruneMeetingDrafts } from '../../store/meeting-drafts'
+import { setBots, setProjects } from '../../store/data'
 
 const mocks = vi.hoisted(() => ({ invoke: vi.fn(), captureAudio: vi.fn(), confirm: vi.fn(), settings: vi.fn() }))
 vi.mock('../../lib/bridge', () => ({ invoke: mocks.invoke, on: () => () => {}, errorMessage: (error: Error) => error.message }))
@@ -26,10 +27,14 @@ let host: HTMLDivElement
 
 beforeEach(async () => {
   const dom = installTestDom()
+  Object.defineProperty(dom, 'oninput', { value: null, configurable: true })
   // Add select/checkbox properties to the existing lightweight React test DOM.
   const create = dom.createElement.bind(dom)
   vi.spyOn(dom, 'createElement').mockImplementation(tag => {
     const element = create(tag)
+    if (tag === 'textarea') Object.defineProperty(element, 'defaultValue', {
+      get: () => element.textContent, set: value => { element.textContent = value }
+    })
     if (tag === 'select') Object.defineProperty(element, 'options', { get: () => element.querySelectorAll('option') })
     if (tag === 'input') Object.defineProperty(element, 'type', { get: () => element.getAttribute('type') ?? '', set: value => element.setAttribute('type', value) })
     return element
@@ -49,6 +54,7 @@ beforeEach(async () => {
 afterEach(async () => {
   if (root) await act(async () => root!.unmount())
   setProjects([])
+  pruneMeetingDrafts(() => false)
   root = undefined
   host.parentNode?.removeChild(host)
   vi.restoreAllMocks()
@@ -62,6 +68,7 @@ async function click(label: string) {
 const stopped = () => mocks.invoke.mock.calls.filter(([channel]) => channel === 'meetings:stop').map(([, payload]) => payload)
 
 const direct: ProviderConfig = { id: 'local', kind: 'openai-compatible', label: 'Local summary', enabled: true,
+  baseUrl: 'http://127.0.0.1:5000/private-route',
   hasApiKey: false, defaultModelId: 'summary-fixture', createdAt: 0, updatedAt: 0 }
 const subscription: ProviderConfig = { ...direct, id: 'codex', kind: 'codex', label: 'Codex', defaultModelId: 'default' }
 const saved: Meeting = { id: 'saved', botId: bot.id, title: 'Reviewed input', input: 'microphone', state: 'recorded',
@@ -78,6 +85,117 @@ async function summaryFixture(provider: ProviderConfig, configured: ProviderConf
   await act(async () => root!.render(<MeetingsTab key="summary" bot={{ ...bot, model: { providerId: provider.id, modelId: '' } }} />))
   await select('Saved recordings', saved.id)
 }
+
+describe('Meeting edits', () => {
+  const first = { ...saved, id: 'editing', summary: 'Sam agreed.', reviewedRevision: 1 }
+  const other = { ...first, id: 'other', summary: 'Omar agreed.' }
+  const fields = () => [...host.querySelectorAll('textarea')]
+  const write = async (index: number, value: string) => {
+    const field = fields()[index]!
+    await act(async () => { field.value = value; field.dispatchEvent(new Event('input', { bubbles: true })) })
+    expect(field.value).toBe(value)
+  }
+  async function open(key: string) {
+    await act(async () => root!.render(<MeetingsTab key={key} bot={bot} />))
+    await select('Saved recordings', first.id)
+  }
+  beforeEach(async () => {
+    mocks.invoke.mockImplementation(async (channel: string) => channel === 'meetings:list' ? [first, other] :
+      channel === 'providers:list' ? [direct] : [])
+    await open('initial')
+  })
+  it('keeps two edits with the right recording through switches and tab changes without accepting or sending either', async () => {
+    await write(0, 'Sam will send it tomorrow.')
+    await write(1, 'أرسل جدول الأعمال')
+    await select('Saved recordings', other.id)
+    expect(fields()[1]!.value).toBe(other.summary)
+    await select('Saved recordings', first.id)
+    expect(fields().map(e => e.value)).toEqual(['Sam will send it tomorrow.', 'أرسل جدول الأعمال'])
+    await open('reopened')
+    expect(fields().map(e => e.value)).toEqual(['Sam will send it tomorrow.', 'أرسل جدول الأعمال'])
+    expect(host.textContent).toContain('Unsaved')
+    expect(host.textContent).not.toContain('Save reviewed Page')
+    expect(mocks.invoke.mock.calls.every(([channel]) => channel.endsWith(':list'))).toBe(true)
+    mocks.confirm.mockResolvedValueOnce(false).mockResolvedValueOnce(true)
+    await click('Discard edits')
+    expect(fields()[1]!.value).toBe('أرسل جدول الأعمال')
+    await click('Discard edits')
+    expect(fields().map(e => e.value)).toEqual([saved.transcripts[0]!.text, first.summary])
+  })
+  it('keeps both edits on cancellation and failure, then carries the summary forward for a fresh review', async () => {
+    await write(0, 'A revised transcript')
+    await write(1, 'A revised summary')
+    mocks.confirm.mockResolvedValueOnce(false).mockResolvedValue(true)
+    await click('Save transcript revision')
+    expect(mocks.invoke.mock.calls.some(([name]) => name === 'meetings:transcript')).toBe(false)
+    mocks.invoke.mockRejectedValueOnce(new Error('No space left'))
+    await click('Save transcript revision')
+    expect(host.textContent).toContain('No space left')
+    expect(fields().map(e => e.value)).toEqual(['A revised transcript', 'A revised summary'])
+    const revised = { ...saved, id: first.id, updatedAt: 1, transcripts: [...saved.transcripts,
+      { ...saved.transcripts[0]!, text: 'A revised transcript', revision: 2 }] }
+    mocks.invoke.mockImplementation(async (name: string) => name === 'meetings:transcript' ? revised :
+      name === 'meetings:list' ? [revised] : name === 'meetings:review' ? { ...revised, summary: 'A revised summary', reviewedRevision: 2 } : [])
+    await click('Save transcript revision')
+    expect(mocks.confirm.mock.calls.at(-1)![0].body).toContain('clears the saved summary')
+    expect(fields().map(e => e.value)).toEqual(['A revised transcript', 'A revised summary'])
+    expect(host.textContent).not.toContain('Save reviewed Page')
+    expect([...host.querySelectorAll('button')].find(node => node.textContent === 'Draft summary')!.hasAttribute('disabled')).toBe(true)
+    await click('Accept reviewed summary')
+    expect(mocks.invoke).toHaveBeenCalledWith('meetings:review', { id: first.id, version: 1, summary: 'A revised summary', revision: 2 })
+  })
+  it('preserves a changed saved review for comparison and clears local edits when the bot is deleted', async () => {
+    await write(1, 'Unsaved original')
+    mocks.invoke.mockImplementation(async (channel: string) => channel === 'meetings:list' ? [{ ...first, summary: 'Replacement' }] : [])
+    await open('after-replacement')
+    expect(fields()[1]!.value).toBe('Unsaved original')
+    expect(host.textContent).toContain('Replacement')
+    expect([...host.querySelectorAll('button')].find(node => node.textContent === 'Accept reviewed summary')!.hasAttribute('disabled')).toBe(true)
+    await click('Keep my edits')
+    expect(fields()[1]!.value).toBe('Unsaved original')
+    expect(host.textContent).not.toContain('Compare with saved notes')
+    await act(async () => setBots([]))
+    expect(fields()[1]!.value).toBe('Replacement')
+    expect(host.textContent).not.toContain('Unsaved')
+  })
+  it('can reset the transcript without losing an edited summary, even for a space-only change', async () => {
+    await write(0, first.transcripts[0]!.text + ' ')
+    await write(1, 'Keep these edits')
+    mocks.confirm.mockResolvedValueOnce(true)
+    await click('Reset transcript edits')
+    expect(fields().map(e => e.value)).toEqual([first.transcripts[0]!.text, 'Keep these edits'])
+    expect([...host.querySelectorAll('button')].find(node => node.textContent === 'Accept reviewed summary')!.hasAttribute('disabled')).toBe(false)
+  })
+  it('can match providers with the same name and server to their references in Settings', async () => {
+    const a = { ...direct, id: 'id-1a2a3a4a' }
+    const b = { ...direct, id: 'id-5b6b7b8b', baseUrl: 'http://127.0.0.1:5000/other' }
+    mocks.invoke.mockImplementation(async (channel: string) => channel === 'meetings:list' ? [first] :
+      channel === 'providers:list' ? [a, b] : [])
+    await open('duplicate-account')
+    await select('Summary provider', b.id)
+    mocks.confirm.mockResolvedValue(false)
+    await click('Draft summary')
+    expect(host.textContent).toContain('1a2a3a4a')
+    expect(mocks.confirm.mock.calls[0]![0].body).toContain('127.0.0.1:5000 · 5b6b7b8b')
+    expect(host.textContent).not.toMatch(/private-route|\/other/)
+  })
+  it('disambiguates destinations in confirmation without exposing private endpoint details', async () => {
+    const remote = { ...direct, id: 'remote', baseUrl: 'https://example.test/private-route?key=hidden' }
+    mocks.invoke.mockImplementation(async (channel: string) => channel === 'meetings:list' ? [first] :
+      channel === 'providers:list' ? [direct, remote] : [])
+    await open('changed')
+    await select('Summary provider', remote.id)
+    mocks.confirm.mockResolvedValue(false)
+    await click('Draft summary')
+    const body = mocks.confirm.mock.calls[0]![0].body
+    expect(body).toContain('https://example.test')
+    expect(body).toContain('revision 1')
+    expect(body).toContain(first.title)
+    expect(body).toContain('replace')
+    expect(host.textContent + body).not.toMatch(/private-route|hidden/)
+    expect(host.textContent).toContain('http://127.0.0.1:5000')
+  })
+})
 
 describe('Meetings summary provider selection', () => {
   it('explains unsupported chat routes before submission and keeps manual summary and setup available', async () => {
@@ -98,11 +216,11 @@ describe('Meetings summary provider selection', () => {
     await select('Summary provider', direct.id)
     mocks.confirm.mockResolvedValueOnce(false)
     await click('Draft summary')
-    expect(mocks.confirm).toHaveBeenCalledWith(expect.objectContaining({ body: expect.stringContaining('Local summary using summary-fixture') }))
+    expect(mocks.confirm).toHaveBeenCalledWith(expect.objectContaining({ body: expect.stringContaining('Local summary · http://127.0.0.1:5000 using summary-fixture') }))
     expect(mocks.invoke.mock.calls.some(([channel]) => channel === 'meetings:summarize')).toBe(false)
     mocks.confirm.mockResolvedValueOnce(true)
     await click('Draft summary')
-    expect(mocks.invoke).toHaveBeenCalledWith('meetings:summarize', { id: saved.id, model: { providerId: direct.id, modelId: 'summary-fixture' } })
+    expect(mocks.invoke).toHaveBeenCalledWith('meetings:summarize', { id: saved.id, version: saved.updatedAt, providerVersion: direct.updatedAt, model: { providerId: direct.id, modelId: 'summary-fixture' } })
     expect(mocks.invoke.mock.calls.some(([channel]) => channel === 'bots:update' || channel === 'providers:save')).toBe(false)
   })
 
@@ -110,7 +228,7 @@ describe('Meetings summary provider selection', () => {
     await summaryFixture(direct, [direct])
     mocks.confirm.mockResolvedValue(true)
     await click('Draft summary')
-    expect(mocks.invoke).toHaveBeenCalledWith('meetings:summarize', { id: saved.id, model: { providerId: direct.id, modelId: 'summary-fixture' } })
+    expect(mocks.invoke).toHaveBeenCalledWith('meetings:summarize', { id: saved.id, version: saved.updatedAt, providerVersion: direct.updatedAt, model: { providerId: direct.id, modelId: 'summary-fixture' } })
     const disabled = { ...direct, enabled: false }
     mocks.invoke.mockImplementation(async (channel: string) => channel === 'meetings:list' ? [saved] : channel === 'providers:list' ? [disabled] : [])
     await act(async () => root!.render(<MeetingsTab key="disabled" bot={bot} />))
