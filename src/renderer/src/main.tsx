@@ -4,6 +4,9 @@ import '@fontsource-variable/inter'
 import '@fontsource-variable/jetbrains-mono'
 import { App } from './App'
 import './index.css'
+import { installWriting } from './spelling/editor'
+
+if (window.faiSpelling) installWriting(window.faiSpelling)
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

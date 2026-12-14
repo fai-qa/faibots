@@ -30,6 +30,7 @@ jobs:
       # Database recovery tests share the hosted Windows disk. Run one test file at a time.
       - run: npm test -- --maxWorkers=1
       - run: npm run build
+      - run: npm run build:spelling
       - name: Prepare the native test runtime
         shell: pwsh
         run: |
@@ -43,6 +44,9 @@ jobs:
             throw 'The native tests require the locked Electron runtime.'
           }
           "FAIBOTS_SMOKE_ELECTRON=$electron" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Check offline spelling, editing and personal vocabulary
+        timeout-minutes: 3
+        run: node tests/windows-spelling.cjs
       - name: Check desktop chat, workflows and persistence
         timeout-minutes: 10
         shell: pwsh

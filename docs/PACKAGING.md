@@ -6,7 +6,7 @@ Build the Windows x64 installer and portable ZIP from the same reviewed source r
 
 - Windows x64 and Node.js 24.20.0, matching the Windows workflows.
 - Dependencies installed from the checkout's lockfile with `npm ci`.
-- For building the voice engine, Visual Studio 2022 or 2026 with Desktop development with C++, CMake and the Windows SDK. The build needs network access to fetch pinned, hash-verified whisper.cpp sources. Installed users need none of these tools.
+- For building the voice and spelling engines, Visual Studio 2022 or 2026 with Desktop development with C++, CMake and the Windows SDK. The build fetches pinned, hash-verified whisper.cpp and Hunspell sources and English and Arabic dictionaries. Installed users need none of these tools.
 - Python 3.12 or later for the portable ZIP assembler.
 - A clean, reviewed source revision with the intended package version. Use a new version when the distributed application changes; do not overwrite an existing release's tag or binaries.
 
@@ -14,7 +14,9 @@ Build the Windows x64 installer and portable ZIP from the same reviewed source r
 
 ## Check the production build
 
-`npm run dist` builds the two static x64 CPU helpers automatically. For local development run `npm run build:whisper` once before testing voice. The installer and portable app include both helpers and their notice in `resources/voice`, outside the Electron archive. The model download happens on first enablement. See [Voice verification](VOICE.md#developer-verification) for the foreground speech test.
+`npm run dist` builds all three static x64 helpers automatically. For local development run `npm run build:whisper` once before testing voice. The installer and portable app include both voice helpers and their notice in `resources/voice`, outside the Electron archive. The model download happens on first enablement. See [Voice verification](VOICE.md#developer-verification) for the foreground speech test.
+
+For local spelling, run `npm run build:spelling` before `npm run build`, then `node tests/windows-spelling.cjs`. The helper, unmodified source archive, dictionaries and licenses ship in `resources/spelling`. The build verifies checksums, checks the Windows dependencies and exercises both dictionaries. The smoke test opens the real editor with networking disabled, drives choices on the native menu and checks edits and learned words through restart. The installer check compares every spelling file with the prepared runtime.
 
 Run from the repository root:
 

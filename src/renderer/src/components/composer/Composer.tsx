@@ -81,6 +81,7 @@ export function Composer({ draftKey, placeholder, members, allowEveryone, busy, 
     const el = ref.current
     if (!el) return
     el.style.height = 'auto'
+    if (el === document.activeElement) document.dispatchEvent(new Event('faibots:draft'))
     el.style.height = `${Math.min(el.scrollHeight, Math.round(window.innerHeight * 0.4))}px`
   }, [draft.text])
 
@@ -216,6 +217,7 @@ export function Composer({ draftKey, placeholder, members, allowEveryone, busy, 
 
         <textarea
           ref={ref}
+          dir="auto"
           rows={1}
           value={draft.text}
           disabled={disabled}

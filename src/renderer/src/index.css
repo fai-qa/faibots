@@ -704,3 +704,9 @@ html.dark .ui-atrc__agent .ui-atrc__logo,
 .overview-map .ui-aggc__sum-cost {
   display: none;
 }
+
+::highlight(faibots-spelling) {
+  text-decoration: underline wavy #ed4451;
+  text-decoration-thickness: 1.4px;
+  text-underline-offset: 3px;
+}

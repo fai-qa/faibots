@@ -1,4 +1,20 @@
 {
+  "spellingFiles": [
+    "faibots-spelling.exe",
+    "ar.aff",
+    "ar.dic",
+    "AUTHORS.txt",
+    "COPYING.txt",
+    "en_US.aff",
+    "en_US.dic",
+    "README_ar.txt",
+    "README_en_US.txt",
+    "hunspell.tar.gz",
+    "COPYING.MPL",
+    "license.hunspell",
+    "license.myspell",
+    "NOTICE.txt"
+  ],
   "files": {
     "LICENSE": "LICENSE",
     "NOTICE.md": "NOTICE.md",

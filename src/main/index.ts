@@ -20,6 +20,7 @@ import { createContextCapture } from './platform/context-capture'
 import { createSkillReviewService } from './skills/review'
 import { installMeetingCapture } from './platform/meeting-capture'
 import { installVoice } from './voice/window'
+import { installSpelling } from './spelling/window'
 import { createPluginService } from './plugins/service'
 import { createMeetingService } from './meetings/service'
 import { createMarketplaceHandoff } from './marketplace/service'
@@ -77,6 +78,8 @@ function createWindow(): BrowserWindow {
     backgroundColor: '#0f1012',
     webPreferences: {
       preload: join(__dirname, '../preload/index.cjs'),
+      // Local English and Arabic dictionaries replace Chromium's download on Windows.
+      spellcheck: process.platform !== 'win32',
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false,
@@ -85,6 +88,7 @@ function createWindow(): BrowserWindow {
   })
 
   installMeetingCapture(win)
+  if (process.platform === 'win32') installSpelling(win)
   if (process.platform === 'win32' && services) voice = installVoice(win, services)
   if (process.platform === 'win32') installWindowsTitleBar(win,windowTheme,quitApp)
   installHtmlPreviewWindow(win)

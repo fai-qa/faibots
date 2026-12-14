@@ -31,6 +31,23 @@ extraResources:
       - faibots-whisper.exe
       - faibots-whisper-avx2.exe
       - LICENSE-whisper.txt
+  - from: node_modules/.cache/faibots-spelling/runtime
+    to: spelling
+    filter:
+      - faibots-spelling.exe
+      - ar.aff
+      - ar.dic
+      - AUTHORS.txt
+      - COPYING.txt
+      - en_US.aff
+      - en_US.dic
+      - README_ar.txt
+      - README_en_US.txt
+      - hunspell.tar.gz
+      - COPYING.MPL
+      - license.hunspell
+      - license.myspell
+      - NOTICE.txt
 
 afterPack: scripts/windows-notices.cjs
 

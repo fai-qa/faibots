@@ -50,6 +50,7 @@ def assemble(app, target):
     pdf = app / "resources/app.asar.unpacked/node_modules/unpdf"
     required = [app / "faibots.exe", app / "resources/app.asar"]
     voice = app / "resources/voice"
+    required.extend(app / "resources/spelling" / name for name in NOTICES["spellingFiles"])
     required.extend(voice / name for name in ("faibots-whisper.exe", "faibots-whisper-avx2.exe", "LICENSE-whisper.txt"))
     required.extend(pdf / name for name in NOTICES["pdfFiles"])
     for source in required:

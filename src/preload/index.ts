@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import type { WindowMenuBridge } from '../shared/window-menu'
 import type { VoiceBridge } from '../shared/voice'
+import type { SpellingBridge } from '../shared/spelling'
 import {
   EVENT_CHANNELS,
   INVOKE_CHANNELS,
@@ -28,6 +29,11 @@ const bridge: FaiBotsBridge = {
 // Generated-page frames never receive the privileged bridge, even if frame preferences change.
 if (process.isMainFrame) contextBridge.exposeInMainWorld('faibots', bridge)
 if (process.isMainFrame && process.platform==='win32') {
+  const spelling: SpellingBridge = {
+    check: words => ipcRenderer.invoke('spelling:check', words),
+    menu: request => ipcRenderer.invoke('spelling:menu', request)
+  }
+  contextBridge.exposeInMainWorld('faiSpelling', spelling)
   const voice: VoiceBridge = {
     setup: () => ipcRenderer.invoke('voice:setup'),
     download: model => ipcRenderer.invoke('voice:download', model),

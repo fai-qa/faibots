@@ -12,6 +12,7 @@ import { Field, Select, TextInput } from '../ui/Field'
 import { Segmented, SettingRow, Toggle } from '../ui/Toggle'
 import { ToolPermissionList } from '../details/ToolPermissionList'
 import { AppUpdate } from './AppUpdate'
+import { SpellingSettings } from './SpellingSettings'
 
 function useSettings(): AppSettings | null {
   return useData((s) => s.settings)
@@ -59,6 +60,7 @@ export function GeneralSection() {
         </SettingRow>
       </div>
 
+      {window.faiSpelling && <SpellingSettings />}
       <DefaultModelSettings />
     </div>
   )
