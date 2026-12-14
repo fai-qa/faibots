@@ -488,7 +488,7 @@ export interface AppSettings {
     activityPreviews?: boolean
     /** Start with Windows / macOS sign-in, straight to the tray. */
     openAtLogin: boolean
-    /** Scheduled routines wait until this is turned off again (Run now and webhooks still work). */
+    /** Skip scheduled slots and block new workflow events. Active runs, manual starts and routine webhooks continue. */
     routinesPaused: boolean
   }
   /** Local webhook endpoint (127.0.0.1 only) that lets other apps start a routine. */

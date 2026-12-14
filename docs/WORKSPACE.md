@@ -75,7 +75,9 @@ Use the **Workflows** menu to switch workflows, open templates or import a defin
 
 Select the **Run input** card on a saved canvas, then open **Trigger settings → Enable workflow webhook**. If the listener is off, select **Open webhook settings** and enable **Accept webhook calls**. Copy the **Workflow event URL** and use **Copy token** while the new token is displayed. Keep faibots open.
 
-Send a local HTTP `POST` to that URL. Supply `Authorization: Bearer <token>`, an `Idempotency-Key` for this event, and the run input as text or JSON. Repeating the same key and input within 24 hours returns the original run. Use a new key for a new event. Rotate the token in **Trigger settings** if you need a replacement. A paused workflow or the workspace’s **Pause all routines** setting prevents new workflow webhook runs.
+Send a local HTTP `POST` to that URL. Supply `Authorization: Bearer <token>`, an `Idempotency-Key` for this event, and the run input as text or JSON. Repeating the same key and input within 24 hours returns the original run. Use a new key for a new event. Rotate the token in **Trigger settings** if you need a replacement. Pausing a workflow blocks new webhook runs for that workflow.
+
+**Settings → Background & routines → Pause schedules and workflow webhooks** applies to all bots. It skips scheduled times, including one-time runs, and blocks new workflow events. An accepted event can still return its original receipt. Work already running continues. **Run now**, manual retries and configured routine webhooks remain available. To stop all incoming webhook calls, turn off **Accept webhook calls**. Turning it back on leaves the pause in place.
 
 ## Schedule a delivery review
 

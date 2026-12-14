@@ -1,4 +1,5 @@
 import type { UpdateCheck } from './app-update'
+import type { SettingsPatch } from './background-settings'
 import { CONTENT_LIBRARY_CHANNELS, type ContentLibraryInvoke } from './content-library'
 import { REPORT_CHANNELS, type ReportInvoke } from './dashboard-report'
 import { DASHBOARD_CHANNELS, type DashboardInvoke } from './dashboard'
@@ -235,7 +236,7 @@ export interface InvokeMap extends ContentLibraryInvoke, ReportInvoke, Dashboard
 
   // Settings
   'settings:get': { req: void; res: AppSettings }
-  'settings:update': { req: Partial<AppSettings>; res: AppSettings }
+  'settings:update': { req: SettingsPatch; res: AppSettings }
 
   // Journey: record-only projects, note sources and artifacts (M1b slice)
   'projects:list': { req: void; res: Project[] }

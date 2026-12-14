@@ -2,6 +2,7 @@
 // Handlers stay thin: validation and behaviour live in the services.
 
 import { calendarHistory } from '../routines/calendar-history'
+import { settingsFields } from '@shared/background-settings'
 import { workflowHandlers } from '../workflows/service'
 import { contentLibraryHandlers } from '../content-library/files'
 import { reportHandlers } from '../dashboard/reports'
@@ -321,7 +322,7 @@ export function buildHandlers(s: Services, getWindow: () => BrowserWindow | null
           patch = { ...patch, defaultModel: model }
         }
       }
-      const settings = s.store.settings.update(patch)
+      const settings = s.store.settings.update(settingsFields(s.store.settings.get(), patch))
       s.bus.emit('settings:changed', { settings })
       return settings
     },

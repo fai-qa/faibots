@@ -1,9 +1,10 @@
-// The tray icon that keeps FaiBots (and its routines) running when the window is closed, plus
+// The tray icon that keeps faibots (and its routines) running when the window is closed, plus
 // "start at sign-in". Routines only run while the app is running.
 
 import { app, Menu, nativeImage, Tray } from 'electron'
 import { join } from 'node:path'
 import { createHash } from 'node:crypto'
+import { PAUSE_LABEL } from '@shared/background-settings'
 
 export function appIconPath(): string {
   return app.isPackaged ? join(process.resourcesPath, 'fai-icon.png') : join(app.getAppPath(), 'build', 'icon.png')
@@ -33,7 +34,7 @@ export function createTrayController(deps: {
       { label: 'Open faibots', click: () => deps.open() },
       { type: 'separator' },
       {
-        label: 'Pause routines',
+        label: PAUSE_LABEL,
         type: 'checkbox',
         checked: deps.routinesPaused(),
         click: (item) => deps.setRoutinesPaused(item.checked)

@@ -3,6 +3,7 @@
 import { AlarmClock, CircleCheck, CircleX } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { Id } from '@shared/domain'
+import { PAUSE_LABEL, validWebhookPort } from '@shared/background-settings'
 import { describeSchedule } from '@shared/routines'
 import { invoke } from '../../lib/bridge'
 import { upcoming } from '../../lib/format'
@@ -29,28 +30,31 @@ export function BackgroundSection() {
       <div className="divide-y divide-line-soft rounded-xl border border-line-soft px-4">
         {windows && <SettingRow title="Desktop activity companion" description="Click the floating fai to read and reply in a compact chat. After a reply, fai stays available until you dismiss it.">
           <Toggle label="Desktop activity companion" checked={bg.activityCompanion !== false}
-            onChange={activityCompanion => void saveSettings({ background: { ...bg, activityCompanion } })} />
+            onChange={activityCompanion => void saveSettings({ background: { activityCompanion } })} />
         </SettingRow>}
         {windows && <SettingRow title="Reply previews on the desktop" description="Show the opening words of a completed reply in notifications and beside fai. Private project replies stay in the app.">
           <Toggle label="Reply previews on the desktop" checked={bg.activityPreviews !== false}
-            onChange={activityPreviews => void saveSettings({ background: { ...bg, activityPreviews } })} />
+            onChange={activityPreviews => void saveSettings({ background: { activityPreviews } })} />
         </SettingRow>}
         <SettingRow
           title="Keep running in the tray"
           description="Closing the window hides faibots next to the clock, so routines and webhooks keep working. Quit from the tray icon."
         >
-          <Toggle label="Keep running in the tray" checked={bg.keepRunning} onChange={(keepRunning) => void saveSettings({ background: { ...bg, keepRunning } })} />
+          <Toggle label="Keep running in the tray" checked={bg.keepRunning} onChange={(keepRunning) => void saveSettings({ background: { keepRunning } })} />
         </SettingRow>
         <SettingRow title="Start when you sign in" description="Opens faibots in the tray when you sign in to this computer. Works in the installed app.">
           <Toggle
             label="Start when you sign in"
             checked={bg.openAtLogin}
             disabled={!bg.keepRunning}
-            onChange={(openAtLogin) => void saveSettings({ background: { ...bg, openAtLogin } })}
+            onChange={(openAtLogin) => void saveSettings({ background: { openAtLogin } })}
           />
         </SettingRow>
-        <SettingRow title="Pause all routines" description="Skip scheduled routine runs and pause new workflow webhook runs. Run now and routine webhooks remain available.">
-          <Toggle label="Pause all routines" checked={bg.routinesPaused} onChange={(routinesPaused) => void saveSettings({ background: { ...bg, routinesPaused } })} />
+        <SettingRow title={PAUSE_LABEL} description={<span id="pause-scope">
+          Applies to all bots. Scheduled times are skipped, including one-time runs. Work in progress continues.
+          Run now and enabled routine webhooks still work. Turn off Accept webhook calls below to stop all incoming webhooks.
+        </span>}>
+          <Toggle label={PAUSE_LABEL} describedBy="pause-scope" checked={bg.routinesPaused} onChange={routinesPaused => void saveSettings({ background: { routinesPaused } })} />
         </SettingRow>
       </div>
 
@@ -65,20 +69,15 @@ function WebhookSettings() {
   const status = useAsync(() => invoke('routines:webhook-status', undefined), [s.webhooks.enabled, s.webhooks.port])
   const [port, setPort] = useState(String(s.webhooks.port))
   useEffect(() => setPort(String(s.webhooks.port)), [s.webhooks.port])
-  // The server starts a moment after the setting saves; look again shortly after.
-  useEffect(() => {
-    const t = setTimeout(() => status.reload(), 600)
-    return () => clearTimeout(t)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [s.webhooks.enabled, s.webhooks.port])
 
+  const selected = Number(port)
+  const valid = validWebhookPort(selected)
+  const saved = selected === s.webhooks.port
   const savePort = () => {
-    const n = Math.round(Number(port))
-    if (n === s.webhooks.port) return
-    void saveSettings({ webhooks: { ...s.webhooks, port: n } })
+    if (valid && !saved) void saveSettings({ webhooks: { port: selected } })
   }
 
-  const st = status.data
+  const st = !status.loading && !status.error && status.data?.port === s.webhooks.port && status.data.enabled ? status.data : undefined
   return (
     <section>
       <div className="mb-1 text-ui font-medium text-fg">Webhooks</div>
@@ -87,9 +86,10 @@ function WebhookSettings() {
       </p>
       <div className="divide-y divide-line-soft rounded-xl border border-line-soft px-4">
         <SettingRow title="Accept webhook calls" description="Listens on 127.0.0.1 only.">
-          <Toggle label="Accept webhook calls" checked={s.webhooks.enabled} onChange={(enabled) => void saveSettings({ webhooks: { ...s.webhooks, enabled } })} />
+          <Toggle label="Accept webhook calls" checked={s.webhooks.enabled} disabled={!s.webhooks.enabled && !saved}
+            onChange={(enabled) => void saveSettings({ webhooks: { enabled } })} />
         </SettingRow>
-        <SettingRow title="Port" description="Change it if another app already uses this one.">
+        <SettingRow title="Port" description="Press Enter or leave the field to save the port.">
           <TextInput
             type="number"
             min={1024}
@@ -99,13 +99,19 @@ function WebhookSettings() {
             onBlur={savePort}
             onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
             aria-label="Webhook port"
+            aria-invalid={!valid}
+            aria-describedby={!valid ? 'webhook-port-error' : undefined}
             className="!w-[96px] text-right tabular-nums"
             mono
           />
         </SettingRow>
       </div>
+      {!valid && <p id="webhook-port-error" role="alert" className="mt-2 text-xs text-danger-fg">
+        Use a whole number from 1024 to 65535. The saved port is {s.webhooks.port}.
+      </p>}
+      {s.webhooks.enabled && !st && <p className="mt-2 text-xs" role="status">{status.error || 'Checking local listener…'}</p>}
       {s.webhooks.enabled && st && (
-        <p className="mt-2 flex items-center gap-1.5 text-[12px]">
+        <p role="status" className="mt-2 flex items-center gap-1.5 text-[12px]">
           {st.listening ? (
             <>
               <CircleCheck size={13} className="text-success-fg" />
@@ -116,7 +122,7 @@ function WebhookSettings() {
           ) : (
             <>
               <CircleX size={13} className="text-danger-fg" />
-              <span className="text-danger-fg">{st.error ?? 'Not listening yet.'}</span>
+              <span className="text-danger-fg">{st.error ?? 'Not listening yet.'} Turn Accept webhook calls off and on to retry.</span>
             </>
           )}
         </p>
