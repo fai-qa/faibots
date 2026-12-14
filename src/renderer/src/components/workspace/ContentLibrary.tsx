@@ -3,6 +3,7 @@ import { BookOpen, ChartNoAxesColumn, FileCode2, FileText, LibraryBig, Search, T
 import { LIBRARY_FILE_UNAVAILABLE, type ContentLibraryInvoke, type FileCursor, type LibraryFile } from '@shared/content-library'
 import { errorMessage, invoke, on } from '../../lib/bridge'
 import { useAsync, type AsyncState } from '../../lib/hooks'
+import { projectNames } from '../../lib/distinct-names'
 import { useData } from '../../store/data'
 import { navigate, setDraft, useUi } from '../../store/ui'
 import { Dialog } from '../ui/Dialog'
@@ -143,9 +144,10 @@ export function ContentLibrary() {
   const includeReports = category === 'report' || category === 'all'
   const pages = useAsync(async () => {
     if (!includePages) return []
+    const labels = projectNames(projects)
     const results = await Promise.all(projects.map(async project => {
       const content = await invoke('content:project', { projectId: project.id })
-      return content.pages.map((page): LibraryItem => ({ kind: 'page', id: page.id, projectId: project.id, title: page.name, source: project.name, createdAt: page.createdAt }))
+      return content.pages.map((page): LibraryItem => ({ kind: 'page', id: page.id, projectId: project.id, title: page.name, source: labels.get(project.id)!, createdAt: page.createdAt }))
     }))
     return results.flat()
   }, [projects, includePages, pageVersion])

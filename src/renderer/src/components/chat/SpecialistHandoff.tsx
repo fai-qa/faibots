@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import type { HandoffScope } from '@shared/escalations'
 import { errorMessage, invoke } from '../../lib/bridge'
 import { useAsync } from '../../lib/hooks'
+import { distinctNames, projectNames } from '../../lib/distinct-names'
 import { useData } from '../../store/data'
 import { loadOlder } from '../../store/actions'
 import { navigate } from '../../store/ui'
@@ -17,6 +18,7 @@ function ProjectChoice({
   onChange: (scope: HandoffScope | undefined) => void
 }) {
   const project = useAsync(() => invoke('session:project', { projectId }), [projectId])
+  const sessions = distinctNames(project.data?.sessions ?? [], s => s.label)
   const [selected, setSelected] = useState('')
   return (
     <Field label="Project session">
@@ -32,7 +34,7 @@ function ProjectChoice({
         <option value="">Choose a session</option>
         {project.data?.sessions.map((s) => (
           <option key={s.id} value={s.id}>
-            {s.label}
+            {sessions.get(s.id)}
           </option>
         ))}
       </Select>
@@ -60,6 +62,7 @@ function HandoffDialog({ conversationId, close }: { conversationId: string; clos
   const entries = useData((s) => s.entries[conversationId]) ?? []
   const hasMore = useData((s) => s.hasMore[conversationId])
   const projects = useData((s) => s.projects)
+  const labels = projectNames(projects)
   const options = useAsync(() => invoke('handoff:options', { sourceChatId: conversationId }), [conversationId])
   const [snippets, setSnippets] = useState<Record<string, string>>({})
   const [question, setQuestion] = useState('')
@@ -188,7 +191,7 @@ function HandoffDialog({ conversationId, close }: { conversationId: string; clos
             <option value="">Personal chat</option>
             {projects.map((p) => (
               <option key={p.id} value={p.id}>
-                {p.name}
+                {labels.get(p.id)}
               </option>
             ))}
           </Select>

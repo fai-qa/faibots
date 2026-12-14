@@ -8,6 +8,7 @@ import type { ArtifactWithRevisions } from '@shared/ipc'
 import type { JourneyRun, ProjectSource, ReviewDecision } from '@shared/domain'
 import { errorMessage, isMockBridge, invoke } from '../../lib/bridge'
 import { useAsync } from '../../lib/hooks'
+import { projectNames } from '../../lib/distinct-names'
 import { formatBytes, formatFull, plural } from '../../lib/format'
 import { useData } from '../../store/data'
 import { toast } from '../../store/ui'
@@ -31,7 +32,9 @@ const REVIEW_PRESENTATION = {
 } as const
 
 export function ProjectView({ projectId, pageId }: { projectId: string; pageId?: string }) {
-  const project = useData((s) => s.projects.find((p) => p.id === projectId))
+  const projects = useData((s) => s.projects)
+  const project = projects.find(p => p.id === projectId)
+  const label = projectNames(projects).get(projectId)
   // The journey version bumps on every push from the main process, so panels refetch honestly.
   const journeyVersion = useData((s) => s.versions.journey[projectId] ?? 0)
   const sources = useAsync(() => invoke('projects:list-sources', { projectId }), [projectId, journeyVersion])
@@ -71,7 +74,7 @@ export function ProjectView({ projectId, pageId }: { projectId: string; pageId?:
       if (!paths.length) return
       setFailed(undefined)
       const added = await attachProjectNotes(projectId, paths)
-      toast(`Attached ${plural(added.length, 'note')} to ${project.name}.`, 'success')
+      toast(`Attached ${plural(added.length, 'note')} to ${label}.`, 'success')
     } catch (error) {
       setFailed({ projectId, message: errorMessage(error) })
     } finally {
@@ -83,7 +86,7 @@ export function ProjectView({ projectId, pageId }: { projectId: string; pageId?:
     setStarting(true)
     try {
       if (await startMission(projectId)) {
-        toast(`The mission for ${project.name} started. It runs in the background.`, 'success')
+        toast(`The mission for ${label} started. It runs in the background.`, 'success')
         runs.reload()
         artifacts.reload()
       }
@@ -98,7 +101,7 @@ export function ProjectView({ projectId, pageId }: { projectId: string; pageId?:
       <div className="scroll-y min-h-0 flex-1">
         <div className="mx-auto flex max-w-[720px] flex-col gap-7 p-8">
           <header>
-            <h1 className="text-[20px] font-semibold tracking-[-0.01em] text-fg">{project.name}</h1>
+            <h1 className="break-words text-[20px] font-semibold tracking-[-0.01em] text-fg"><bdi>{label}</bdi></h1>
             {project.description && <p className="mt-1 text-[13px] text-fg-3 selectable">{project.description}</p>}
             <p className="mt-1.5 text-[12px] text-fg-4">
               Created {formatFull(project.createdAt)} · {plural(sourceCount, 'note')} selected
