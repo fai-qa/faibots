@@ -2,6 +2,7 @@
 
 import { create } from 'zustand'
 import type { Id } from '@shared/domain'
+import type { FileFormat } from '../lib/office/download'
 
 export type WorkspacePage = 'dashboard' | 'workflows' | 'tasks' | 'schedules' | 'analytics' | 'marketplace' | 'library' | 'help'
 
@@ -44,6 +45,7 @@ export interface UiState {
   paletteOpen: boolean
   findOpen: boolean
   newBotOpen: boolean
+  newFile?: FileFormat
   newProjectOpen: boolean
   compactSidebar: boolean
   /** Narrow-window navigation is temporary; the desktop rail preference stays unchanged. */

@@ -81,6 +81,12 @@ jobs:
         run: |
           node tests/windows-marketplace-journey.cjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Create and inspect local files with no model configured
+        timeout-minutes: 4
+        shell: pwsh
+        run: |
+          node tests/windows-local-documents.cjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Check plugin updates, connector approvals, workflows and removal
         timeout-minutes: 4
         shell: pwsh

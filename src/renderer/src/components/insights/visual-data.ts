@@ -1,21 +1,8 @@
-import { parseCsv, transformCsv } from '@shared/dashboard-csv'
+import { parseCsv, tableDelimiter, transformCsv } from '@shared/dashboard-csv'
 import { draftChart, readChart } from './chart-editor'
 import type { ChartStyle } from './chart-model'
 
 export type VisualFormat = 'png' | 'svg' | 'docx' | 'pptx'
-
-// A spreadsheet header may contain commas. Only an unquoted tab selects TSV.
-function tableDelimiter(source: string) {
-  let quoted = false
-  const start = source.match(/^\uFEFF?[\r\n]*/)![0].length
-  for (let i = start; i < source.length; i++) {
-    const c = source[i]
-    if (c === '"') quoted = !quoted // A doubled quote leaves the state unchanged.
-    else if (!quoted && c === '\t') return '\t'
-    else if (!quoted && (c === '\r' || c === '\n')) break
-  }
-  return ','
-}
 
 /** Keep the editor and the existing CSV importer on the same numeric and quoting rules. */
 export function chartFromTable(source: string, style: ChartStyle) {
