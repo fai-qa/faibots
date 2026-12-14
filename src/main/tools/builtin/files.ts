@@ -225,7 +225,9 @@ export function fileTools(deps: FileToolDeps) {
       } catch (error) { return errorResult(error instanceof Error ? error.message : 'The HTML file could not be previewed.') }
     }
   })
-  // A fresh explicit preview always reads current bytes; do not replay an old action receipt.
+  // Both operations need fresh permission and current bytes. A missing file
+  // has no external effect to reconcile when the owner supplies it later.
+  readFile.requiresLiveRead = true
   previewHtml.requiresLiveRead = true
   return [readFile, listDir, writeFile, editFile, previewHtml]
 }

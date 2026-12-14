@@ -1,4 +1,8 @@
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { fileTools } from './builtin/files'
 import type { ToolContext, ToolDefinition, ToolResult } from '../contracts'
 import { openStore, type PlatformStore } from '../store'
 import { fakeBus } from '../store/test-helpers'
@@ -41,6 +45,102 @@ describe('durable native actions', () => {
     effects = []
   })
   afterEach(() => store.close())
+
+  describe('local file reads', () => {
+    let homeDir: string
+    beforeEach(() => {
+      homeDir = mkdtempSync(join(tmpdir(), 'read-recovery-'))
+      context.workspaceDir = join(homeDir, 'workspace')
+      mkdirSync(context.workspaceDir)
+    })
+    afterEach(() => rmSync(homeDir, { recursive: true, force: true }))
+    const tools = () => fileTools({ homeDir, skillDirsForBot: () => [] })
+    const reader = () => {
+      const registry = makeRegistry()
+      for (const def of tools()) registry.register(def)
+      return registry
+    }
+
+    it('reads a corrected input in a chat with an older unresolved read, preserving the old row', async () => {
+      const input = { path: 'notes.txt' }
+      const legacy = makeRegistry()
+      const read = tools().find(t => t.name === 'read_file')!
+      // Model a pre-upgrade journal entry with the actual tool and action digest.
+      read.requiresLiveRead = false
+      legacy.register(read)
+      const first = await legacy.execute('read_file', input, context)
+      expect(first.recovery?.state).toBe('unknown')
+      const row = store.actions.get('action-1')
+      const registry = reader()
+      const retry = { ...context, actionId: 'new-read', callId: 'new-call' }
+      const missing = await registry.execute('read_file', input, retry)
+      expect(missing.isError).toBe(true)
+      expect(missing.recovery).toBeUndefined()
+      expect(JSON.stringify(missing.content)).toContain('does not exist')
+      writeFileSync(join(context.workspaceDir, input.path), 'Corrected version')
+      const current = await registry.execute('read_file', input, { ...retry, actionId: 'after-write' })
+      expect(current.isError).toBeFalsy()
+      expect(JSON.stringify(current.content)).toContain('Corrected version')
+      expect(store.actions.get('action-1')).toEqual(row)
+      expect(store.actions.get('after-write')).toBeUndefined()
+    })
+
+    it('rechecks current bytes, redaction, source withdrawal and permissions for the same request id', async () => {
+      const registry = reader()
+      const input = { path: 'review.txt' }
+      const path = join(context.workspaceDir, input.path)
+      writeFileSync(path, 'Old private value')
+      const read = () => registry.execute('read_file', input, context)
+      expect(JSON.stringify(await read())).toContain('Old private value')
+      writeFileSync(path, 'New version secret-password')
+      const changed = JSON.stringify(await read())
+      expect(changed).toContain('New version [redacted]')
+      expect(changed).not.toContain('secret-password')
+      expect(store.actions.get('action-1')).toBeUndefined()
+      const withdrawn = await registry.execute('read_file', input, { ...context, selectedResultAvailable: () => false })
+      expect(withdrawn.isError).toBe(true)
+      expect(JSON.stringify(withdrawn)).not.toContain('New version')
+      registry.setPermission('read_file', 'never', context.bot.id)
+      expect((await read()).outcome).toBe('denied')
+    })
+
+    it('asks again outside the workspace even after allowing one read', async () => {
+      const registry = reader()
+      const path = join(homeDir, 'other.txt')
+      writeFileSync(path, 'Restricted note')
+      const read = () => registry.execute('read_file', { path }, context)
+      const first = read()
+      await approvals.resolve(await pendingApproval(), 'allow_once')
+      expect(JSON.stringify(await first)).toContain('Restricted note')
+      const second = read()
+      const current = bus.of('conv:entry').filter(e => e.entry.approval?.status === 'pending')
+      expect(current).toHaveLength(2)
+      await approvals.resolve(current.at(-1)!.entry.approval!.approvalId, 'deny')
+      const denied = await second
+      expect(denied.outcome).toBe('denied')
+      expect(JSON.stringify(denied)).not.toContain('Restricted note')
+    })
+
+    it('keeps a write with a lost reply blocked even after the owner changes the file', async () => {
+      const registry = makeRegistry()
+      const write = tools().find(t => t.name === 'write_file')!
+      const execute = write.execute
+      write.execute = async (input, ctx) => {
+        await execute(input, ctx)
+        throw new Error('Reply lost after write')
+      }
+      registry.register(write)
+      const input = { path: 'result.txt', content: 'Must not repeat' }
+      const path = join(context.workspaceDir, input.path)
+      expect((await registry.execute('write_file', input, context)).recovery?.state).toBe('unknown')
+      expect(readFileSync(path, 'utf8')).toBe(input.content)
+      writeFileSync(path, 'Preserve this file')
+      const retried = await reader().execute('write_file', input, { ...context, actionId: 'new-write' })
+      expect(retried.recovery?.state).toBe('blocked')
+      expect(readFileSync(path, 'utf8')).toBe('Preserve this file')
+      expect(store.actions.get('action-1')?.state).toBe('unknown')
+    })
+  })
 
   it('returns the saved receipt on duplicate submission instead of repeating the effect', async () => {
     const registry = makeRegistry(); registry.register(definition())
