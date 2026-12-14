@@ -3,11 +3,11 @@ import { ACTIVITY_KINDS, ACTIVITY_STATUSES, type ActivityKind, type ActivityReco
 export interface ActivityFilters { kind: ActivityKind | ''; status: ActivityStatus | ''; search: string }
 export const EMPTY_ACTIVITY_FILTERS: ActivityFilters = { kind: '', status: '', search: '' }
 
-export function readActivityFilters(raw: string | null): ActivityFilters {
+export function readActivityFilters(raw: string | null, botScoped = false): ActivityFilters {
   try {
     const value = JSON.parse(raw ?? '{}')
     return {
-      kind: ACTIVITY_KINDS.includes(value.kind) ? value.kind : '',
+      kind: ACTIVITY_KINDS.includes(value.kind) && !(botScoped && value.kind === 'workflow') ? value.kind : '',
       status: ACTIVITY_STATUSES.includes(value.status) ? value.status : '',
       search: typeof value.search === 'string' ? value.search.slice(0, 200) : ''
     }
@@ -30,7 +30,8 @@ export function activityStateLabel(state: string): string {
     assigned: 'Assigned', answered: 'Answered', prepared: 'Prepared', claimed: 'Claimed',
     dispatched: 'Dispatched', recovering: 'Checking outcome', waiting: 'Waiting', active: 'Active',
     cancelled: 'Cancelled', denied: 'Denied', completed: 'Completed', accepted: 'Accepted',
-    error: 'Failed', failed: 'Failed', skipped: 'Skipped', running: 'Running', done: 'Done'
+    error: 'Failed', failed: 'Failed', skipped: 'Skipped', running: 'Running', done: 'Done',
+    cancelling: 'Stopping', interrupted: 'Interrupted · Check the last step before starting again'
   }
   return labels[state] ?? state.replaceAll('_', ' ')
 }

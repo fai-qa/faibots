@@ -6,7 +6,7 @@ import { pinBotWorkspace, validWorkspaceRoot } from '../store/workspaces'
 import { currentRecipient, teamDirectory } from '../agent/team'
 import { prepareSkill } from '../agent/selected-skills'
 import { availabilityIssue, botInactive } from '@shared/bot-availability'
-import { workflowHandlers } from '../workflows/service'
+import { getWorkflowService, workflowHandlers } from '../workflows/service'
 import { contentLibraryHandlers } from '../content-library/files'
 import { reportHandlers } from '../dashboard/reports'
 import { linkedCsvHandlers } from '../dashboard/linked-csv'
@@ -192,7 +192,7 @@ export function buildHandlers(s: Services, getWindow: () => BrowserWindow | null
       s.store.bots.delete(id)
       emitBots()
     },
-    'activity:list': req => listActivity(store.db, req),
+    'activity:list': req => listActivity(store.db, req, () => getWorkflowService(store, s.runtime, s.mcp, s.bus)),
     ...taskMetadataHandlers(store.db),
     'skills:read-for-edit': ({ id }) => s.skillReview!.read(id),
     'skills:preview-edit': req => s.skillReview!.preview(req),

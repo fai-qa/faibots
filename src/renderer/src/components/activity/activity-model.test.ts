@@ -6,6 +6,9 @@ describe('Activity view state', () => {
   it('restores valid filters and tolerates damaged local view preferences', () => {
     expect(readActivityFilters('{')).toEqual({ kind: '', status: '', search: '' })
     expect(readActivityFilters('null')).toEqual({ kind: '', status: '', search: '' })
+    expect(readActivityFilters('{"kind":"workflow"}').kind).toBe('workflow')
+    expect(readActivityFilters('{"kind":"workflow"}', true).kind).toBe('')
+    expect(activityStateLabel('interrupted')).toContain('Check the last step')
     expect(readActivityFilters(JSON.stringify({ kind: 'action', status: 'attention', search: 'fixture' }))).toEqual({ kind: 'action', status: 'attention', search: 'fixture' })
     expect(readActivityFilters(JSON.stringify({ kind: 'secret', status: 'fake', search: 'x'.repeat(300) }))).toEqual({ kind: '', status: '', search: 'x'.repeat(200) })
   })

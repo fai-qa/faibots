@@ -9,6 +9,7 @@ import type { BrowserWindow } from 'electron'
 import type { Services } from '../contracts'
 import { createAttachmentStore } from '../attachments/attachments'
 import { MAX_NOTE_BYTES } from '../attachments/snapshots'
+import { workflowRepository } from '../workflows/repository'
 import { openStore, type PlatformStore } from '../store'
 
 const sha = (text: string) => createHash('sha256').update(text).digest('hex')
@@ -150,6 +151,29 @@ describe('IPC handlers', () => {
     } finally {
       store.close()
     }
+  })
+
+  it('recovers interrupted workflows on the first global history request without repeating a step', async () => {
+    const store = openStore(':memory:', { homeDir: tmpdir() })
+    try {
+      const repo = workflowRepository(store.db)
+      const create = (name: string) => repo.start(repo.save({ name,
+        steps: [{ id: 'review', kind: 'review', name: 'Check input' }] }), 'Original input')
+      const stale = create('Order report')
+      const waiting = create('Team review')
+      repo.persist({ ...waiting, status: 'waiting' })
+      const runAutomated = vi.fn()
+      const api = buildHandlers({ store, bus: { emit: vi.fn() }, runtime: { runAutomated } } as unknown as Services, () => null)
+      await api['activity:list']({ limit: 4 })
+      expect(repo.run(stale.id).status).toBe('running')
+      const page = await api['activity:list']({ includeWorkflowRuns: true, status: 'attention' })
+      expect(page.records.find(row => row.id === stale.id)?.state).toBe('interrupted')
+      expect(page.records.find(row => row.id === waiting.id)?.state).toBe('waiting')
+      const working = create('In progress')
+      const current = await api['activity:list']({ kind: 'workflow', status: 'active' })
+      expect(current.records.map(row => row.id)).toEqual([working.id])
+      expect(runAutomated).not.toHaveBeenCalled()
+    } finally { store.close() }
   })
 
   it('pass errors to the renderer as plain messages', async () => {

@@ -63,6 +63,8 @@ The **Dashboard** can show fai’s open work briefs alongside saved client chart
 
 **Activity** shows stored work briefs, model turns, tool actions, assignments and routine runs. Filter by type, recorded status, tag or search text. **Open chat** takes you to the related conversation to review or stop current work.
 
+In **Threads → Task activity**, choose **Workflow runs**. Use **Review run** to inspect a waiting step or **Open run** to see its recorded result. Opening a run never starts it again. Check the saved name, version and short run reference. Each workflow keeps its latest 30 runs, including step tests. Deleting it removes those runs. Workflow runs appear only in global activity and do not have tags or pull request links.
+
 Cancelled work and unknown outcomes remain visible after reopening. An unknown outcome needs review before retrying the action. **Load older activity** pauses automatic refresh so older records stay in place; **Refresh** returns to the latest activity.
 
 Use **Manage tags** to create, rename, recolor or delete local tags. Use **Edit tags & links** on an activity to apply tags and add pull request references. Each reference can include an HTTPS URL, title, number and status. Status is maintained manually; faibots does not query the repository. Opening a reference opens its website.
