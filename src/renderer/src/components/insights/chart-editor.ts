@@ -15,6 +15,20 @@ export function draftChart(chart?: ChartCard): ChartDraft {
     rows: chart.points.map((p,i) => ({ label: p.label, cells: series.map(s => s.values[i] == null ? '' : String(s.values[i])) })) }
 }
 
+/** Keep the import receipt through presentation changes, never after replacing the data. */
+export function sameChartData(source: ChartCard, draft: ChartDraft): boolean {
+  const original = draftChart(source)
+  return original.names.length === draft.names.length && original.rows.length === draft.rows.length &&
+    original.names.every((name, i) => name === draft.names[i]!.trim()) &&
+    original.rows.every(({ label, cells }, i) => {
+      const row = draft.rows[i]!
+      return row.label.trim() === label && cells.every((value, col) => {
+        const input = row.cells[col]?.trim()
+        return value === (input ? String(Number(input)) : '')
+      })
+    })
+}
+
 export function readChart(draft: ChartDraft, unit: string): ChartCard {
   const values = draft.names.map((_name,col) => draft.rows.map((row,i) => {
     const cell = (row.cells[col] ?? '').trim()

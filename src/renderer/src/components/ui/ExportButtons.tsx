@@ -5,7 +5,7 @@ import type { FileFormat } from '../../lib/office/download'
 import { errorMessage } from '../../lib/bridge'
 import { Button } from './Button'
 
-export function ExportButtons({ source, disabled, preferred }: { source: () => string | DashboardReport; disabled?: boolean; preferred?: FileFormat }) {
+export function ExportButtons({ source, disabled, preferred }: { source: () => string | DashboardReport | Promise<DashboardReport>; disabled?: boolean; preferred?: FileFormat }) {
   const [pending, setPending] = useState<FileFormat>()
   const [status, setStatus] = useState<{ text: string; error?: boolean }>()
   const active = useRef<AbortController | null>(null)
@@ -18,7 +18,8 @@ export function ExportButtons({ source, disabled, preferred }: { source: () => s
     setPending(format)
     setStatus({ text: 'Preparing ' + name + ' on this computer…' })
     try {
-      const snapshot = source()
+      const snapshot = await source()
+      if (job.signal.aborted) return
       const { downloadDocument } = await import('../../lib/office/download')
       if (job.signal.aborted) return
       await downloadDocument(format, snapshot, job.signal)

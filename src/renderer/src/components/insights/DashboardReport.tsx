@@ -10,6 +10,7 @@ import { Dialog } from '../ui/Dialog'
 import { ExportButtons } from '../ui/ExportButtons'
 import { Field, TextArea, TextInput } from '../ui/Field'
 import { reportHtml } from './report-html'
+import { checkDraftCharts } from './reviewed-charts'
 
 function ReportPreview({ report }: { report: DashboardReport }) {
   const html = useMemo(() => reportHtml(report), [report])
@@ -57,13 +58,17 @@ export function PublishReportDialog({ cards, onClose, onPublished }: {
   const [createdAt] = useState(() => Date.now())
   const included = useMemo(() => available.filter(c => selected.includes(c.id)), [available, selected])
   const draftPreview = useMemo<DashboardReport>(() => ({ id:'preview', title:title.trim() || 'Untitled report', summary:summary.trim(),
-    cards:included, createdAt, cardCount:included.length }), [title, summary, included, createdAt])
+    cards:included.map(({ title, updatedAt, content, linkedSource }) => ({
+      title, updatedAt, content, ...(linkedSource?.error ? { sourceUnavailable: true as const } : {})
+    })), createdAt, cardCount:included.length }), [title, summary, included, createdAt])
   const preview = useDebounced(draftPreview, 300)
   async function publish() {
     if (busy || !included.length || !title.trim()) return
     setBusy(true); setError('')
     try {
-      const saved = await invoke('reports:publish',{requestId,title:title.trim(),summary:summary.trim(),cards:included.map(({id,updatedAt}) => ({id,updatedAt}))})
+      const useLastSaved = included.filter(c => c.linkedSource?.error).map(c => c.id)
+      const saved = await invoke('reports:publish',{requestId,title:title.trim(),summary:summary.trim(),cards:included.map(({id,updatedAt}) => ({id,updatedAt})),
+        ...(useLastSaved.length ? { useLastSaved } : {})})
       onPublished(saved.id)
     } catch (err) { setError(errorMessage(err)); setBusy(false) }
   }
@@ -77,9 +82,15 @@ export function PublishReportDialog({ cards, onClose, onPublished }: {
         <div className="max-h-36 overflow-auto rounded-control border border-line">{available.map(card => <label className="flex items-center gap-2 px-3 py-1.5 text-ui hover:bg-hover" key={card.id}>
           <input type="checkbox" checked={selected.includes(card.id)} disabled={!selected.includes(card.id) && included.length >= 24}
             onChange={e => setSelected(e.target.checked ? [...selected,card.id] : selected.filter(id => id !== card.id))} />
-          <span className="min-w-0 break-words">{card.title}</span></label>)}</div></fieldset>
+          <span className="min-w-0 break-words">{card.title}{card.linkedSource?.error && <span className="text-warn-fg"> · Refresh failed</span>}</span></label>)}</div></fieldset>
       {included.length > 0 && <>
-        <ExportButtons source={() => draftPreview} disabled={busy} />
+        {included.some(c => c.linkedSource?.error) && <p role="status" className="text-ui text-warn-fg">
+          A linked file could not refresh. The report will flag its last saved values. You can uncheck that chart or cancel and refresh it first.
+        </p>}
+        <ExportButtons source={async () => {
+          await checkDraftCharts(included)
+          return draftPreview
+        }} disabled={busy} />
         <ReportPreview report={preview} />
       </>}
       {error && <p role="alert" className="text-ui text-danger-fg">{error}</p>}

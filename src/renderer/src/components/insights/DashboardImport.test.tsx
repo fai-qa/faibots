@@ -54,6 +54,19 @@ it('loads the fictional Doha sample, recalculates with the editable filter, and 
   })
 })
 
+it('does not carry a private filename into the title of a different import', async () => {
+  await withImporter(async click => {
+    invoke.mockResolvedValueOnce({ token: 'prior', filename: 'PrivateClient.csv', text: 'A,B\nx,1' })
+    await click('Link a CSV file')
+    await click('Change file')
+    invoke.mockResolvedValueOnce({ token: 'new', filename: 'Monthly.csv', text: 'A,B\ny,2' })
+    await click('Link a CSV file')
+    await click('Publish to dashboard')
+    expect(invoke).toHaveBeenLastCalledWith('dashboard:add-linked', expect.objectContaining({ token: 'new', title: 'Monthly' }))
+    expect(JSON.stringify(invoke.mock.calls.at(-1))).not.toContain('PrivateClient')
+  })
+})
+
 it('uses an explicit local-file grant and sends just its mapping when publishing the linked chart', async () => {
   await withImporter(async (click, close) => {
     invoke.mockResolvedValueOnce(null)

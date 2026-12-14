@@ -40,7 +40,8 @@ function mapHeaders(recipe: Recipe, table: CsvTable): ImportMapping {
 
 function chartFromCsv(table: CsvTable, recipe: Recipe, filename: string, previous?: Chart): Chart {
   const mapping = mapHeaders(recipe, table)
-  const { chart, matched } = transformCsv(table, mapping)
+  const data = transformCsv(table, mapping)
+  const { chart } = data
   if (previous) {
     // Preserve published category order for returning labels. New labels follow in source order.
     const index = new Map(chart.points.map((point, i) => [point.label, i] as const))
@@ -53,7 +54,7 @@ function chartFromCsv(table: CsvTable, recipe: Recipe, filename: string, previou
     chart.points = order.map(i => chart.points[i]!)
     if (chart.series) chart.series = chart.series.map(series => ({ ...series, values: order.map(i => series.values[i]!) }))
   }
-  return { ...chart, ...(recipe.unit && { unit: recipe.unit }), importInfo: importProvenance(table, mapping, matched, filename, recipe.includeFilterValues) }
+  return { ...chart, ...(recipe.unit && { unit: recipe.unit }), importInfo: importProvenance(table, mapping, data, filename, recipe.includeFilterValues) }
 }
 
 interface Preview { path: string; digest: string; expires: number; busy?: boolean; published?: { signature: string; id: string } }
@@ -72,9 +73,9 @@ export function linkedCsvHandlers(db: Db, bus: EventBus, choose: () => Promise<s
     let issue: string | undefined
     try {
       const file = await readLocalCsv(str(source.path))
-      if (file.digest !== source.digest) {
+      const current = JSON.parse(str(source.content)) as Chart
+      if (file.digest !== source.digest || !current.importInfo?.observations) {
         const recipe = recipeSchema.parse(JSON.parse(str(source.recipe)))
-        const current = JSON.parse(str(source.content)) as Chart
         const chart = chartFromCsv(parseCsv(file.text), recipe, str(source.filename), current)
         const fields = cardFields.parse({ title: str(source.title), content: chart })
         change = { digest: file.digest, content: JSON.stringify(fields.content) }

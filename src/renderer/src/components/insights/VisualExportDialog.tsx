@@ -6,12 +6,15 @@ import { Button, IconButton } from '../ui/Button'
 import { Dialog } from '../ui/Dialog'
 import { Field, TextArea, TextInput } from '../ui/Field'
 import { ChartComposer } from './ChartComposer'
-import { draftChart, readChart } from './chart-editor'
+import { draftChart, readChart, sameChartData } from './chart-editor'
+import { coverageNote } from './chart-model'
+import type { DashboardCard } from '@shared/dashboard'
+import { checkDraftCharts } from './reviewed-charts'
 import { chartFromTable, type VisualFormat } from './visual-data'
 import { downloadVisual, imageSource } from './visual-download'
 import { renderVisual, type Artwork, type DiagramStep, type DiagramStyle } from './visual-svg'
 
-export interface ChartSource { title: string; chart: ChartCard }
+export interface ChartSource { title: string; chart: ChartCard; link?: Pick<DashboardCard, 'id' | 'updatedAt' | 'linkedSource'> }
 const chartExample: ChartSource = {
   title: 'Orders by region',
   chart: { kind: 'chart', seriesName: 'Orders', points: [
@@ -75,15 +78,18 @@ export function VisualExportDialog({ source, start, onClose }: { source?: ChartS
   const [feedback, setFeedback] = useState<{ art: Artwork; notice?: string; error?: string }>()
   const isChart = mode === 'chart'
   const title = isChart ? chartTitle : diagramTitle
+  const unchanged = isChart && source && sameChartData(source.chart, draft)
+  const coverage = unchanged ? coverageNote(source.chart) : ''
   const caption = isChart ? chartNote : diagramNote
   const preview = useMemo(() => {
     try {
       const art = mode === 'chart'
-        ? renderVisual({ title, caption, chart: readChart(draft, unit) })
+        ? renderVisual({ title, caption, chart: { ...readChart(draft, unit), importInfo: unchanged ? source.chart.importInfo : undefined },
+          sourceUnavailable: unchanged && !!source.link?.linkedSource?.error })
         : renderVisual({ title, caption, diagram: mode, steps })
       return { art, url: imageSource(art) }
     } catch (err) { return { issue: err instanceof Error ? err.message : 'Check the data.' } }
-  }, [mode, title, caption, draft, unit, steps])
+  }, [mode, title, caption, draft, unit, steps, source, unchanged])
   const pasting = isChart && paste !== undefined
   // Download completion can arrive after an edit. Show it only for the exact preview that started it.
   const current = feedback?.art === preview.art && !pasting ? feedback : undefined
@@ -100,6 +106,7 @@ export function VisualExportDialog({ source, start, onClose }: { source?: ChartS
     setFeedback(undefined)
     setBusy(format)
     try {
+      if (unchanged && source.link) await checkDraftCharts([source.link])
       const file = await downloadVisual(art, format)
       setFeedback({ art, notice: 'Download requested for ' + file })
     } catch (err) {
@@ -160,6 +167,9 @@ export function VisualExportDialog({ source, start, onClose }: { source?: ChartS
         {!large && <div className="space-y-1 text-[12.5px] leading-relaxed text-fg-2">
           <p>PNG at 3200 × 1800 pixels or scalable SVG. Word and PowerPoint include the visual as a picture.</p>
           <p>{isChart && source ? 'The figures are a snapshot from when you opened this editor.' : 'Replace the example with your own details.'} SVG and Office include the full data in accessible text.</p>
+          {unchanged && source.link?.linkedSource?.error && <p role="status" className="text-warn-fg">Refresh failed. The chart uses the last saved values.</p>}
+          {coverage && <p role="status" className="break-words text-warn-fg">{coverage}</p>}
+          {isChart && source?.chart.importInfo && !unchanged && <p role="status" className="text-warn-fg">This edited copy no longer uses the original CSV source details.</p>}
         </div>}
       </div>
     </div>

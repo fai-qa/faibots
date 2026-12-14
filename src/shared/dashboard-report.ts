@@ -12,7 +12,10 @@ export interface ReportCard {
   title: string
   updatedAt: number
   content: Exclude<DashboardContent, { kind: 'live' }>
+  sourceUnavailable?: true
 }
+
+export const LAST_SAVED_NOTE = 'Refresh failed. This chart uses the last saved values.'
 
 export interface DashboardReport extends ReportSummary {
   cards: ReportCard[]
@@ -24,6 +27,7 @@ export interface ReportInvoke {
   'reports:publish': { req: {
     requestId: string; title: string; summary: string
     cards: { id: string; updatedAt: number }[]
+    useLastSaved?: string[]
   }; res: ReportSummary }
   'reports:remove': { req: { id: string }; res: void }
 }
