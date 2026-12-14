@@ -4,6 +4,7 @@ import type { Bot, Project } from '@shared/domain'
 import type { Workflow } from '@shared/workflows'
 import { chartStyles, documentFormats, visualModes } from '../lib/output-options'
 import { useUi } from '../store/ui'
+import { seedMockData } from '../lib/mock-seed'
 import { filterWithin } from '../components/composer/ActionMenu'
 import { workspaceLinks } from '../components/workspace/navigation'
 import { composerCommands, type ComposerCommands } from './composer'
@@ -16,7 +17,8 @@ function workspace(): ComposerCommands {
   const lead = { id: 'l', name: 'fai' } as Bot
   return { bots: new Map([[lead.id, lead]]), lead,
     full: false, attach: vi.fn(), capture: vi.fn(), visual: vi.fn(), insert: vi.fn(), onShare: vi.fn(),
-    projects: [], workflows: { state: 'ready', items: [] }, refresh: vi.fn() }
+    projects: [], workflows: { state: 'ready', items: [] }, refresh: vi.fn(),
+    providers: [], settings: null, connections: [], plugins: { state: 'ready', items: [] }, refreshPlugins: vi.fn() }
 }
 
 function workflow(name: string, revision: number): Workflow {
@@ -34,6 +36,33 @@ describe('application command registration', () => {
     expect(run).toHaveBeenCalledOnce()
     expect(() => commandIndex('x', [register, register])).toThrow(/duplicate/i)
     expect(() => commandIndex('x', [register, label => [{ ...register(label)[0]!, id: 'second' }]])).toThrow(/shortcut/)
+  })
+
+  it('routes current connection and bundle names by identity and retires stale choices', () => {
+    const ctx = workspace()
+    const [row] = seedMockData(1).mcp
+    const first = crypto.randomUUID(), second = crypto.randomUUID()
+    const label = 'Inventory ' + first.slice(-6)
+    for (const id of [first, second]) {
+      ctx.connections.push({ server: { ...row!.server, id, name: label, enabled: false }, status: { state: 'stopped' } })
+      ctx.plugins.items.push({ id, name: label, version: '1', active: false, description: 'Sample', resources: [] })
+    }
+    const get = (group: string) => matchingCommands(composerCommands(ctx), label, group)
+    const connections = get('apps')
+    expect(connections).toHaveLength(2)
+    expect(connections[0]?.badge).not.toEqual(connections[1]?.badge)
+    connections[1]!.run?.()
+    expect(useUi.getState().route).toEqual({ kind: 'marketplace', serverId: second })
+    const plugins = get('bundles')
+    expect(plugins).toHaveLength(2)
+    expect(plugins[0]?.detail).toContain(first)
+    plugins[0]!.run?.()
+    expect(useUi.getState().route).toEqual({ kind: 'marketplace', pluginId: first })
+    ctx.plugins.items.shift()
+    ctx.connections[0]!.server.name = 'Changed'
+    expect(get('apps').map(item => item.id)).toEqual(['connection:' + second])
+    expect(get('bundles').map(item => item.id)).toEqual(['bundle:' + second])
+    expect(ctx.insert).not.toHaveBeenCalled()
   })
 
   it('uses workspace destinations and live stable identifiers even with duplicate labels and a command-like name', () => {

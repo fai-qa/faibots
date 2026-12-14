@@ -8,9 +8,7 @@ import { Button } from '../ui/Button'
 import { Field, TextArea } from '../ui/Field'
 import { recordedInput } from './run-input'
 import { WorkflowTrigger } from './WorkflowTrigger'
-import { requiredPath, workflowToolIssue } from '@shared/workflow-access'
-import { availabilityIssue } from '@shared/bot-availability'
-import { modelSetupIssue } from '../../lib/providers'
+import { workflowParticipants } from '../../lib/workflow-participants'
 import { useData } from '../../store/data'
 
 const LABELS = { running: 'Running', waiting: 'Awaiting review', cancelling: 'Stopping', completed: 'Completed',
@@ -88,18 +86,7 @@ export function WorkflowRuns({ workflow, changed, panel, testStepId, openRunId, 
   const connections = useData(s => s.mcp)
   const settings = useData(s => s.settings)
   const steps = testStep ? [testStep] : workflow.steps
-  const required = requiredPath(steps)
-  const participants = steps.flatMap(step => {
-    if (step.kind !== 'task') return []
-    const bot = bots.get(step.botId)
-    const provider = providers.find(item => item.id === bot?.model.providerId)
-    const tool = step.requiredTool
-    const issue = availabilityIssue(bot) ?? modelSetupIssue(bot?.model, providers)?.message ??
-      (bot && tool && workflowToolIssue(tool, bot, settings, connections))
-    const model = bot?.model.modelId || provider?.defaultModelId
-    const route = [model, provider?.label].filter(Boolean).join(' · ')
-    return [{ step, bot, route, tool, issue, mandatory: required.has(step.id) }]
-  })
+  const participants = workflowParticipants(steps, { bots, providers, settings, connections })
   const startBlocked = reviewRequired || workflow.paused || !history.data || !!history.error || !!active || busy ||
     (!!testStepId && !testStep) || participants.some(p => p.mandatory && !!p.issue)
   useEffect(() => on('workflows:runs-changed', history.reload), [history.reload])

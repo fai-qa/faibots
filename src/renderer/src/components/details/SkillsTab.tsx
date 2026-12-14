@@ -44,16 +44,17 @@ function SkillName({ skill, shared, nameClass }: { skill: Skill; shared: boolean
   )
 }
 
-export function SkillsTab({ bot }: { bot: Bot }) {
+export function SkillsTab({ bot, focusId }: { bot: Bot; focusId?: Id }) {
   const version = useData((s) => s.versions.skills)
   const usable = useAsync(() => invoke('skills:list', { botId: bot.id }), [bot.id, version, bot.skillIds.join(',')])
   const all = useAsync(() => invoke('skills:list', {}), [version])
   const [editing, setEditing] = useState<Id | null | 'new'>(null)
   const [importing, setImporting] = useState(false)
 
-  const list = usable.data ?? []
+  const shown = (skill: Skill) => !focusId || skill.id === focusId
+  const list = (usable.data ?? []).filter(shown)
   const usableIds = new Set(list.map((s) => s.id))
-  const library = (all.data ?? []).filter((s) => !usableIds.has(s.id) && s.source !== 'bot')
+  const library = (all.data ?? []).filter((s) => shown(s) && !usableIds.has(s.id) && s.source !== 'bot')
   const sharedNames = namesSharedBy([...list, ...library])
 
   const assign = (id: Id) => {
@@ -97,8 +98,15 @@ export function SkillsTab({ bot }: { bot: Bot }) {
     }
   }
 
+  if (focusId && !editing && (usable.loading || all.loading)) return <p role="status">Checking assignment…</p>
+  if (focusId && !editing && (usable.error || all.error)) return <div role="alert" className="space-y-2">
+    <p>Couldn’t check this skill.</p>
+    <Button size="sm" onClick={() => { usable.reload(); all.reload() }}>Retry</Button>
+  </div>
+  if (focusId && !editing && !list.length && !library.length) return <p role="status" className="text-ui">This skill is no longer available. Return to the results to choose another.</p>
   return (
     <div className="space-y-6 p-4">
+      {(!focusId || list.length > 0) &&
       <section>
         <div className="mb-2 flex items-center gap-2">
           <h3 className="flex-1 text-[13px] font-semibold text-fg">
@@ -106,7 +114,7 @@ export function SkillsTab({ bot }: { bot: Bot }) {
           </h3>
           {(usable.loading || importing) && <Spinner size={12} className="text-fg-4" />}
         </div>
-        <div className="mb-3 flex gap-2">
+        {!focusId && <div className="mb-3 flex flex-wrap gap-2">
           <Button size="sm" variant="primary" icon={Plus} onClick={() => setEditing('new')}>
             New skill
           </Button>
@@ -116,7 +124,7 @@ export function SkillsTab({ bot }: { bot: Bot }) {
           <Button size="sm" icon={FolderUp} onClick={() => void importSkills(true)} disabled={importing} title="A skill folder with SKILL.md, or a folder of skills">
             Import folder
           </Button>
-        </div>
+        </div>}
         {list.length === 0 && !usable.loading ? (
           <EmptyState icon={BookOpen} title="No skills yet">
             Create one, import a SKILL.md, or ask {bot.name} to write one for you.
@@ -142,12 +150,14 @@ export function SkillsTab({ bot }: { bot: Bot }) {
             ))}
           </ul>
         )}
-      </section>
+      </section>}
 
       {library.length > 0 && (
         <section>
           <h3 className="mb-1 text-[13px] font-semibold text-fg">Add from your library</h3>
-          <p className="mb-2 text-[12px] text-fg-3">Skills from your library and from ~/.claude, ~/.codex and ~/.agents.</p>
+          <p className="mb-2 text-[12px] text-fg-3">{focusId
+            ? 'Open the skill to review its instructions. Adding it lets this bot read the instructions and supporting files. Tool permissions still apply.'
+            : 'Skills from your library and from ~/.claude, ~/.codex and ~/.agents.'}</p>
           <ul className="divide-y divide-line-soft rounded-xl border border-line-soft">
             {library.map((s) => (
               <li key={s.id} className="flex items-start gap-2.5 px-3 py-2.5">
@@ -156,7 +166,7 @@ export function SkillsTab({ bot }: { bot: Bot }) {
                   <span className="mt-0.5 line-clamp-2 block text-[12px] text-fg-3">{s.description}</span>
                 </button>
                 <Button size="sm" icon={Plus} onClick={() => assign(s.id)}>
-                  Add
+                  {focusId ? 'Assign skill' : 'Add'}
                 </Button>
               </li>
             ))}

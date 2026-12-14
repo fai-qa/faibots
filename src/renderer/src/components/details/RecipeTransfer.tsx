@@ -6,6 +6,7 @@ import { MAX_RECIPE_BYTES, type RecipePreview, type RecipeTransferOptions } from
 import { errorMessage, invoke } from '../../lib/bridge'
 import { describeSchedule } from '@shared/routines'
 import { openBot } from '../../store/actions'
+import { plural } from '../../lib/format'
 import { toast } from '../../store/ui'
 import { Button } from '../ui/Button'
 import { Dialog } from '../ui/Dialog'
@@ -87,7 +88,7 @@ export function RecipeExportDialog({ bot, onClose }: { bot: Bot; onClose: () => 
       <p className="text-[12.5px] text-fg-3">Keys, provider accounts, connector configuration, webhook tokens and run/chat history are excluded. Review free text for personal information, absolute file paths and machine-specific commands before sharing.</p>
       {error && <p role="alert" className="text-[12px] text-danger-fg">{error}</p>}
       {recipe && recipe.version >= 2 && <p className="text-[12.5px] text-fg-3">This bot file includes calendar schedules. For faibots 1.0.2, clear Include routine definitions before exporting.</p>}
-      {recipe && <><p className="text-[12.5px]">{recipe.skills.length} skills · {recipe.memory.length} memory entries · {recipe.mcpServers.length} named connectors · {recipe.routines?.length ?? 0} routine definitions</p><RecipeContents recipe={recipe} /></>}
+      {recipe && <><p className="text-[12.5px]">{plural(recipe.skills.length, 'skill')} · {plural(recipe.memory.length, 'memory entry', 'memory entries')} · {plural(recipe.mcpServers.length, 'named connector')} · {plural(recipe.routines?.length ?? 0, 'routine definition')}</p><RecipeContents recipe={recipe} /></>}
     </div>
   </Dialog>
 }
@@ -179,12 +180,12 @@ export function RecipeImportDialog({ onClose, onImported, marketplace, closing, 
     description="Review this bot’s instructions and access before adding it to your workspace. Its first task starts when you send a message."
     footer={<><Button onClick={close} disabled={busy}>Cancel</Button><Button icon={Upload} variant="primary" disabled={!canCreate} onClick={() => void importRecipe()}>{busy ? 'Working…' : duplicate ? 'Create copy' : 'Create bot'}</Button></>}>
     <div className="space-y-4">
-      {marketplace ? <p className="text-[12.5px] text-fg-3">{marketplace.entry.name} · by {marketplace.entry.creator} · version {marketplace.entry.version}. Bundled with this app. Open Profile to check or choose a model before chatting.</p> : <Field label="Bot file" hint="Choose a faibots bot file (.json), up to 5 MB."><input type="file" accept=".json,application/json" disabled={busy} onChange={e => void chooseFile(e.target.files?.[0])} className="block w-full text-[12.5px]" /></Field>}
+      {marketplace ? <p className="text-[12.5px] text-fg-3">{marketplace.entry.name !== preview?.recipe.profile.name && marketplace.entry.name + ' · '}By {marketplace.entry.creator} · version {marketplace.entry.version}. Bundled with this app. Open Profile to check or choose a model before chatting.</p> : <Field label="Bot file" hint="Choose a faibots bot file (.json), up to 5 MB."><input type="file" accept=".json,application/json" disabled={busy} onChange={e => void chooseFile(e.target.files?.[0])} className="block w-full text-[12.5px]" /></Field>}
       {error && <p role="alert" className="text-[12px] text-danger-fg">{error}</p>}
       {error && preview && <Button size="sm" disabled={busy} onClick={() => void refreshConnections()}>Refresh review</Button>}
       {externalError && <p role="alert" className="text-[12px] text-danger-fg">{externalError}</p>}
       {preview && <>
-        <div><h3 className="font-semibold">{preview.recipe.profile.name}</h3><p className="text-[12.5px] text-fg-3">{preview.recipe.skills.length} skills · {preview.memory.profile + preview.memory.log} optional memory entries</p></div>
+        <div><h3 className="font-semibold" dir="auto">{preview.recipe.profile.name}</h3><p className="text-[12.5px] text-fg-3">{plural(preview.recipe.skills.length, 'skill')} · {plural(preview.memory.profile + preview.memory.log, 'optional memory entry', 'optional memory entries')}</p></div>
         {preview.guidance && <section className="space-y-1 text-ui">
           <p lang="ar" dir="rtl" className="text-fg-2">{preview.guidance.taskAr}</p>
           <h3 className="font-medium">What to bring</h3>

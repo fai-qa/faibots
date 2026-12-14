@@ -1,5 +1,16 @@
 import { DIRECT_APPS } from '@shared/direct-apps'
 import type { McpServerConfig } from '@shared/domain'
+import type { McpRow } from '../store/data'
+
+export function connectionStatus(row: McpRow): string {
+  if (!row.server.enabled) return 'Disabled'
+  switch (row.status.state) {
+    case 'ready': return 'Connected'
+    case 'starting': return 'Connecting'
+    case 'error': return 'Check setup'
+    default: return 'Enabled'
+  }
+}
 
 export const APP_CATEGORIES = ['All apps', 'Communication', 'Documents', 'Design', 'Planning', 'Development', 'Web'] as const
 export type AppCategory = typeof APP_CATEGORIES[number]

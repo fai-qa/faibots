@@ -1,8 +1,9 @@
-import { Folder, FolderPlus, MessageSquarePlus, PanelLeft, PanelRight, Plus, RefreshCw, Settings, Workflow } from 'lucide-react'
-import { availabilityIssue } from '@shared/bot-availability'
+import { Folder, FolderPlus, MessageSquarePlus, Package, PanelLeft, PanelRight, Plug, Plus, RefreshCw, Settings, Workflow } from 'lucide-react'
+import { workflowSetupIssue } from '../lib/workflow-participants'
 import { SETTINGS_SECTIONS } from '../components/settings/sections'
 import { workspaceLinks } from '../components/workspace/navigation'
 import { modKey } from '../lib/format'
+import { connectionStatus } from '../lib/app-catalog'
 import { navigate, openSettings, useUi, type WorkspacePage } from '../store/ui'
 import type { Action, Command } from './registry'
 import type { CommandResources } from './useCommandResources'
@@ -21,13 +22,14 @@ const hints: Partial<Record<WorkspacePage, string>> = {
   help: 'Read the guide and learn shortcuts'
 }
 
-function workflowActions({ workflows, bots, refresh }: CommandResources): Action[] {
+function workflowActions(resources: CommandResources): Action[] {
+  const { workflows, bots, refresh } = resources
   if (workflows.state === 'error') return [{
     id: 'workflow-retry', title: 'Retry loading workflows', detail: 'Refresh the list in this workspace', icon: RefreshCw, run: refresh, keepOpen: true
   }]
   const rows: Action[] = workflows.items.map(flow => {
     const required = flow.steps.flatMap(step => step.kind === 'task' ? [step] : [])
-    const problem = required.map(step => availabilityIssue(bots.get(step.botId))).find(Boolean)
+    const problem = workflowSetupIssue(flow.steps, resources)
     const count = required.filter(step => step.requiredTool).length
     const duplicate = workflows.items.some(other => other.id !== flow.id && flow.name === other.name && flow.folder === other.folder)
     return {
@@ -42,6 +44,33 @@ function workflowActions({ workflows, bots, refresh }: CommandResources): Action
     }
   })
   return rows
+}
+
+function marketplaceCommands({ connections, plugins, refreshPlugins }: CommandResources): Command[] {
+  const apps: Action[] = connections.map(row => {
+    const { id, name } = row.server
+    const duplicate = connections.some(other => other.server.id !== id && other.server.name === name)
+    return {
+      id: 'connection:' + id, title: name, icon: Plug, keywords: 'connector connection app اتصال',
+      detail: 'Review tools and access for this connection', badge: connectionStatus(row) + (duplicate ? ' · ' + id.slice(-6) : ''),
+      run: () => navigate({ kind: 'marketplace', serverId: id })
+    }
+  })
+  apps.push({ id: 'apps-all', title: 'Browse apps', detail: 'Find setup guides and saved connections', icon: Plug,
+    run: () => navigate({ kind: 'marketplace', browse: 'Apps' }) })
+  const bundles: Action[] = plugins.items.map(plugin => ({
+    id: 'bundle:' + plugin.id, title: plugin.name, icon: Package, badge: 'Bundle · v' + plugin.version,
+    detail: plugin.id + ' · Review skills and connector settings', keywords: 'plugin ' + plugin.resources.map(item => item.name).join(' '),
+    run: () => navigate({ kind: 'marketplace', pluginId: plugin.id })
+  }))
+  if (plugins.state === 'error') bundles.push({ id: 'bundles-retry', title: 'Retry loading bundles',
+    detail: 'Open Skills & plugins in Settings if recovery is needed', icon: RefreshCw, run: refreshPlugins, keepOpen: true })
+  bundles.push({ id: 'bundles-all', title: 'Browse plugins', detail: 'Review or import a bundle', icon: Package,
+    run: () => navigate({ kind: 'marketplace', browse: 'Plugins' }) })
+  return [
+    { id: 'apps', slug: 'apps', title: 'Apps and connections', detail: 'Choose a connection to review or set up an app', icon: Plug, keywords: 'تطبيقات اتصالات', children: apps },
+    { id: 'bundles', slug: 'bundles', title: 'Plugin bundles', detail: 'Find installed bundles and their resources', icon: Package, keywords: 'إضافات', children: bundles }
+  ]
 }
 
 /** Ctrl+K and the composer share workspace, project, workflow and settings destinations. */
@@ -94,5 +123,5 @@ export function navigationCommands(resources: CommandResources): Command[] {
     detail: 'Show or hide bot information', run: () => useUi.setState(s => ({ detailsOpen: !s.detailsOpen })) },
   { id: 'a:sidebar', slug: 'sidebar', title: 'Toggle compact sidebar', hint: modKey + 'B', icon: PanelLeft,
     detail: 'Change how much space the sidebar uses', run: () => useUi.setState(s => ({ compactSidebar: !s.compactSidebar })) })
-  return items
+  return [...items, ...marketplaceCommands(resources)]
 }

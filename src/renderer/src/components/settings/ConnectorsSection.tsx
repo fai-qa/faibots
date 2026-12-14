@@ -3,13 +3,13 @@
 import clsx from 'clsx'
 import { directAppFor } from '@shared/direct-apps'
 import { AppBrandIcon } from '../ui/AppBrandIcon'
-import { ChevronDown, ChevronRight, Download, Pencil, Plug, Plus, RefreshCw, Trash } from 'lucide-react'
+import { ArrowLeft, ChevronDown, ChevronRight, Download, Pencil, Plug, Plus, RefreshCw, Trash } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { McpServerConfig } from '@shared/domain'
 import type { McpImportSource } from '@shared/ipc'
 import { invoke } from '../../lib/bridge'
 import { safeConnectionLabel, isComposioConnection } from '../../lib/app-catalog'
-import { AppsDirectory, ConnectionSignIn } from './AppsDirectory'
+import { AppsDirectory, BundleActivation, ConnectionSignIn, SavedSignIn } from './AppsDirectory'
 import { useData, type McpRow } from '../../store/data'
 import { confirmDialog, toast } from '../../store/ui'
 import { attempt, refreshMcp, reportError, run } from '../../store/actions'
@@ -37,10 +37,16 @@ async function saveServer(server: McpServerConfig, patch: Partial<McpServerConfi
   await refreshMcp()
 }
 
-export function ConnectorsSection() {
+type ConnectionView = { tab: 'discover' | 'connected' | 'advanced'; id?: string }
+
+export function ConnectorsSection({ initialAppId, initialServerId, deferSignIn = false }: { initialAppId?: string; initialServerId?: string; deferSignIn?: boolean }) {
   const rows = useData((s) => s.mcp)
+  const status = useData(s => s.status)
   const [editing, setEditing] = useState<McpServerConfig | 'new' | null>(null)
-  const [view, setView] = useState<'discover' | 'connected' | 'advanced'>('discover')
+  const [view, setView] = useState<ConnectionView>(initialServerId !== undefined
+    ? { tab: 'connected', id: initialServerId }
+    : { tab: 'discover', id: initialAppId })
+  const visible = view.id === undefined ? rows : rows.filter(row => row.server.id === view.id)
   const [importing, setImporting] = useState<string | null>(null)
 
   const importFrom = async (source: Exclude<McpImportSource, 'json'>, label: string) => {
@@ -59,10 +65,10 @@ export function ConnectorsSection() {
   return (
     <div className="max-w-[760px]">
       <div role="group" aria-label="Connection views" className="mb-6 flex flex-wrap gap-1 border-b border-line-soft pb-2">
-        {([{ id: 'discover', label: 'Discover apps' }, { id: 'connected', label: `Your connections (${rows.length})` }, { id: 'advanced', label: 'Add MCP server' }] as const).map((tab) => <button type="button" key={tab.id} aria-pressed={view === tab.id} onClick={() => setView(tab.id)} className={clsx('min-h-10 rounded-lg px-3 text-[12.5px]', view === tab.id ? 'bg-active font-semibold text-fg' : 'text-fg-3 hover:bg-hover hover:text-fg')}>{tab.label}</button>)}
+        {([{ id: 'discover', label: 'Discover apps' }, { id: 'connected', label: `Your connections (${rows.length})` }, { id: 'advanced', label: 'Add MCP server' }] as const).map((tab) => <button type="button" key={tab.id} aria-pressed={view.tab === tab.id} onClick={() => setView({ tab: tab.id })} className={clsx('min-h-10 rounded-lg px-3 text-[12.5px]', view.tab === tab.id ? 'bg-active font-semibold text-fg' : 'text-fg-3 hover:bg-hover hover:text-fg')}>{tab.label}</button>)}
       </div>
-      {view === 'discover' && <AppsDirectory onManage={() => setView('connected')} />}
-      {view === 'advanced' && <section aria-label="Advanced connection setup" className="space-y-4">
+      {view.tab === 'discover' && <AppsDirectory key={view.id} initialAppId={view.id} deferSignIn={deferSignIn} onManage={id => setView({ tab: 'connected', id })} />}
+      {view.tab === 'advanced' && <section aria-label="Advanced connection setup" className="space-y-4">
       <div><h3 className="text-[16px] font-semibold">Connect an MCP server</h3><p className="mt-2 text-[13px] leading-relaxed text-fg-3">For a connection your team provides, use its MCP server details or import configuration from another app on this computer. Review its command, address and permissions before enabling it.</p></div>
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <Button variant="primary" icon={Plus} onClick={() => setEditing('new')}>
@@ -76,25 +82,30 @@ export function ConnectorsSection() {
         ))}
       </div>
       </section>}
-      {view === 'connected' && <>
-      {rows.length === 0 ? (
+      {view.tab === 'connected' && <>
+      {view.id !== undefined && <Button className="mb-3" size="sm" variant="ghost" icon={ArrowLeft} onClick={() => setView({ tab: 'connected' })}>All connections</Button>}
+      {view.id !== undefined && !visible.length ? (
+        status === 'loading' ? <p role="status" className="text-[13px] text-fg-3">Loading connections…</p>
+          : <p role="alert" className="text-[13px] text-fg-2">This connection is unavailable. Open All connections to choose a saved connection or use Discover apps to set one up.</p>
+      ) : rows.length === 0 ? (
         <EmptyState icon={Plug} title="No connectors yet">
           Start with an app from Discover, or use Add MCP server for a custom connection.
         </EmptyState>
       ) : (
         <ul className="space-y-2">
-          {rows.map((r) => (
-            <ServerRow key={r.server.id} row={r} onEdit={() => setEditing(r.server)} />
+          {visible.map((r) => (
+            <ServerRow key={r.server.id} row={r} deferSignIn={deferSignIn || view.id !== undefined} onEdit={() => setEditing(r.server)} />
           ))}
         </ul>
       )}
       </>}
-      {editing && <McpEditor server={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
+      {editing && (editing === 'new' || rows.some(row => row.server.id === editing.id)) &&
+        <McpEditor server={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
     </div>
   )
 }
 
-function ServerRow({ row, onEdit }: { row: McpRow; onEdit: () => void }) {
+function ServerRow({ row, deferSignIn, onEdit }: { row: McpRow; deferSignIn: boolean; onEdit: () => void }) {
   const { server, status } = row
   const [open, setOpen] = useState(false)
   const info = statusInfo(status, server.enabled)
@@ -122,9 +133,14 @@ function ServerRow({ row, onEdit }: { row: McpRow; onEdit: () => void }) {
           {status.state !== 'error' && <div className="mt-0.5 truncate text-[12px] text-fg-3" title={info.text}>{info.text}</div>}
           <ConnectionHealth status={status} />
         </div>
-        <Toggle label={server.enabled ? `Turn off ${server.name}` : `Turn on ${server.name}`} checked={server.enabled} onChange={(enabled) => void saveServer(server, { enabled })} />
+        {(!row.pendingBundle || server.enabled) && <Toggle label={server.enabled ? `Turn off ${server.name}` : `Turn on ${server.name}`} checked={server.enabled} onChange={(enabled) => void saveServer(server, { enabled })} />}
       </div>
-      {server.authMode === 'oauth' && <div className="border-t border-line-soft px-4 py-3"><ConnectionSignIn server={server} composio={isComposioConnection(server)} /></div>}
+      {row.pendingBundle && <div className="border-t border-line-soft px-4 py-3"><BundleActivation owner={row.pendingBundle} enabled={server.enabled} /></div>}
+      {(!row.pendingBundle || server.enabled) && server.authMode === 'oauth' && <div className="border-t border-line-soft px-4 py-3">
+        <SavedSignIn server={deferSignIn ? server : undefined}>
+          <ConnectionSignIn server={server} composio={isComposioConnection(server)} />
+        </SavedSignIn>
+      </div>}
       <div className="flex flex-wrap items-center gap-1 border-t border-line-soft px-3 py-1.5">
         <Button size="sm" variant="ghost" icon={open ? ChevronDown : ChevronRight} onClick={() => setOpen((v) => !v)}>
           Tools and instructions

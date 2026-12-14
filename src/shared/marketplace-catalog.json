@@ -5907,7 +5907,7 @@
     },
     "data-explainer": {
       "taskAr": "تحليل جدول بيانات ومقارنة الأرقام",
-      "requirements": "Share the figures, units, time period and question. You can paste a small table into chat."
+      "requirements": "Paste a small table from your Excel spreadsheet or CSV file and ask a question. Include the units and dates so the bot can analyze your figures."
     },
     "design-critic": {
       "taskAr": "مراجعة سهولة استخدام شاشة",
@@ -5919,7 +5919,7 @@
     },
     "business-user": {
       "taskAr": "إعداد موجز لاتخاذ قرار",
-      "requirements": "Name the decision, audience and deadline. Paste the figures or notes you want the brief to use."
+      "requirements": "Name the decision, audience and deadline. Paste notes or a small spreadsheet table for a manager’s report."
     },
     "vibe-coder": {
       "taskAr": "بناء نموذج برمجي صغير",

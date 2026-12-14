@@ -40,7 +40,7 @@ function Palette() {
   const conversations = useData((s) => s.conversations)
   const botMap = useData((s) => s.botMap)
   const [query, setQuery] = useState('')
-  const { workflows, projects, refresh } = useCommandResources(true)
+  const { workflows, projects, refresh, connections, providers, settings, plugins, refreshPlugins } = useCommandResources(true)
   const ref = useRef<HTMLDivElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
   const close = () => useUi.setState({ paletteOpen: false })
@@ -69,7 +69,7 @@ function Palette() {
         run: () => navigate({ kind: 'conversation', id: c.id })
       })
     }
-    for (const command of navigationCommands({ workflows, projects, refresh, bots: botMap })) {
+    for (const command of navigationCommands({ workflows, projects, refresh, bots: botMap, connections, providers, settings, plugins, refreshPlugins })) {
       for (const action of command.children ?? [command]) {
         if (action.unavailable || !action.run) continue
         const settings = command.id === 'settings'
@@ -81,7 +81,7 @@ function Palette() {
       }
     }
     return list
-  }, [bots, conversations, botMap, workflows, projects, refresh])
+  }, [bots, conversations, botMap, workflows, projects, refresh, connections, providers, settings, plugins, refreshPlugins])
 
   const q = directorySearch(query)
   const shown = q ? items.filter(i => directorySearch([i.label, i.keywords, i.hint].join(' ')).includes(q))

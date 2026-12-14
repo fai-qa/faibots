@@ -5,7 +5,8 @@ import type { Id } from '@shared/domain'
 
 export type WorkspacePage = 'dashboard' | 'workflows' | 'tasks' | 'schedules' | 'analytics' | 'marketplace' | 'library' | 'help'
 
-export type Route = { kind: Exclude<WorkspacePage, 'tasks' | 'workflows'> } | { kind: 'tasks'; view?: 'activity' }
+export type Route = { kind: Exclude<WorkspacePage, 'tasks' | 'workflows' | 'marketplace'> } | { kind: 'tasks'; view?: 'activity' }
+  | { kind: 'marketplace'; browse?: 'Skills' | 'Apps' | 'Plugins'; serverId?: Id; pluginId?: Id }
   | { kind: 'workflows'; workflowId?: Id; runId?: Id; reviewRevision?: number } | { kind: 'conversation'; id: Id } | { kind: 'project'; id: Id; pageId?: Id }
   | { kind: 'new-chat' } | { kind: 'home' } | { kind: 'settings'; section: SettingsSection }
 
@@ -144,6 +145,7 @@ export function navigate(route: Route): void {
       return { route, lastSettingsSection: route.section, sidebarOverlayOpen: false }
     }
     if (sameRoute(s.route, route)) {
+      if (route.kind === 'marketplace') return { route: { ...route }, sidebarOverlayOpen: false }
       // A command can target the same route after an in-page canvas switch.
       // Reapply it without adding a duplicate entry to navigation history.
       if (route.kind === 'workflows' && route.reviewRevision !== undefined) return { route: { ...route }, sidebarOverlayOpen: false }

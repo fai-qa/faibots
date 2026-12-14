@@ -199,7 +199,7 @@ export function useComposerMenu(input: {
         if (!conversationId || !members.some(member => member.id === bot.id)) await openBot(bot.id)
         openDetails(tools ? 'tools' : 'skills', bot.id)
       },
-      discover: () => { insert(''); navigate({ kind: 'marketplace' }) }
+      discover: () => { insert(''); navigate({ kind: 'marketplace', browse: 'Skills' }) }
     }) : menu ? peopleMenu({
     query: menu.query, current: person, members, bots, recent, directory: directory.items,
     group, canInvite: !!conversationId, draft, coordinator: lead,

@@ -4,7 +4,8 @@ import { WorkflowsView } from '../workflows/WorkflowsView'
 import { ScheduleView } from './ScheduleView'
 import { ContentLibrary } from './ContentLibrary'
 import { ThreadsView } from './ThreadsView'
-import { MarketplaceView, HelpView } from './WorkspaceResources'
+import { MarketplaceView } from '../marketplace/MarketplaceView'
+import { HelpView } from './WorkspaceResources'
 
 export function WorkspaceView({ page }: { page: WorkspacePage }) {
   switch (page) {
