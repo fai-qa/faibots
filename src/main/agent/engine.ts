@@ -28,6 +28,10 @@ export interface EngineTurn {
   upToSeq: number
   /** A project request, mission step or its delegated question runs with only its own input. */
   isolatedTrigger?: Entry
+  /** The one explicitly scoped user input eligible for this turn's history. */
+  currentRequestId?: Id
+  /** Revalidate at dispatch after any asynchronous engine setup or retry. */
+  verifySkills?: () => void
   /** Per-turn instructions for the end of the newest message ('' = none). */
   turnNote: string
   recorder: TurnRecorder

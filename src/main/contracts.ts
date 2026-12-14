@@ -351,7 +351,17 @@ export interface ToolContext {
   reviewedHandoff?: {
     recipient: import('@shared/team').SpecialistRequest
     files: import('@shared/domain').Attachment[]
+    skills?: import('@shared/selected-skills').SkillSelection[]
   }
+  /** Present only during a host-initiated read. Keep full instructions out of action receipts. */
+  selectedSkill?: {
+    choice: import('@shared/selected-skills').SkillSelection
+    deliver: (instructions: string) => void
+  }
+  /** These were already supplied to this engine on the current turn. */
+  loadedSkills?: readonly string[]
+  /** Resolve only an exact supporting file listed on an active user-selected skill. */
+  skillResource?: (reference: string) => string | undefined
   bot: Bot
   conversation: Conversation
   /** Resolve a selected virtual project note in this turn, checking its current access. */

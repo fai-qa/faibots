@@ -6,7 +6,7 @@ import type { MemoryFact } from '@shared/domain'
 import type { SkillService } from '../../contracts'
 import type { PlatformMemoryService } from '../../memory/memory'
 import { slugifySkillName } from '../../skills/naming'
-import { skillRevision } from '../../skills/identity'
+import { selectedInstructions, selectedVersion, skillRevision } from '../../skills/identity'
 import { defineTool, errorResult, textResult } from '../define'
 
 const day = (ms: number) => new Date(ms).toISOString().slice(0, 10)
@@ -102,12 +102,24 @@ export function skillTools(deps: { skills: SkillService }) {
     activityLabel: 'Reading a skill',
     reviewTarget(input, ctx) {
       try {
-        const found = skills.findForBot(ctx.bot.id, input.name)
-        return found && { label: `${ctx.bot.name} · ${found.name}`, revision: skillRevision(found) }
+        const choice = ctx.selectedSkill?.choice
+        const found = choice ? selectedVersion(skills, ctx.bot.id, choice) : skills.findForBot(ctx.bot.id, input.name)
+        if (choice && choice.name !== input.name) return
+        const source = choice && found ? ` · ${found.source} · ${found.id.slice(-6)}` : ''
+        return found && { label: `${ctx.bot.name} · ${found.name}${source}`, revision: skillRevision(found) }
       } catch { return undefined }
     },
     summarize: (input) => `Load skill ${input.name}`,
     async execute(input, ctx) {
+      if (ctx.selectedSkill) {
+        const { choice, deliver } = ctx.selectedSkill
+        if (input.name !== choice.name) return errorResult('Choose this skill again.')
+        let item
+        try { item = selectedVersion(skills, ctx.bot.id, choice) }
+        catch { return { ...errorResult('This skill changed. Choose it again.'), outcome: 'denied', refusedBeforeRun: true } }
+        deliver(selectedInstructions(item))
+        return textResult(`Loaded $${item.name} for @${ctx.bot.handle} on this turn. ${item.source} · ${item.id.slice(-6)}`)
+      }
       let found
       try { found = skills.findForBot(ctx.bot.id, input.name) }
       catch {

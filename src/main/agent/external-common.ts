@@ -24,7 +24,7 @@ export function turnPrompt(turn: EngineTurn, store: Pick<Store, 'entries'>, fres
   const seen = turn.context.lastSeenSeq
   const fresh = store.entries
     .since(conversationId, seen)
-    .filter((e) => e.seq <= turn.upToSeq && e.kind === 'message' && inOrdinaryPrompt(e) && !(e.author.kind === 'bot' && e.author.botId === turn.bot.id))
+    .filter((e) => e.seq <= turn.upToSeq && e.kind === 'message' && inOrdinaryPrompt(e, turn.currentRequestId) && !(e.author.kind === 'bot' && e.author.botId === turn.bot.id))
 
   let replayedEntries: Entry[] = []
   const parts: string[] = []

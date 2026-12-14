@@ -32,7 +32,7 @@ function permissions(store: Store, bot: Bot) {
   const settings = store.settings.get()
   const ask = resolveToolAccess(settings, bot, 'send_to_agent', 'always').mode
   const assign = bot.isPrimary ? resolveToolAccess(settings, bot, 'assign_to_agent', 'always').mode : 'never' as const
-  return { ask, assign }
+  return { ask, assign, readSkill: resolveToolAccess(settings, bot, 'skill', 'always').mode }
 }
 
 /** No model call, connector startup, skill body access or conversation creation. */

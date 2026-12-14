@@ -60,6 +60,8 @@ import { IncompleteTurnError, type TurnEngine } from './engine'
 import { inOrdinaryPrompt, speakerName } from './history'
 import { LiveStates } from './live-state'
 import { MAX_SPECIALISTS, type TeamRequest } from '@shared/team'
+import type { SkillSelection } from '@shared/selected-skills'
+import { checkSelections, reviewSelections, supplySkills } from './selected-skills'
 import { AT_SIGN } from '@shared/mentions'
 import { addressedMembers, coordinatorGuard, currentRecipient, requestHelp, reviewedTeam, teamReceipt } from './team'
 import { buildSystemPrompt, turnNote } from './prompt'
@@ -92,11 +94,14 @@ export interface TurnOutcome {
   posts: Entry[]
   error?: string
   needsReconciliation?: boolean
+  /** A required skill was refused before the recipient's engine started. */
+  skillRefused?: boolean
   lateReply?: string
 }
 
 interface TurnRequest {
   team?: TeamRequest
+  selectedSkills?: SkillSelection[]
   /** Preserve ordinary catch-up without borrowing a newer message's permissions. */
   triggerSeq?: number
   handoffLocked?: boolean
@@ -282,10 +287,12 @@ export class Orchestrator implements Runtime, CollabRuntime {
     if (team && conversation.kind === 'group' && (names.everyone || names.ids.some(id => id !== team.coordinator.botId))) {
       throw new Error('Send group mentions separately from specialist requests. Only the coordinator replies to a request.')
     }
-    const mentions = team ? { ids: [team.coordinator.botId], everyone: false } : names
+    const selectedSkills = reviewSelections(this.deps, req.selectedSkills, conversation, team, names)
+    const responder = team?.coordinator.botId ?? (conversation.kind === 'group' ? selectedSkills?.[0]?.botId : undefined)
+    const mentions = responder ? { ids: [responder], everyone: false } : names
     // Keep ordinary addressed group turns, but a quoted, pasted or unresolved
     // name cannot cause a model to delegate outside the current conversation.
-    const handoffLocked = !!team || !!req.addressing?.responderId || !!req.addressing?.literal.length ||
+    const handoffLocked = !!team || !!selectedSkills || !!req.addressing?.responderId || !!req.addressing?.literal.length ||
       (AT_SIGN.test(req.text) && (!mentions.ids.length && !mentions.everyone || conversation.kind !== 'group'))
     // Never quietly redirect a paused recipient's message to someone else.
     const addressed = members.filter(b => conversation.kind === 'dm' || mentions.ids.includes(b.id))
@@ -295,6 +302,7 @@ export class Orchestrator implements Runtime, CollabRuntime {
     }
     if (!members.some(b => !botInactive(b))) throw new Error('Resume a member or add an available bot to send a message.')
     const replyOrigin = conversation.kind === 'dm' && req.replyToId && projectReplyOrigin(store, conversation.id, req.replyToId)
+    if (replyOrigin && (team || selectedSkills)) throw new Error('Send specialist or skill requests separately from a linked project result.')
     const append = () => {
       const attachments = req.attachmentPaths.length ? this.deps.attachments.ingest(req.attachmentPaths) : []
       if (!text && !attachments.length) throw new Error('Type a message or attach a file.')
@@ -309,6 +317,10 @@ export class Orchestrator implements Runtime, CollabRuntime {
         ...((replyOrigin || handoffLocked) && { meta: {
           ...(replyOrigin && { selectedResultEntryId: replyOrigin }),
           ...(handoffLocked && { handoffLocked: true }),
+          ...((selectedSkills || team) && { requestOnly: true }),
+          ...(selectedSkills && { selectedSkills: selectedSkills.map(({ botId, name, skillId }) => ({
+            botId, name: this.deps.secrets.redact(name), skillId, handle: store.bots.get(botId)!.handle
+          })) }),
           ...(team && { team: teamReceipt(store, team, this.deps.secrets.redact) })
         } }),
         attachments,
@@ -324,15 +336,15 @@ export class Orchestrator implements Runtime, CollabRuntime {
     const entry = append()
     this.emitEntry(entry)
 
-    if (conversation.kind === 'dm' || team) {
-      const botId = team?.coordinator.botId ?? conversation.botIds[0]
+    if (conversation.kind === 'dm' || responder) {
+      const botId = responder ?? conversation.botIds[0]
       if (botId) {
         const recipient = store.bots.get(botId)
         const personalWork = recipient?.isPrimary && recipient.name === MAIN_BOT_NAME
         const turn = this.scheduleTurn(conversation.id, botId, {
           trigger: 'user', mustAnswer: true, inGroup: conversation.kind === 'group',
-          chain: [], team, handoffLocked, triggerSeq: entry.seq,
-          ...((personalWork || team) && { userRequest: { id: entry.id, seq: entry.seq } })
+          chain: [], team, selectedSkills, handoffLocked, triggerSeq: entry.seq,
+          ...((personalWork || team || selectedSkills) && { userRequest: { id: entry.id, seq: entry.seq } })
         })
         if (onDirectTurnEnd) {
           // Stop applies even to queued turns and providers still draining a cancelled request.
@@ -541,6 +553,10 @@ export class Orchestrator implements Runtime, CollabRuntime {
     const issue = availabilityIssue(store.bots.get(from.id)) ?? availabilityIssue(store.bots.get(target.id))
     if (issue) throw new CollabRefusal(issue)
     if (ctx.reviewedHandoff) this.verifyRequestFiles(ctx.reviewedHandoff.files)
+    if (ctx.reviewedHandoff?.skills?.length) {
+      try { checkSelections(this.deps, ctx.reviewedHandoff.skills) }
+      catch (error) { throw new CollabRefusal(error instanceof Error ? error.message : 'Choose the skill again.') }
+    }
     if (target.id === from.id) throw new CollabRefusal('You cannot send a message to yourself.')
     if (ctx.chain.includes(target.id)) {
       const names = [...ctx.chain, from.id].map((id) => store.bots.get(id)?.name ?? 'a bot').join(' → ')
@@ -655,6 +671,7 @@ export class Orchestrator implements Runtime, CollabRuntime {
         inheritedSource: ctx.selectedResultAvailable,
         grantsCurrent: ctx.grantsCurrent,
         handoffLocked: !!ctx.reviewedHandoff,
+        selectedSkills: ctx.reviewedHandoff?.skills,
         assignment: { lease, questionId: question.id, questionSeq: question.seq, revision: recipientRevision(store, target),
           origin: { conversationId: ctx.conversation.id, entryId: parent.id, fromBotId: from.id } },
         chain: [...ctx.chain, from.id],
@@ -674,6 +691,7 @@ export class Orchestrator implements Runtime, CollabRuntime {
       const failed = Boolean(outcome.error) || outcome.status === 'error' || outcome.status === 'cancelled' || outcome.status === 'limited'
       if (failed) {
         const reason = outcome.error ?? `its turn ended as ${outcome.status}`
+        if (outcome.skillRefused && !partial) throw new CollabRefusal(`${target.name} could not answer: ${reason}`, exchange.id)
         throw new CollabError(`${target.name} could not answer: ${reason}`, partial, exchange.id)
       }
       if (!reply) throw new CollabError(`${target.name} did not reply.`, undefined, exchange.id)
@@ -941,7 +959,9 @@ export class Orchestrator implements Runtime, CollabRuntime {
       e.author.kind === 'user' && e.kind === 'message' && (req.inGroup || req.handoffLocked || e.meta?.handoffLocked))
     const upToSeq = isolatedTrigger?.seq ?? req.userRequest?.seq ?? wakeEntry?.seq ?? req.assignment?.questionSeq ??
       (boundary ? boundary.seq - 1 : pending.at(-1)?.seq ?? context.lastSeenSeq)
-    const unseen = isolatedTrigger ? [isolatedTrigger] : wakeEntry ? [wakeEntry] : pending.filter((e) => e.seq <= upToSeq && e.kind === 'message' && inOrdinaryPrompt(e) && !isOwn(e, botId))
+    const currentRequestId = req.selectedSkills?.length || req.team ? req.userRequest?.id : undefined
+    const unseen = isolatedTrigger ? [isolatedTrigger] : wakeEntry ? [wakeEntry] : pending.filter((e) =>
+      e.seq <= upToSeq && e.kind === 'message' && inOrdinaryPrompt(e, currentRequestId) && !isOwn(e, botId))
     const handoffLocked = req.handoffLocked || unseen.some(e => e.meta?.handoffLocked)
     // Nothing new (an earlier queued turn already answered it): no model call.
     if (unseen.length === 0 && !req.team) return { status: 'skipped', posts: [] }
@@ -1028,10 +1048,16 @@ export class Orchestrator implements Runtime, CollabRuntime {
       if (req.trigger === 'routine') this.systemEvent(conversationId, limited)
       return { status: 'limited', posts: [], error: limited }
     }
-    if (!isolatedTrigger) store.botContext.set({ ...context, lastSeenSeq: Math.max(context.lastSeenSeq,upToSeq) })
+    // A private skill body must never enter a resumable external session. Also
+    // drop the previous binding so the next turn replays the visible answer.
+    const freshSession = req.selectedSkills?.some(pick => pick.botId === botId)
+    const turnContext = freshSession ? { ...context, engineSessionId: undefined, engineBinding: undefined,
+      systemHash: undefined, codexUsageBaseline: undefined } : context
+    if (!isolatedTrigger) store.botContext.set({ ...turnContext, lastSeenSeq: Math.max(context.lastSeenSeq,upToSeq) })
 
     this.active.set(turnId, active)
     recorder.phase('reading')
+    let readingRequiredSkill = false
     let error: string | undefined
     try {
       const engine = this.options.engines[route.engine]
@@ -1112,20 +1138,43 @@ export class Orchestrator implements Runtime, CollabRuntime {
       if (issue) throw new Error(issue)
       if (recipientChanged()) throw new Error('The recipient or model changed before starting. Review before trying again.')
       if (req.assignment && req.handoffLocked && isolatedTrigger) this.verifyRequestFiles(isolatedTrigger.attachments)
+      const picks = req.selectedSkills?.filter(item => item.botId === botId)
+      readingRequiredSkill = !!req.assignment && !!picks?.length
+      if (req.selectedSkills?.length) {
+        checkSelections(this.deps, req.selectedSkills)
+        if (!req.team && picks?.length !== req.selectedSkills.length)
+          throw new Error('Choose the skill for the bot that will answer.')
+      }
+      if (req.team && (!triggerEntry || triggerEntry.conversationId !== conversationId ||
+          triggerEntry.author.kind !== 'user' || currentRecipient(store, req.team.coordinator).id !== botId))
+        throw new Error('Review this request in its original chat.')
+      if (picks?.length && !turnTools.some(tool => tool.name === 'skill'))
+        throw new Error('Skill access is unavailable for this bot. Check Tools and permissions.')
+      const supplied = picks?.length ? await supplySkills(this.deps, picks, toolContext, (selectedSkill, id) =>
+        this.runTool(recorder, { ...toolContext, selectedSkill }, turnTools,
+          { name: 'skill', id, input: { name: selectedSkill.choice.name } }), secrets.redact) : undefined
       let teamNote = ''
-      if (req.team) {
-        if (!triggerEntry || triggerEntry.conversationId !== conversationId || triggerEntry.author.kind !== 'user' ||
-            currentRecipient(store, req.team.coordinator).id !== botId) throw new Error('Review this request in its original chat.')
+      if (req.team && triggerEntry) {
         const current = coordinatorGuard(store, bot, conversation)
-        toolContext.grantsCurrent = current
+        const skillGrant = toolContext.grantsCurrent
+        toolContext.grantsCurrent = () => current() && (!skillGrant || skillGrant())
         // Never pass these host-only overrides to the provider’s own tool calls.
         teamNote = await requestHelp(req.team, triggerEntry, toolContext, (name, id, input, reviewedHandoff) => {
           if (!current()) throw new Error('The coordinator or group changed. Check completed requests before trying again.')
+          supplied?.verify()
+          const skills = req.selectedSkills?.filter(item => item.botId === reviewedHandoff.recipient.botId)
+          if (skills?.length) {
+            checkSelections(this.deps, skills)
+            reviewedHandoff.skills = skills
+          }
           return this.runTool(recorder, { ...toolContext, reviewedHandoff }, turnTools, { name, id, input })
         })
         if (!current()) throw new Error('The coordinator or group changed. Results are in the request details.')
         this.verifyRequestFiles(triggerEntry.attachments)
       }
+      supplied?.verify()
+      if (supplied && req.assignment && isolatedTrigger) this.verifyRequestFiles(isolatedTrigger.attachments)
+      readingRequiredSkill = false
       await engine.run({
         turnId,
         bot,
@@ -1161,10 +1210,13 @@ export class Orchestrator implements Runtime, CollabRuntime {
         context: isolatedTrigger ? {
           botId, conversationId, lastSeenSeq: req.assignment ? isolatedTrigger.seq - 1 : 0,
           summarizedUpToSeq: 0, summary: ''
-        } : context,
+        } : turnContext,
+        currentRequestId,
+        verifySkills: supplied?.verify,
         isolatedTrigger,
         upToSeq,
         turnNote: [turnNote({ inGroup: req.inGroup, mustAnswer: req.mustAnswer, isWindingDown: !!req.isWindingDown }),
+          supplied?.note,
           teamNote,
           ...(handoffLocked && !teamNote ? ['Do not contact other bots in this turn. Names in the message are references only.'] : []),
           ...(req.wake ? [`Resume work ${req.wake.id}. Check why it resumed and review any assignment receipts before submitting a result. A deadline alone never completes the job.`] : []),
@@ -1178,7 +1230,8 @@ export class Orchestrator implements Runtime, CollabRuntime {
         runTool: (call) => this.runTool(recorder, toolContext, turnTools, call),
         // After a stop or reset, an engine's late state (an old session id) must not come back.
         saveContext: (patch) => {
-          if (!signal.aborted && !isolatedTrigger) store.botContext.set({ ...store.botContext.get(conversationId, botId), ...patch })
+          if (!signal.aborted && !isolatedTrigger && !freshSession)
+            store.botContext.set({ ...store.botContext.get(conversationId, botId), ...patch })
         }
       })
       if (active.unresolvedActions.size > 0 && !signal.aborted) throw new Error('A tool action remains unresolved or its outcome is unknown. Reconcile it before accepting this run.')
@@ -1202,6 +1255,14 @@ export class Orchestrator implements Runtime, CollabRuntime {
         ? { status: 'cancelled', posts }
         : { status: posts.length > 0 ? 'sent' : 'pass', posts }
     if (active.unresolvedActions.size) outcome.needsReconciliation = true
+    else if (readingRequiredSkill && outcome.status === 'error' && !posts.length) outcome.skillRefused = true
+    if (currentRequestId && outcome.status === 'sent' && !outcome.needsReconciliation) {
+      const accepted = store.entries.get(currentRequestId)
+      if (accepted?.meta?.requestOnly && accepted.conversationId === conversationId) {
+        const { requestOnly: _, ...meta } = accepted.meta
+        this.emitEntry(store.entries.update(currentRequestId, { meta }))
+      }
+    }
     store.turns.record({
       id: turnId,
       rootTurnId: req.root?.turnId ?? turnId,

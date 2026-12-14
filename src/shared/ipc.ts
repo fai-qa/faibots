@@ -74,6 +74,7 @@ export interface SendMessageRequest {
   conversationId: Id
   addressing?: import('./team').Addressing
   team?: import('./team').TeamRequest
+  selectedSkills?: import('./selected-skills').SkillSelection[]
   text: string
   /** Bot ids the composer resolved from @mention chips. */
   mentions: Id[]
@@ -180,6 +181,7 @@ export interface InvokeMap extends ContentLibraryInvoke, ReportInvoke, Dashboard
   // Skills
   'skills:list': { req: { botId?: Id }; res: Skill[] }
   'skills:get': { req: { id: Id }; res: SkillWithBody }
+  'skills:prepare': { req: import('./selected-skills').SkillPreview; res: import('./selected-skills').SkillSelection }
   'skills:save': {
     req: { id?: Id; name: string; description: string; body: string; ownerBotId?: Id }
     res: Skill
@@ -324,7 +326,7 @@ export const INVOKE_CHANNELS = [
   'approval:resolve',
   'questions:respond',
   'memory:list', 'memory:add', 'memory:update', 'memory:delete', 'memory:get-profile', 'memory:set-profile',
-  'skills:list', 'skills:get', 'skills:save', 'skills:delete', 'skills:import-files', 'skills:rescan',
+  'skills:list', 'skills:get', 'skills:prepare', 'skills:save', 'skills:delete', 'skills:import-files', 'skills:rescan',
   'tools:list', 'tools:set-permission', 'tools:set-preset',
   'mcp:list', 'mcp:save', 'mcp:delete', 'mcp:restart', 'mcp:tools', 'mcp:import',
   'providers:list', 'providers:save', 'providers:delete', 'providers:test', 'providers:models',

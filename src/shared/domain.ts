@@ -231,6 +231,9 @@ export interface Entry {
     providerId?: Id; modelId?: string; inputTokens?: number; outputTokens?: number; turnId?: Id
     selectedResultEntryId?: Id; projectScoped?: boolean; selectionReason?: string
     team?: import('./team').TeamReceipt
+    selectedSkills?: import('./selected-skills').SkillReceipt[]
+    /** Do not replay a queued, refused or interrupted request as a plain message. */
+    requestOnly?: boolean
     /** Restrict delegation even if this user entry is consumed by a later queued turn. */
     handoffLocked?: boolean
     /** Visible to the owner, excluded from later ordinary model history. */

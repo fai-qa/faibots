@@ -59,9 +59,21 @@ export function fileTools(deps: FileToolDeps) {
     defaultPermission: 'ask',
     autoAllowedInWorkspace: true,
     activityLabel: 'Reading a file',
-    summarize: (input, ctx) => `Read ${where(input.path, ctx, deps.homeDir)}`,
-    autoAllow: (input, ctx) => readable(where(input.path, ctx, deps.homeDir), ctx),
+    summarize: (input, ctx) => `Read ${input.path.startsWith('skill://') ? input.path : where(input.path, ctx, deps.homeDir)}`,
+    autoAllow: (input, ctx) => {
+      const path = input.path.startsWith('skill://') ? ctx.skillResource?.(input.path) : where(input.path, ctx, deps.homeDir)
+      return !!path && readable(path, ctx)
+    },
     async execute(input, ctx) {
+      if (input.path.startsWith('skill://')) {
+        // Only live, listed relative files of a selected skill can be resolved.
+        // A stale reference never falls back to a similarly named local path.
+        try {
+          const path = ctx.skillResource?.(input.path)
+          if (path && readable(path, ctx)) return readContent(path, input.path, input)
+        } catch { /* Do not echo the private location. */ }
+        return { ...errorResult('This supporting file is unavailable. Select the assigned skill again.'), outcome: 'denied', refusedBeforeRun: true }
+      }
       const path = where(input.path, ctx, deps.homeDir)
       try {
         const virtual = ctx.readProjectNote?.(relative(ctx.workspaceDir, path).split(sep).join('/'))
@@ -69,26 +81,30 @@ export function fileTools(deps: FileToolDeps) {
       } catch (error) {
         return { ...errorResult(error instanceof Error ? error.message : 'The project source could not be read.'), outcome: 'denied' }
       }
-      if (!existsSync(path)) return errorResult(`${path} does not exist.`)
-      const stat = statSync(path)
-      if (stat.isDirectory()) return errorResult(`${path} is a folder; use list_dir.`)
-
-      const imageType = IMAGE_TYPES[extname(path).toLowerCase()]
-      if (imageType) {
-        if (stat.size > MAX_IMAGE_BYTES) return errorResult(`${path} is an image of ${stat.size} bytes; the limit is ${MAX_IMAGE_BYTES}.`)
-        return {
-          content: [
-            { type: 'text', text: `Image ${path} (${stat.size} bytes)` },
-            { type: 'image', mediaType: imageType, dataBase64: readFileSync(path).toString('base64') }
-          ]
-        }
-      }
-      if (stat.size > MAX_TEXT_BYTES) return errorResult(`${path} is ${stat.size} bytes; too big to read here. Use shell to look at parts of it.`)
-      if (looksBinary(path)) return errorResult(`${path} is a binary file (${stat.size} bytes) and cannot be shown as text.`)
-
-      return showText(path, readFileSync(path, 'utf8'), input.offset, input.limit)
+      return readContent(path, path, input)
     }
   })
+
+  function readContent(path: string, label: string, input: { offset?: number; limit?: number }): import('../../contracts').ToolResult {
+    if (!existsSync(path)) return errorResult(`${label} does not exist.`)
+    const stat = statSync(path)
+    if (stat.isDirectory()) return errorResult(`${label} is a folder; use list_dir.`)
+
+    const imageType = IMAGE_TYPES[extname(path).toLowerCase()]
+    if (imageType) {
+      if (stat.size > MAX_IMAGE_BYTES) return errorResult(`${label} is an image of ${stat.size} bytes; the limit is ${MAX_IMAGE_BYTES}.`)
+      return {
+        content: [
+          { type: 'text', text: `Image ${label} (${stat.size} bytes)` },
+          { type: 'image', mediaType: imageType, dataBase64: readFileSync(path).toString('base64') }
+        ]
+      }
+    }
+    if (stat.size > MAX_TEXT_BYTES) return errorResult(`${label} is ${stat.size} bytes; too big to read here. Use shell to look at parts of it.`)
+    if (looksBinary(path)) return errorResult(`${label} is a binary file (${stat.size} bytes) and cannot be shown as text.`)
+
+    return showText(label, readFileSync(path, 'utf8'), input.offset, input.limit)
+  }
 
   function showText(path: string, text: string, offset?: number, limit?: number) {
     const lines = text.replace(/^﻿/, '').split(/\r?\n/)

@@ -359,6 +359,7 @@ export function createCodexEngine(deps: CodexEngineDeps): TurnEngine {
         'Granted connector tools follow app permissions. The CLI may withhold tools under its own policy.',
         `Codex native shell: ${shellMode === 'always' ? threadOptions.sandboxMode : 'disabled'}. Requested faibots tools follow app permissions. The CLI skips your personal configuration and uses the faibots bridge. Admin-managed policy still applies. Project instruction discovery, host skill catalogs, web search, apps and plugins are disabled. Codex can supply global account instructions as user context. The full host tool list is unavailable.`
       ])
+      turn.verifySkills?.()
       const { events } = await thread.runStreamed(input, { signal: turn.signal })
       for await (const event of events) {
         handle(event)

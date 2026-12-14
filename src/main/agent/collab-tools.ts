@@ -36,10 +36,10 @@ export class CollabError extends Error {
   }
 }
 
-/** A refusal made before any child turn was scheduled: nothing ran, so nothing is unresolved. */
+/** An admission refusal before a child engine or external effect ran. */
 export class CollabRefusal extends CollabError {
-  constructor(message: string) {
-    super(message)
+  constructor(message: string, exchangeConversationId?: Id) {
+    super(message, undefined, exchangeConversationId)
     this.name = 'CollabRefusal'
   }
 }
@@ -198,6 +198,7 @@ export function collabTools(deps: { store: Pick<Store, 'bots' | 'providers' | 's
             : err.message
           return {
             ...errorResult(body),
+            ...(err instanceof CollabRefusal && { refusedBeforeRun: true }),
             ...(err.exchangeConversationId && {
               display: { title: `Messaged ${target.name}`, exchangeConversationId: err.exchangeConversationId }
             })

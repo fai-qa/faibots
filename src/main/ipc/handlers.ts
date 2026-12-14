@@ -3,6 +3,7 @@
 
 import { calendarHistory } from '../routines/calendar-history'
 import { currentRecipient, teamDirectory } from '../agent/team'
+import { prepareSkill } from '../agent/selected-skills'
 import { availabilityIssue, botInactive } from '@shared/bot-availability'
 import { workflowHandlers } from '../workflows/service'
 import { contentLibraryHandlers } from '../content-library/files'
@@ -256,6 +257,7 @@ export function buildHandlers(s: Services, getWindow: () => BrowserWindow | null
     // Skills
     'skills:list': ({ botId }) => s.skills.list(botId),
     'skills:get': ({ id }) => s.skills.get(id),
+    'skills:prepare': req => prepareSkill(s, req),
     'skills:save': (req) => s.skills.save(req),
     'skills:delete': ({ id }) => s.skills.delete(id),
     'skills:import-files': ({ paths, assignToBotId }) => s.skills.importFiles(paths, assignToBotId),

@@ -7,7 +7,7 @@ import { botInactive } from '@shared/bot-availability'
 import type {
   ApprovalService, EventBus, SecretVault, Store, ToolContext, ToolDefinition, ToolRegistry, ToolResult
 } from '../contracts'
-import { errorResult, type PlatformToolDefinition } from './define'
+import { errorResult, textResult, type PlatformToolDefinition } from './define'
 import { executeAction, snapshotInput } from './action-executor'
 
 const isHandoff = (name: string) => name === 'send_to_agent' || name === 'assign_to_agent'
@@ -230,6 +230,12 @@ export function createToolRegistry(deps: {
           return { ...errorResult(`${name} is turned off for you. Do not try it again; tell the user if you need it.`), outcome: 'denied' }
         }
 
+        if (name === 'skill' && !ctx.selectedSkill && ctx.loadedSkills && input && typeof input === 'object' &&
+            'name' in input && typeof input.name === 'string') {
+          const requested = input.name.trim().toLowerCase()
+          if (ctx.loadedSkills.some(loaded => loaded.toLowerCase() === requested))
+            return textResult('The selected instructions are already included in your current request.')
+        }
         let autoAllowed = false
         try {
           autoAllowed = mode === 'always' || (!limit && !!def.autoAllow?.(input, ctx))
@@ -250,6 +256,8 @@ export function createToolRegistry(deps: {
             summary = `${def.activityLabel}: ${JSON.stringify(input)}`
           }
           const files = ctx.reviewedHandoff?.files
+          const selected = ctx.reviewedHandoff?.skills
+          if (selected?.length) summary += '\nSelected skills: ' + selected.map(item => '$' + item.name).join(', ')
           if (files?.length) {
             summary += '\nFiles to share\n' + files.map(file =>
               `${file.name} · ${file.sizeBytes} bytes · ${file.sha256?.slice(0, 12) ?? 'unknown'}`).join('\n')

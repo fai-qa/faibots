@@ -1149,6 +1149,7 @@ export function createMockBridge(): FaiBotsBridge {
       const list = bot ? db.skills.filter((s) => bot.skillIds.includes(s.id) || s.ownerBotId === bot.id) : db.skills
       return list.map(skillHead).sort((a, b) => a.name.localeCompare(b.name))
     },
+    'skills:prepare': () => { throw new Error('Open the desktop app to use a skill in chat.') },
     'skills:get': ({ id }) => {
       const s = db.skills.find((x) => x.id === id)
       if (!s) throw new Error('Skill not found')

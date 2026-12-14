@@ -53,7 +53,7 @@ export function createNativeEngine(deps: NativeEngineDeps): TurnEngine {
 
       let summary = turn.context.summary
       let entries = turn.isolatedTrigger ? [turn.isolatedTrigger] : deps.store.entries.since(conversationId, turn.context.summarizedUpToSeq)
-        .filter((e) => e.seq <= turn.upToSeq && inOrdinaryPrompt(e))
+        .filter((e) => e.seq <= turn.upToSeq && inOrdinaryPrompt(e, turn.currentRequestId))
       const view = () => buildBotView({ botId: bot.id, entries, summary, nameOf: turn.nameOf, loadImage })
       let messages = view()
 
@@ -63,6 +63,7 @@ export function createNativeEngine(deps: NativeEngineDeps): TurnEngine {
         .sort((a, b) => a.name.localeCompare(b.name))
 
       const info = await deps.providers.modelInfo(route.provider.id, route.modelId)
+      turn.verifySkills?.()
 
       /** Fold older messages into the summary. `keep` = message entries kept verbatim. */
       const compact = async (keep: number): Promise<boolean> => {
@@ -103,7 +104,7 @@ export function createNativeEngine(deps: NativeEngineDeps): TurnEngine {
 
       // Compaction, before anything is sent.
       const promptChars =
-        turn.system.stable.length + turn.system.volatile.length + viewChars(messages) + JSON.stringify(tools).length
+        turn.system.stable.length + turn.system.volatile.length + turn.turnNote.length + viewChars(messages) + JSON.stringify(tools).length
       const failedAt = compactionFailedAt.get(`${conversationId}:${bot.id}`)
       const coolingDown = failedAt !== undefined && Date.now() - failedAt < COMPACTION_RETRY_MS
       if (!coolingDown && needsCompaction({ promptChars, contextWindow: info?.contextWindow, compactAt: deps.store.settings.get().compactAt })) {
@@ -112,6 +113,7 @@ export function createNativeEngine(deps: NativeEngineDeps): TurnEngine {
       }
 
       const start = () => {
+        turn.verifySkills?.()
         turn.disclose?.(tools.map(({ name }) => ({ name, exposedAs: name })), entries,
           ['Host tools outside the faibots catalog are unavailable on this route.'])
         return adapter.startTurn({
@@ -140,6 +142,8 @@ export function createNativeEngine(deps: NativeEngineDeps): TurnEngine {
           }
         }
         let result: StepResult
+        // A permission can change while a previous tool or approval is pending.
+        if (step > 0) turn.verifySkills?.()
         try {
           result = await modelTurn.step(events, signal)
         } catch (err) {

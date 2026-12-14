@@ -332,7 +332,7 @@ export function createClaudeCodeEngine(deps: ClaudeCodeEngineDeps): TurnEngine {
     // files are free to read; anything else there asks.
     const readableFiles = newEntries.flatMap((e) => e.attachments.map((a) => a.path))
     const options: Options = {
-      ...(turn.isolatedTrigger && { persistSession: false }),
+      ...((turn.isolatedTrigger || turn.verifySkills) && { persistSession: false }),
       cwd: workspace,
       additionalDirectories: attachmentDirs(newEntries),
       systemPrompt: { type: 'preset', preset: 'claude_code', append: promptText(turn.system) },
@@ -444,6 +444,7 @@ export function createClaudeCodeEngine(deps: ClaudeCodeEngineDeps): TurnEngine {
         ...turn.tools.filter((t) => !t.name.startsWith('mcp__')).map(({ name }) => ({ name, exposedAs: `mcp__${BRIDGE_SERVER}__${name}` })),
         ...[...connectors].map(([exposed, tool]) => ({ name: tool.name, exposedAs: `mcp__${CONNECTORS_SERVER}__${exposed}` }))
       ], [...replayedEntries, ...newEntries], ['Claude Code manages its built-in tools. Mapped file, shell and web actions use the faibots permission gate. The full host catalog is unavailable.'])
+      turn.verifySkills?.()
       const q = query({ prompt, options })
       try {
         for await (const msg of q) {

@@ -15,6 +15,7 @@ export interface DirectoryItem extends Recipient {
   issue?: string
   remaining: number | null
   skills: string[]
+  readSkill?: PermissionMode
   tools: string[]
   ask: PermissionMode
   assign: PermissionMode
