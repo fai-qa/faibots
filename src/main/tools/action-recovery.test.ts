@@ -1,8 +1,12 @@
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { ToolContext, ToolDefinition, ToolResult } from '../contracts'
 import { openStore, type PlatformStore } from '../store'
 import { fakeBus } from '../store/test-helpers'
 import { createApprovalService } from './approvals'
+import { fileTools } from './builtin/files'
 import { textResult } from './define'
 import { createToolRegistry } from './registry'
 import { toolStatus } from '../agent/turn-recorder'
@@ -49,6 +53,30 @@ describe('durable native actions', () => {
     expect(effects).toHaveLength(1)
     expect(second).toEqual(first)
     expect(store.actions.get('action-1')).toMatchObject({ state: 'completed', approvedDigest: expect.any(String) })
+  })
+
+  it('allows a new edit after a refused match while replaying the original receipt without writing', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'faibots-edit-'))
+    try {
+      const registry = makeRegistry()
+      for (const tool of fileTools({ homeDir: dir, skillDirsForBot: () => [] })) registry.register(tool)
+      const ctx = { ...context, workspaceDir: dir }
+      const input = { path: 'dispatch.csv', old_text: '200', new_text: '196' }
+      const file = join(dir, input.path)
+      writeFileSync(file, 'Doha,200\r\nLusail,200\r\n')
+      const first = await registry.execute('edit_file', input, ctx)
+      expect(first.recovery).toBeUndefined()
+      expect(first.isError).toBe(true)
+      expect(store.actions.get('action-1')?.state).toBe('denied')
+      expect(readFileSync(file, 'utf8')).toBe('Doha,200\r\nLusail,200\r\n')
+      writeFileSync(file, 'Doha,200\r\n')
+      expect(await registry.execute('edit_file', input, ctx)).toEqual(first)
+      expect(readFileSync(file, 'utf8')).toBe('Doha,200\r\n')
+      const retry = await registry.execute('edit_file', input, { ...ctx, callId: 'edit-new', actionId: 'action-2' })
+      expect(retry.isError).toBeUndefined()
+      expect(store.actions.get('action-2')?.state).toBe('completed')
+      expect(readFileSync(file, 'utf8')).toBe('Doha,196\r\n')
+    } finally { rmSync(dir, { recursive: true, force: true }) }
   })
 
   it('blocks a reused identity with changed input even when tools are always allowed', async () => {

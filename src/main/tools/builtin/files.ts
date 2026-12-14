@@ -2,10 +2,11 @@
 // elsewhere they follow the tool's resolved permission (default ask). Reads are also free inside
 // the folders of skills the bot can use, so it can open a skill's resource files.
 
-import { existsSync, mkdirSync, openSync, readFileSync, readSync, closeSync, readdirSync, statSync, writeFileSync } from 'node:fs'
+import { isUtf8 } from 'node:buffer'
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, extname, join, relative, sep } from 'node:path'
 import { z } from 'zod'
-import type { ToolContext } from '../../contracts'
+import type { ToolContext, ToolResult } from '../../contracts'
 import { defineTool, errorResult, textResult } from '../define'
 import { isReallyInside, resolveToolPath } from '../paths'
 import { readHtmlArtifact } from '../html-artifact'
@@ -28,15 +29,21 @@ export interface FileToolDeps {
 const where = (p: string, ctx: ToolContext, homeDir: string) => resolveToolPath(p, ctx.workspaceDir, homeDir)
 const inWorkspace = (path: string, ctx: ToolContext) => isReallyInside(path, ctx.workspaceDir)
 
-function looksBinary(path: string): boolean {
-  const fd = openSync(path, 'r')
-  try {
-    const buf = Buffer.alloc(8192)
-    const n = readSync(fd, buf, 0, buf.length, 0)
-    return buf.subarray(0, n).includes(0)
-  } finally {
-    closeSync(fd)
-  }
+// Only for a refusal before any change. A write error may still have changed the file.
+function refuse(message: string): ToolResult {
+  return { ...errorResult(message), outcome: 'denied', refusedBeforeRun: true }
+}
+
+function readText(path: string, label: string, size: number): string | ToolResult {
+  const tooLarge = () => refuse(`${label} exceeds the 10 MiB text limit. Choose a smaller file.`)
+  if (size > MAX_TEXT_BYTES) return tooLarge()
+  const bytes = readFileSync(path)
+  if (bytes.length > MAX_TEXT_BYTES) return tooLarge()
+  // Decoding invalid bytes would silently replace them on the next save. Keep
+  // a real signature and literal replacement characters in valid UTF-8 input.
+  if (bytes.includes(0) || !isUtf8(bytes))
+    return refuse(`${label} looks binary or uses a different encoding. For text, save a separate UTF-8 copy and try again.`)
+  return bytes.toString('utf8')
 }
 
 const countLines = (text: string) => (text === '' ? 0 : text.split(/\r?\n/).length)
@@ -112,10 +119,11 @@ export function fileTools(deps: FileToolDeps) {
     }
   })
 
-  function readContent(path: string, label: string, input: { offset?: number; limit?: number }): import('../../contracts').ToolResult {
+  function readContent(path: string, label: string, input: { offset?: number; limit?: number }): ToolResult {
     if (!existsSync(path)) return errorResult(`${label} does not exist.`)
     const stat = statSync(path)
     if (stat.isDirectory()) return errorResult(`${label} is a folder; use list_dir.`)
+    if (!stat.isFile()) return refuse(`${label} is not a regular file.`)
 
     const imageType = IMAGE_TYPES[extname(path).toLowerCase()]
     if (imageType) {
@@ -127,10 +135,8 @@ export function fileTools(deps: FileToolDeps) {
         ]
       }
     }
-    if (stat.size > MAX_TEXT_BYTES) return errorResult(`${label} is ${stat.size} bytes; too big to read here. Use shell to look at parts of it.`)
-    if (looksBinary(path)) return errorResult(`${label} is a binary file (${stat.size} bytes) and cannot be shown as text.`)
-
-    return showText(label, readFileSync(path, 'utf8'), input.offset, input.limit)
+    const text = readText(path, label, stat.size)
+    return typeof text === 'string' ? showText(label, text, input.offset, input.limit) : text
   }
 
   function showText(path: string, text: string, offset?: number, limit?: number) {
@@ -210,7 +216,7 @@ export function fileTools(deps: FileToolDeps) {
   const editFile = fileTool({
     name: 'edit_file',
     description:
-      'Replace exact text in a file. old_text must match the file exactly (including spaces) and be unique, ' +
+      'Replace exact text in a UTF-8 text file up to 10 MiB. old_text must match the file exactly (including spaces) and be unique, ' +
       'unless replace_all is true. Read the file first.',
     schema: z.object({
       path: z.string().min(1).describe('File path'),
@@ -231,9 +237,13 @@ export function fileTools(deps: FileToolDeps) {
     async execute(input, ctx) {
       const path = where(input.path, ctx, deps.homeDir)
       const label = labelFor(input)
-      if (!existsSync(path) || statSync(path).isDirectory()) return errorResult(`${label} is not a file.`)
-      if (input.old_text === input.new_text) return errorResult('old_text and new_text are the same.')
-      const original = readFileSync(path, 'utf8')
+      const stat = statSync(path, { throwIfNoEntry: false })
+      if (!stat?.isFile()) return refuse(`${label} is not a file. Check its location and try again.`)
+      if (IMAGE_TYPES[extname(path).toLowerCase()]) return refuse(`${label} is an image. Choose a UTF-8 text file.`)
+      if ([input.old_text, input.new_text].some(value => /[\0\ud800-\udfff]/u.test(value)))
+        return refuse('Use complete text characters without null bytes.')
+      const original = readText(path, label, stat.size)
+      if (typeof original !== 'string') return original
 
       let oldText = input.old_text
       let newText = input.new_text
@@ -242,14 +252,21 @@ export function fileTools(deps: FileToolDeps) {
         oldText = oldText.replace(/\n/g, '\r\n')
         newText = newText.replace(/\r?\n/g, '\r\n')
       }
-      const count = original.split(oldText).length - 1
-      if (count === 0) return errorResult(`old_text was not found in ${label}. Read the file and copy the text exactly.`)
-      if (count > 1 && !input.replace_all) {
-        return errorResult(`old_text appears ${count} times in ${label}. Include more surrounding text, or set replace_all.`)
-      }
-      const updated = input.replace_all ? original.split(oldText).join(newText) : original.replace(oldText, () => newText)
+      if (oldText === newText) return refuse('old_text and new_text are the same.')
+      const parts = original.split(oldText)
+      const count = parts.length - 1
+      if (!count) return refuse(`old_text was not found in ${label}. Read the file and copy the text exactly.`)
+      if (count > 1 && !input.replace_all)
+        return refuse(`old_text appears ${count} times in ${label}. Include more surrounding text, or set replace_all.`)
+      // split counts disjoint matches. For a single edit also reject aa in aaa.
+      if (!input.replace_all && original.indexOf(oldText, parts[0]!.length + 1) !== -1)
+        return refuse(`old_text has overlapping matches in ${label}. Include more surrounding text.`)
+      // Bound the result in bytes before expanding replacements. Keep $ patterns literal.
+      if (Buffer.byteLength(original) + count * (Buffer.byteLength(newText) - Buffer.byteLength(oldText)) > MAX_TEXT_BYTES)
+        return refuse('The edited file would exceed the 10 MiB text limit. Choose a smaller replacement.')
+      const updated = parts.join(newText)
       writeFileSync(path, updated, 'utf8')
-      const receipt = `Replaced ${input.replace_all ? count : 1} occurrence${count > 1 && input.replace_all ? 's' : ''} in`
+      const receipt = `Replaced ${count} occurrence${count > 1 ? 's' : ''} in`
       return textResult(`${receipt} ${label}.`, { fileReceipt: `${receipt} ${path}.` })
     }
   })

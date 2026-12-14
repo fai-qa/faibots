@@ -145,6 +145,66 @@ describe('file tools', () => {
     expect((await tools.edit_file!.execute({ path: 'docs/a.txt', old_text: 'missing', new_text: 'x' }, ctx)).isError).toBe(true)
   })
 
+  it.each([
+    ['legacy.csv', Buffer.from('Café,200\r\n', 'latin1')],
+    ['late.dat', Buffer.from('200' + 'x'.repeat(9000) + '\0')],
+    ['preview.png', Buffer.from('200')]
+  ] as const)('leaves every byte of %s intact when it cannot safely edit text', async (path, bytes) => {
+    mkdirSync(ctx.workspaceDir)
+    const file = join(ctx.workspaceDir, path)
+    writeFileSync(file, bytes)
+    const result = await tools.edit_file!.execute({ path, old_text: '200', new_text: '196' }, ctx)
+    expect(readFileSync(file).equals(bytes)).toBe(true)
+    expect(result).toMatchObject({ isError: true, refusedBeforeRun: true })
+    expect(text(result)).toMatch(/UTF-8|image/)
+    expect(text(result)).not.toContain(ctx.workspaceDir)
+    if (!path.endsWith('.png')) {
+      const read = await tools.read_file!.execute({ path }, ctx)
+      expect(read.isError).toBe(true)
+      expect(text(read)).not.toContain('\ufffd')
+    }
+  })
+
+  it('preserves a UTF-8 signature, literal replacement character, Arabic, emoji and CRLF', async () => {
+    mkdirSync(ctx.workspaceDir)
+    const path = 'mixed.csv'
+    const before = '\ufeffCafé,\ufffd,🗒️\r\nالدوحة,200\r\n'
+    writeFileSync(join(ctx.workspaceDir, path), before)
+    const result = await tools.edit_file!.execute({ path, old_text: '200', new_text: '١٩٦' }, ctx)
+    expect(result.isError).toBeUndefined()
+    expect(readFileSync(join(ctx.workspaceDir, path))).toEqual(Buffer.from(before.replace('200', '١٩٦')))
+  })
+
+  it('refuses invalid fragments, partial characters, ambiguous and oversized replacements before writing', async () => {
+    mkdirSync(ctx.workspaceDir)
+    const path = 'report.txt'
+    const contents = '🚚 aaa ' + 'X'.repeat(4096)
+    const file = join(ctx.workspaceDir, path)
+    writeFileSync(file, contents)
+    for (const [old_text, new_text] of [
+      ['aaa', '\ud800'], ['aaa', '\0'], ['\ud83d', 'truck'], ['aa', 'b'], ['aaa', 'aaa'], ['absent', 'value']
+    ]) {
+      const result = await tools.edit_file!.execute({ path, old_text, new_text }, ctx)
+      expect(result).toMatchObject({ isError: true, refusedBeforeRun: true })
+      expect(readFileSync(file, 'utf8')).toBe(contents)
+    }
+    const expansion = await tools.edit_file!.execute({
+      path, old_text: 'X', new_text: 'ش'.repeat(1500), replace_all: true
+    }, ctx)
+    expect(expansion).toMatchObject({ isError: true, refusedBeforeRun: true })
+    expect(text(expansion)).toContain('10 MiB')
+    expect(readFileSync(file, 'utf8')).toBe(contents)
+  })
+
+  it('uses disjoint matches and literal replacements when replacing all', async () => {
+    mkdirSync(ctx.workspaceDir)
+    const path = 'notes.txt'
+    writeFileSync(join(ctx.workspaceDir, path), 'aaaaa')
+    const result = await tools.edit_file!.execute({ path, old_text: 'aa', new_text: '$&', replace_all: true }, ctx)
+    expect(text(result)).toContain('Replaced 2 occurrences')
+    expect(readFileSync(join(ctx.workspaceDir, path), 'utf8')).toBe('$&$&a')
+  })
+
   it('edits CRLF files with LF old_text', async () => {
     mkdirSync(ctx.workspaceDir, { recursive: true })
     writeFileSync(join(ctx.workspaceDir, 'win.txt'), 'one\r\ntwo\r\nthree\r\n')
