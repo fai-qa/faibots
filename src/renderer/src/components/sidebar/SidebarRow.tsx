@@ -220,7 +220,7 @@ async function confirmReset(conv: Conversation) {
 async function confirmDeleteBot(bot: Bot) {
   const ok = await confirmDialog({
     title: `Delete ${bot.name}?`,
-    body: `This permanently deletes @${bot.handle}, its direct chats, exchanges, memory and private skills. Groups with no remaining members are deleted too. Files stay on disk. You can copy the folder path in Settings → Workspace before deleting. This can’t be undone. ${bot.availability === 'archived' ? 'Leave it archived to keep its history.' : 'Archive it instead to keep its history.'}`,
+    body: `This permanently deletes @${bot.handle}, its direct chats, exchanges, memory, private skills, recordings, transcripts, summaries and unsaved edits. Empty groups are deleted too. Project copies and workspace files stay. Copy the folder path in Settings → Workspace before deleting. This can’t be undone. ${bot.availability === 'archived' ? 'Leave it archived to keep its history.' : 'Archive it instead to keep its history.'}`,
     confirmLabel: 'Delete Bot',
     danger: true
   })

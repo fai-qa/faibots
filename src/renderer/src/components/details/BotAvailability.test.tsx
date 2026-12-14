@@ -115,6 +115,8 @@ it.each([false, true])('keeps archived history and restore controls accessible, 
   await click('Delete Bot')
   expect(useUi.getState().confirm).toMatchObject({ danger: true, confirmLabel: 'Delete Bot' })
   expect(useUi.getState().confirm?.body).toContain('permanently deletes @copy')
+  expect(useUi.getState().confirm?.body).toContain('recordings, transcripts, summaries and unsaved edits')
+  expect(useUi.getState().confirm?.body).toContain('Project copies and workspace files stay')
   await confirm(false)
   expect(invoke).toHaveBeenCalledOnce()
   await click('More actions for Writer')
