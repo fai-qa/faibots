@@ -357,7 +357,11 @@ export function buildHandlers(s: Services, getWindow: () => BrowserWindow | null
       if (!project) throw new Error('Project not found')
       return project
     },
-    'projects:create': ({ name, description }) => store.projects.create({ name, description }),
+    'projects:create': ({ name, description }) => {
+      const project = store.projects.create({ name, description })
+      s.bus.emit('projects:changed', {})
+      return project
+    },
     'projects:attach-notes': ({ projectId, paths }) => {
       if (!Array.isArray(paths) || paths.length === 0) throw new Error('Pick at least one note file')
       // The snapshot service (built lazily: it is stateless and needs no wiring at startup)

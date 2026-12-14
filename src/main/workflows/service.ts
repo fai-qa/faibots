@@ -2,7 +2,8 @@ import type { PlatformStore } from '../store'
 import type { EventBus, McpHost, Runtime, Services, Store } from '../contracts'
 import type { Bot } from '@shared/domain'
 import { availabilityIssue } from '@shared/bot-availability'
-import { CONNECTOR_DEFAULT_PERMISSION, resolveToolAccess } from '@shared/permission-presets'
+import { requiredPath, workflowToolIssue } from '@shared/workflow-access'
+import { configuredRoute } from '../agent/collab-tools'
 import { WORKFLOW_TEXT_LIMIT, workflowIsActive, type WorkflowRun, type WorkflowStep, type WorkflowToolRequirement } from '@shared/workflows'
 import { workflowRepository } from './repository'
 import { workflowWebhook } from './webhook'
@@ -40,8 +41,8 @@ function finish(run: WorkflowRun, status: 'completed' | 'cancelled' | 'failed' |
   for (const item of run.receipts) if (item.status === 'pending') item.status = 'skipped'
 }
 
-export function createWorkflowService(store: Pick<PlatformStore, 'db' | 'bots' | 'settings'>, runtime: Pick<Runtime, 'runAutomated'>,
-  mcp?: Pick<McpHost, 'tools' | 'list'>, runChanged?: () => void) {
+export function createWorkflowService(store: Pick<PlatformStore, 'db' | 'bots' | 'settings' | 'providers'>, runtime: Pick<Runtime, 'runAutomated'>,
+  mcp?: Pick<McpHost, 'tools' | 'list'>, runChanged?: () => void, definitionsChanged?: () => void) {
   const repo = workflowRepository(store.db)
   const active = new Map<string, { abort: AbortController; done: Promise<void> }>()
   let closing = false
@@ -65,12 +66,11 @@ export function createWorkflowService(store: Pick<PlatformStore, 'db' | 'bots' |
 
   async function checkRequiredTool(tool: WorkflowToolRequirement, bot: Bot) {
     const binding = tool.binding
-    const row = binding && mcp?.list().find(item => item.server.id === binding.serverId)
+    const servers = mcp?.list() ?? []
+    const issue = workflowToolIssue(tool, bot, store.settings.get(), servers)
+    if (issue) throw new Error(issue)
+    const row = binding && servers.find(item => item.server.id === binding.serverId)
     if (!binding || !mcp || !row?.server.enabled) throw new Error(`The required connection for ${tool.name} is unavailable. Reconnect or rebind it in the workflow editor.`)
-    if (bot.mcpServerIds !== 'all' && !bot.mcpServerIds.includes(binding.serverId) ||
-      resolveToolAccess(store.settings.get(), bot, binding.toolKey, CONNECTOR_DEFAULT_PERMISSION).mode === 'never') {
-      throw new Error(`${bot.name} does not have permission to use ${tool.name}. Review the bot’s connection access.`)
-    }
     // Only an explicitly required, granted, enabled connection is discovered at execution time.
     try {
       if (row.status.state !== 'ready') await mcp.tools(binding.serverId)
@@ -82,6 +82,20 @@ export function createWorkflowService(store: Pick<PlatformStore, 'db' | 'bots' |
 
   async function execute(run: WorkflowRun, signal: AbortSignal) {
     try {
+      // Check mandatory steps before the first billable turn and after review.
+      // Keep a failed receipt and still enforce live grants at the actual step.
+      const required = requiredPath(run.steps, run.cursor)
+      for (const [index, step] of run.steps.entries()) {
+        if (signal.aborted || step.kind !== 'task' || !required.has(step.id)) continue
+        const bot = store.bots.get(step.botId)
+        const issue = availabilityIssue(bot) ?? (!bot || !configuredRoute(store, bot.model) ?
+          'Choose an enabled model before running.' :
+          step.requiredTool && workflowToolIssue(step.requiredTool, bot, store.settings.get(), mcp?.list() ?? []))
+        if (issue) {
+          run.cursor = index
+          throw new Error(`${step.name}. ${issue}`)
+        }
+      }
       while (run.cursor < run.steps.length) {
         if (signal.aborted) break
         const step = run.steps[run.cursor]!
@@ -158,16 +172,27 @@ export function createWorkflowService(store: Pick<PlatformStore, 'db' | 'bots' |
     if (closing) throw new Error('The app is closing.')
   }
 
+  const webhook = workflowWebhook(store, repo.get, (flow, input, event) => {
+    assertOpen()
+    checkBots(flow.steps, true)
+    return schedule(repo.start(flow, input, event))
+  })
+  // Notify only after a successful write. The payload never includes instructions or trigger tokens.
+  function changed<T>(result: T): T {
+    definitionsChanged?.()
+    return result
+  }
   return {
-    webhook: workflowWebhook(store, repo.get, (flow, input, event) => {
-      assertOpen()
-      checkBots(flow.steps, true)
-      return schedule(repo.start(flow, input, event))
-    }),
-    list: repo.list, organize: repo.organize, run: repo.run, recent: repo.recent, remove: repo.remove,
+    webhook: {
+      deliver: webhook.deliver,
+      configure: (request: Parameters<typeof webhook.configure>[0]) => changed(webhook.configure(request))
+    },
+    list: repo.list, run: repo.run, recent: repo.recent,
+    organize: (change: Parameters<typeof repo.organize>[0]) => changed(repo.organize(change)),
+    remove: (id: string, revision: number) => changed(repo.remove(id, revision)),
     save(draft: Parameters<typeof repo.save>[0]) {
       if (Array.isArray(draft?.steps)) checkBots(draft.steps)
-      return repo.save(draft)
+      return changed(repo.save(draft))
     },
     start(id: string, revision: number, input: string, stepId?: string) {
       assertOpen()
@@ -223,7 +248,11 @@ export async function stopWorkflows(store: Store) { await services.get(store)?.s
 
 export function getWorkflowService(store: PlatformStore, runtime: Runtime, mcp: McpHost, bus: EventBus) {
   let service = services.get(store)
-  if (!service) { service = createWorkflowService(store, runtime, mcp, () => bus.emit('workflows:runs-changed', {})); services.set(store, service) }
+  if (!service) {
+    service = createWorkflowService(store, runtime, mcp,
+      () => bus.emit('workflows:runs-changed', {}), () => bus.emit('workflows:changed', {}))
+    services.set(store, service)
+  }
   return service
 }
 

@@ -33,7 +33,7 @@ beforeEach(async () => {
   })
   setBots([reader, writer, paused, archived])
   useData.setState({ conversations: [] })
-  useUi.setState({ route: { kind: 'new-chat' }, drafts: { 'new-chat': draft } })
+  useUi.setState({ route: { kind: 'new-chat' }, drafts: { 'new-chat': draft }, newChatTarget: undefined })
   invoke.mockReset()
   host = document.createElement('div')
   document.body.appendChild(host)
@@ -100,6 +100,26 @@ it('blocks a changed group without silently dropping a recipient or clearing the
   expect(invoke).not.toHaveBeenCalled()
   await click('Remove deleted bot')
   expect(button('Open chat')).toBeDefined()
+  expect(useUi.getState().drafts['new-chat']).toEqual(draft)
+})
+
+it('keeps the group and rechecks its IDs after returning from another module', async () => {
+  await click('Writer')
+  await click('Reader')
+  const name = host.querySelector<HTMLInputElement>('input[placeholder="Writer, Reader"]') ??
+    [...host.querySelectorAll<HTMLInputElement>('input')].find(el => el.placeholder !== 'Add another bot' && !el.getAttribute('aria-label'))
+  expect(name).toBeDefined()
+  await act(async () => {
+    name!.value = 'Stock report'
+    name!.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  await act(async () => root.render(null))
+  await act(async () => setBots([reader, { ...writer, availability: 'paused' }]))
+  await act(async () => root.render(<NewChatView />))
+  expect(useUi.getState().newChatTarget).toEqual({ name: 'Stock report', ids: [writer.id, reader.id] })
+  expect(button('Remove Reader')).toBeDefined()
+  expect(button('Remove Writer')).toBeDefined()
+  expect(button('Send message')?.hasAttribute('disabled')).toBe(true)
   expect(useUi.getState().drafts['new-chat']).toEqual(draft)
 })
 

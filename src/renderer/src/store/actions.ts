@@ -83,6 +83,7 @@ function subscribeToEvents(): void {
       versions: { ...s.versions, routines: { ...s.versions.routines, [botId]: (s.versions.routines[botId] ?? 0) + 1 } }
     }))
   )
+  on('projects:changed', () => { void refreshProjects() })
   on('journey:changed', ({ projectId }) =>
     useData.setState((s) => ({
       versions: { ...s.versions, journey: { ...s.versions.journey, [projectId]: (s.versions.journey[projectId] ?? 0) + 1 } }
@@ -416,9 +417,12 @@ export async function saveSettings(patch: InvokeMap['settings:update']['req']): 
 // Journey (M1b): projects, note sources and artifacts
 // ---------------------------------------------------------------------------
 
+let projectRead = 0
 export async function refreshProjects(): Promise<void> {
+  const read = ++projectRead
   try {
-    setProjects(await invoke('projects:list', undefined))
+    const projects = await invoke('projects:list', undefined)
+    if (read === projectRead) setProjects(projects)
   } catch (err) {
     reportError(err)
   }
@@ -426,7 +430,7 @@ export async function refreshProjects(): Promise<void> {
 
 export async function createProject(name: string, description: string): Promise<Project | undefined> {
   const project = await attempt('projects:create', { name, description }, "Couldn't create the project.")
-  if (project) useData.setState((s) => ({ projects: [...s.projects, project] }))
+  if (project) useData.setState(s => s.projects.some(item => item.id === project.id) ? s : { projects: [...s.projects, project] })
   return project
 }
 

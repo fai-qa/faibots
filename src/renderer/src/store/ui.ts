@@ -6,7 +6,7 @@ import type { Id } from '@shared/domain'
 export type WorkspacePage = 'dashboard' | 'workflows' | 'tasks' | 'schedules' | 'analytics' | 'marketplace' | 'library' | 'help'
 
 export type Route = { kind: Exclude<WorkspacePage, 'tasks' | 'workflows'> } | { kind: 'tasks'; view?: 'activity' }
-  | { kind: 'workflows'; workflowId?: Id; runId?: Id } | { kind: 'conversation'; id: Id } | { kind: 'project'; id: Id; pageId?: Id }
+  | { kind: 'workflows'; workflowId?: Id; runId?: Id; reviewRevision?: number } | { kind: 'conversation'; id: Id } | { kind: 'project'; id: Id; pageId?: Id }
   | { kind: 'new-chat' } | { kind: 'home' } | { kind: 'settings'; section: SettingsSection }
 
 export type DetailsTab = 'review' | 'activity' | 'meetings' | 'profile' | 'memory' | 'skills' | 'routines' | 'tools' | 'connectors'
@@ -51,6 +51,7 @@ export interface UiState {
   drafts: Record<string, Draft>
   /** A chat being opened owns the submitted draft until the send is accepted. */
   openingDraft?: Draft
+  newChatTarget?: { ids: Id[]; name: string }
   toasts: Toast[]
   confirm: ConfirmRequest | null
   /** Bumped to ask a component to take focus. */
@@ -63,6 +64,7 @@ const STORAGE_KEY = 'faibots.ui.v1'
 interface Persisted {
   lastSettingsSection: SettingsSection
   drafts: Record<string, Draft>
+  newChatTarget?: UiState['newChatTarget']
   compactSidebar: boolean
   detailsOpen: boolean
 }
@@ -94,6 +96,9 @@ export const useUi = create<UiState>()(() => ({
   sidebarOverlayOpen: false,
   avatarEditorBotId: null,
   drafts: persisted.drafts ?? {},
+  newChatTarget: persisted.drafts?.['new-chat'] && Array.isArray(persisted.newChatTarget?.ids) &&
+    persisted.newChatTarget.ids.every(id => typeof id === 'string') && typeof persisted.newChatTarget.name === 'string'
+    ? persisted.newChatTarget : undefined,
   toasts: [],
   confirm: null,
   focusComposer: 0,
@@ -105,8 +110,9 @@ function flushDraftsAndLayout() {
   if (saveTimer === undefined) return
   clearTimeout(saveTimer)
   saveTimer = undefined
-  const { lastSettingsSection, drafts, compactSidebar, detailsOpen, openingDraft } = useUi.getState()
-  const data: Persisted = { lastSettingsSection, drafts: openingDraft ? { 'new-chat': openingDraft, ...drafts } : drafts, compactSidebar, detailsOpen }
+  const { lastSettingsSection, drafts, compactSidebar, detailsOpen, openingDraft, newChatTarget } = useUi.getState()
+  const data: Persisted = { lastSettingsSection, drafts: openingDraft ? { 'new-chat': openingDraft, ...drafts } : drafts,
+    newChatTarget: openingDraft || drafts['new-chat'] ? newChatTarget : undefined, compactSidebar, detailsOpen }
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(data))
   } catch {
@@ -114,7 +120,8 @@ function flushDraftsAndLayout() {
   }
 }
 useUi.subscribe((s, previous) => {
-  if (s.drafts === previous.drafts && s.openingDraft === previous.openingDraft && s.lastSettingsSection === previous.lastSettingsSection &&
+  if (s.drafts === previous.drafts && s.newChatTarget === previous.newChatTarget &&
+      s.openingDraft === previous.openingDraft && s.lastSettingsSection === previous.lastSettingsSection &&
       s.compactSidebar === previous.compactSidebar && s.detailsOpen === previous.detailsOpen) return
   clearTimeout(saveTimer)
   saveTimer = setTimeout(flushDraftsAndLayout, 300)
@@ -125,7 +132,7 @@ if (typeof window !== 'undefined') window.addEventListener?.('pagehide', flushDr
 const sameRoute = (a: Route, b: Route) => {
   if (a.kind !== b.kind) return false
   if (a.kind === 'tasks' && b.kind === 'tasks') return a.view === b.view
-  if (a.kind === 'workflows' && b.kind === 'workflows') return a.workflowId === b.workflowId && a.runId === b.runId
+  if (a.kind === 'workflows' && b.kind === 'workflows') return a.workflowId === b.workflowId && a.runId === b.runId && a.reviewRevision === b.reviewRevision
   if (a.kind === 'conversation' || a.kind === 'project') return b.kind === a.kind && a.id === b.id
   return true
 }
@@ -136,7 +143,12 @@ export function navigate(route: Route): void {
     if (route.kind === 'settings' && s.route.kind === 'settings') {
       return { route, lastSettingsSection: route.section, sidebarOverlayOpen: false }
     }
-    if (sameRoute(s.route, route)) return { sidebarOverlayOpen: false }
+    if (sameRoute(s.route, route)) {
+      // A command can target the same route after an in-page canvas switch.
+      // Reapply it without adding a duplicate entry to navigation history.
+      if (route.kind === 'workflows' && route.reviewRevision !== undefined) return { route: { ...route }, sidebarOverlayOpen: false }
+      return { sidebarOverlayOpen: false }
+    }
     return {
       route,
       lastSettingsSection: route.kind === 'settings' ? route.section : s.lastSettingsSection,

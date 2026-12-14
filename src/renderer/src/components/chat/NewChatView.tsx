@@ -20,10 +20,15 @@ type Option = { kind: 'bot'; bot: Bot } | { kind: 'create'; name: string }
 export function NewChatView() {
   const bots = useData((s) => s.bots)
   const botMap = useData((s) => s.botMap)
-  const [picked, setPicked] = useState<Id[]>([])
+  const target = useUi(s => s.newChatTarget)
+  const picked = target?.ids ?? []
+  const setPicked = (update: (ids: Id[]) => Id[]) => useUi.setState(s => ({
+    newChatTarget: { ids: update(s.newChatTarget?.ids ?? []), name: s.newChatTarget?.name ?? '' }
+  }))
   const [query, setQuery] = useState('')
   const [highlight, setHighlight] = useState<number | null>(null)
-  const [groupName, setGroupName] = useState('')
+  const groupName = target?.name ?? ''
+  const setGroupName = (name: string) => useUi.setState({ newChatTarget: { ids: picked, name } })
   const [starting, setCreating] = useState(false)
   const openingDraft = useUi(s => s.openingDraft)
   const creating = starting || !!openingDraft
@@ -46,7 +51,11 @@ export function NewChatView() {
     return list
   }, [bots, picked, q, query, unavailableMatch])
 
-  const close = () => (useUi.getState().back.length ? goBack() : navigate({ kind: 'home' }))
+  const close = () => {
+    if (!useUi.getState().drafts['new-chat'] && !creating) useUi.setState({ newChatTarget: undefined })
+    if (useUi.getState().back.length) goBack()
+    else navigate({ kind: 'home' })
+  }
   const tooMany = picked.length > MAX_GROUP_BOTS
 
   const choose = async (o: Option) => {
@@ -88,6 +97,7 @@ export function NewChatView() {
         setDraft(conv.id, draft)
       }
       accepted = true
+      if (draft || !useUi.getState().drafts['new-chat']) useUi.setState({ newChatTarget: undefined })
       return true
     } finally {
       if (draft) useUi.setState(s => ({

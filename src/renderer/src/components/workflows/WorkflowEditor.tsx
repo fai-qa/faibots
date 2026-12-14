@@ -4,7 +4,7 @@ import type { Bot } from '@shared/domain'
 import { botInactive } from '@shared/bot-availability'
 import { validateWorkflow, WORKFLOW_STEP_LIMIT, type Workflow, type WorkflowDraft, type WorkflowRun, type WorkflowStep } from '@shared/workflows'
 import { errorMessage, invoke } from '../../lib/bridge'
-import { confirmDialog, navigate, useUi } from '../../store/ui'
+import { confirmDialog, navigate, toast, useUi } from '../../store/ui'
 import { Button, IconButton } from '../ui/Button'
 import { WorkflowMap } from './WorkflowMap'
 import { copyWorkflowLayout, writeLayout, type WorkflowConnectionEdit, type WorkflowPortOrigin } from './workflow-canvas-model'
@@ -15,6 +15,7 @@ import './workflow-editor.css'
 
 interface EditorProps {
   initial: WorkflowDraft
+  deleted?: boolean
   bots: Bot[]
   saved: (value: Workflow) => void
   close: () => void
@@ -31,7 +32,7 @@ interface EditorProps {
 
 type Panel = { type: 'add'; index: number; origin?: WorkflowPortOrigin } | { type: 'step'; id: string } | { type: 'endpoint'; id: 'input' | 'finish' } | null
 
-export function WorkflowEditor({ initial, bots, saved, close, toolbar, sidebar, onDirtyChange, onSelectEndpoint, onInspectStep, workflowKey, testStep, result, viewResult }: EditorProps) {
+export function WorkflowEditor({ initial, deleted, bots, saved, close, toolbar, sidebar, onDirtyChange, onSelectEndpoint, onInspectStep, workflowKey, testStep, result, viewResult }: EditorProps) {
   const [restored] = useState(() => editorReturn(initial))
   const [original, setOriginal] = useState(() => restored?.initial ?? { ...initial, name: initial.name || 'Untitled workflow' })
   const [draft, setDraft] = useState<WorkflowDraft>(() => restored?.draft ?? original)
@@ -74,7 +75,13 @@ export function WorkflowEditor({ initial, bots, saved, close, toolbar, sidebar, 
   }
   useEffect(() => useUi.subscribe((next, prev) => {
     const hasDraft = dirty || (!draft.id && draft.steps.length > 0)
-    if (prev.route.kind === 'workflows' && next.route.kind !== 'workflows' && hasDraft && !pending.current) rememberWorkflowReturn(snapshot(), prev.route)
+    if (prev.route === next.route || prev.route.kind !== 'workflows' || !hasDraft) return
+    if (next.route.kind === 'workflows') {
+      const { workflowId, runId, reviewRevision } = next.route
+      if (workflowId === undefined && runId === undefined && reviewRevision === undefined) return
+      if (workflowId && workflowId === draft.id) return
+    }
+    rememberWorkflowReturn(snapshot(), prev.route)
   }), [dirty, original, draft, key, panel])
   function manageApps() {
     const route = useUi.getState().route
@@ -152,15 +159,25 @@ export function WorkflowEditor({ initial, bots, saved, close, toolbar, sidebar, 
       const valid = validateWorkflow(draft)
       pending.current = true
       setSaving(true)
-      const result = await invoke('workflows:save', { id: draft.id, revision: draft.revision, ...valid })
-      clearWorkflowReturn(key)
-      if (!original.id) { copyWorkflowLayout(key, result.id); if (key !== result.id) writeLayout(key, {}) }
+      const result = await invoke('workflows:save', deleted ? valid : { id: draft.id, revision: draft.revision, ...valid })
+      clearWorkflowReturn(key, draft)
+      if (!original.id || deleted) { copyWorkflowLayout(key, result.id); if (key !== result.id) writeLayout(key, {}) }
+      // A different editor may already own the parent's dirty state, even if
+      // the user has since navigated back to this very same workflow ID.
+      if (!title.current) return
       setOriginal(result); setDraft(result); setUndo(null); onDirtyChange?.(false); saved(result)
-    } catch (err) { setError(errorMessage(err)) }
+    } catch (err) {
+      if (hasWorkflowReturn(key)) toast('Workflow could not be saved. Return to your draft to review it.', 'error')
+      setError(errorMessage(err))
+    }
     finally { pending.current = false; setSaving(false) }
   }
   return <section className="wf-studio" aria-label="Workflow editor" onKeyDown={e => {
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); if (dirty || !draft.id) void save() }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+      e.preventDefault()
+      if (deleted) setError('Choose Save as new workflow to keep your edits.')
+      else if (dirty || !draft.id) void save()
+    }
   }}>
     <header className="wf-studio-bar"><div className="wf-studio-name"><GitBranch size={17} aria-hidden="true"/>
       <input ref={title} aria-label="Workflow name" maxLength={100} placeholder="Workflow name" value={draft.name} disabled={saving}
@@ -168,11 +185,12 @@ export function WorkflowEditor({ initial, bots, saved, close, toolbar, sidebar, 
       <span className={'wf-save-state' + (dirty || !draft.id ? ' wf-unsaved' : '')}>{saving ? 'Saving…' : dirty ? 'Unsaved' : draft.id ? 'Saved' : 'Draft'}</span></div>
       <div className="wf-bar-actions" inert={saving}>{toolbar}
         {(dirty || !draft.id) && <><Button size="sm" variant="ghost" onClick={() => void discard()} disabled={saving}>{draft.id ? 'Discard changes' : 'Cancel'}</Button>
-          <Button size="sm" variant="primary" onClick={() => void save()} disabled={saving}>Save workflow</Button></>}</div></header>
+          <Button size="sm" variant="primary" onClick={() => void save()} disabled={saving}>{deleted ? 'Save as new workflow' : 'Save workflow'}</Button></>}</div></header>
     {error && <div role="alert" className="wf-error"><AlertCircle size={15}/><span>{error}</span><IconButton size="sm" label="Dismiss error" icon={X} onClick={() => setError('')}/></div>}
-    {newer && dirty && <div role="status" className="wf-error"><AlertCircle size={15}/><span>A newer version was saved. Discard changes to open it. Your edits are still here.</span></div>}
+    {deleted ? <div role="status" className="wf-error"><AlertCircle size={15}/><span>This workflow was deleted. You can save your edits as a new workflow.</span></div>
+      : newer && dirty && <div role="status" className="wf-error"><AlertCircle size={15}/><span>A newer version was saved. Discard changes to open it. Your edits are still here.</span></div>}
     <div className={'wf-author-body' + (side ? ' wf-with-side' : '')} inert={saving}>
-      <div className="wf-canvas-slot"><WorkflowMap workflowKey={key} steps={draft.steps} bots={bots} webhook={'webhookEnabled' in initial && initial.webhookEnabled === true}
+      <div className="wf-canvas-slot"><WorkflowMap workflowKey={key} steps={draft.steps} bots={bots} webhook={!deleted && 'webhookEnabled' in initial && initial.webhookEnabled === true}
         selected={step?.id} selectedEndpoint={panel?.type === 'endpoint' && sidebar ? panel.id : undefined} receipts={receipts}
         select={id => showLocal({ type: 'step', id })} onSelectEndpoint={id => {
           setPanel({ type: 'endpoint', id }); setError(''); onSelectEndpoint?.(id)
@@ -186,7 +204,7 @@ export function WorkflowEditor({ initial, bots, saved, close, toolbar, sidebar, 
         step ? <WorkflowStepPanel key={step.id} step={step} steps={draft.steps} bots={bots} update={update} close={closePanel} manageApps={manageApps}
           move={offset => structure('Step moved', () => moveStep(draft.steps, selectedIndex, offset))}
           remove={() => structure('Step removed', () => removeStep(draft.steps, step.id), null)}
-          testStep={draft.id && !dirty ? testStep : undefined} receipt={receipts?.[selectedIndex]} result={result} viewResult={viewResult} /> : null)}
+          testStep={draft.id && !dirty && !deleted ? testStep : undefined} receipt={receipts?.[selectedIndex]} result={result} viewResult={viewResult} /> : null)}
     </div>
   </section>
 }

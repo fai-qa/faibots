@@ -19,6 +19,39 @@ describe('workflow execution', () => {
   })
   afterEach(async () => { await service.shutdown(); await h.runtime.shutdown(); h.cleanup() })
 
+  it('reports a known later connection failure before any earlier model turn and can still skip that branch', async () => {
+    const first = h.bot('First'), last = h.bot('Final')
+    h.engine.script(first.handle, api => api.say('Draft'))
+    const requiredTool = { connection: 'Inbox', name: 'read_summary',
+      binding: { serverId: 'removed', toolKey: 'mcp__inbox__' + 'a'.repeat(32) } }
+    const later = { ...step('report', last.id), requiredTool }
+    const flow = service.save({ name: 'Review', steps: [step('draft', first.id), later] })
+    const blocked = service.start(flow.id, flow.revision, 'sample')
+    await service.idle()
+    expect(service.run(blocked.id)).toMatchObject({ status: 'failed', receipts: [
+      { status: 'skipped' }, { status: 'failed', detail: expect.stringMatching(/connection.*unavailable/) }
+    ] })
+    expect(h.engine.turns).toHaveLength(0)
+    const branch = service.save({ name: 'Select', steps: [step('draft', first.id),
+      { kind: 'condition', id: 'branch', name: 'Choose', contains: 'missing', otherwise: null }, later] })
+    const skipped = service.start(branch.id, branch.revision, '')
+    await service.idle()
+    expect(service.run(skipped.id)).toMatchObject({ status: 'completed', receipts: [
+      { status: 'done' }, { status: 'done' }, { status: 'skipped' }
+    ] })
+    expect(h.engine.turns.map(t => t.botId)).toEqual([first.id])
+  })
+
+  it('rejects a mandatory downstream step without a configured provider before paying for the first step', async () => {
+    const first = h.bot('First'), last = h.bot('Final')
+    const flow = service.save({ name: 'Review', steps: [step('draft', first.id), step('report', last.id)] })
+    store.bots.update(last.id, { model: { ...last.model, providerId: 'missing' } })
+    const run = service.start(flow.id, flow.revision, '')
+    await service.idle()
+    expect(service.run(run.id).receipts[1]?.detail).toMatch(/enabled model/)
+    expect(h.engine.turns).toHaveLength(0)
+  })
+
   it('preflights unavailable recipients before earlier steps and preserves review during a pause', async () => {
     const first = h.bot('First'), last = h.bot('Final')
     h.engine.script(first.handle, api => api.say('Draft'))

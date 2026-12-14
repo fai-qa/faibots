@@ -269,6 +269,8 @@ export interface InvokeMap extends ContentLibraryInvoke, ReportInvoke, Dashboard
 
 export interface EventMap {
   'dashboard:changed': Record<string, never>
+  'projects:changed': Record<string, never>
+  'workflows:changed': Record<string, never>
   'workflows:runs-changed': Record<string, never>
   'marketplace:changed': { at: number }
   'meetings:changed': { botId: string }
@@ -338,7 +340,7 @@ export const INVOKE_CHANNELS = [
 ] as const satisfies readonly InvokeChannel[]
 
 export const EVENT_CHANNELS = [
-  'dashboard:changed', 'workflows:runs-changed', 'marketplace:changed',
+  'dashboard:changed', 'projects:changed', 'workflows:changed', 'workflows:runs-changed', 'marketplace:changed',
   'meetings:changed',
   'work:changed',
   'app:ready', 'conv:entry', 'conv:delta', 'conv:changed', 'conv:deleted', 'bot:state', 'turn:replied',
