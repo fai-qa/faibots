@@ -292,7 +292,9 @@ export function fileTools(deps: FileToolDeps) {
       return textResult(`Published an offline preview of ${snapshot.sourcePath}. The owner can open Preview HTML in this conversation. This preview is a saved snapshot.`)
     }
   })
-  // A fresh explicit preview always reads current bytes; do not replay an old action receipt.
+  // Both operations need fresh permission and current bytes. A missing file
+  // has no external effect to reconcile when the owner supplies it later.
+  readFile.requiresLiveRead = true
   previewHtml.requiresLiveRead = true
   return [readFile, listDir, writeFile, editFile, previewHtml]
 }
