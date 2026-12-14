@@ -113,7 +113,38 @@ export function createProjectSessions(store: PlatformStore, dataDir: string) {
       order by a.created_at,a.rowid`
       )
       .all(id, id)
-      .map((r) => JSON.parse(str(r.payload)) as ProjectAnswer)
+      .map(answerOf)
+  }
+  // Keep references to earlier results local to the store, out of the renderer and model.
+  function answerOf(row: Row) {
+    const { summaryInputs: _, ...answer } = JSON.parse(str(row.payload)) as ProjectAnswer & { summaryInputs?: string[] }
+    return answer
+  }
+
+  // A summary can quote a question from another project, even if the quotation
+  // has no citation. Follow only inherited answers, once each. Local answers
+  // use this same immutable set of session pins. Older summaries can depend
+  // on any of the results originally selected when their session was forked.
+  function* origins(answer: ProjectAnswer) {
+    const pending = [answer]
+    const seen = new Set<string>()
+    while (pending.length) {
+      const entry = pending.pop()!
+      if (seen.has(entry.id)) continue
+      seen.add(entry.id)
+      yield entry
+      if (!entry.modelReply) continue
+      const row = db.prepare("select json_extract(payload, '$.summaryInputs') as inputs from project_answers where id=?").get(entry.id)
+      if (!row) throw new Error('An earlier summary is unavailable.')
+      const needed = row.inputs == null ? undefined : new Set<string>(JSON.parse(str(row.inputs)))
+      if (needed?.size === 0) continue
+      const inherited = db.prepare(`select a.id,a.payload from project_history_selection h
+        join project_answers a on a.id=h.answer_id where h.session_id=?`).all(entry.sessionId)
+      for (const parent of inherited) {
+        if (!needed || needed.delete(str(parent.id))) pending.push(answerOf(parent))
+      }
+      if (needed?.size) throw new Error('An earlier result used by this summary is unavailable.')
+    }
   }
   function checkAnswer(
     projectId: string,
@@ -122,13 +153,15 @@ export function createProjectSessions(store: PlatformStore, dataDir: string) {
     verify: (id: string, s: SessionSource) => void
   ) {
     const available = new Set(keys(readable))
-    const origin = answer.projectId === projectId ? available : new Set(keys(selected(answer.projectId)))
-    if (!keys(answer.sources).every((key) => available.has(key) && origin.has(key)))
-      throw new Error('A selected result references a revision outside the target project selection.')
-    const included = new Set(answer.verifiedSourceIds)
-    for (const source of answer.sources) if (included.has(source.sourceId)) {
-      verify(projectId, source)
-      if (answer.projectId !== projectId) verify(answer.projectId, source)
+    for (const entry of origins(answer)) {
+      const origin = entry.projectId === projectId ? available : new Set(keys(selected(entry.projectId)))
+      if (!keys(entry.sources).every((key) => available.has(key) && origin.has(key)))
+        throw new Error('A selected result references a revision outside the target project selection.')
+      const included = new Set(entry.verifiedSourceIds)
+      for (const source of entry.sources) if (included.has(source.sourceId)) {
+        verify(projectId, source)
+        if (entry.projectId !== projectId) verify(entry.projectId, source)
+      }
     }
   }
   function open(req: SessionInvoke['session:open']['req'], verify: (id: string, s: SessionSource) => void) {
@@ -193,12 +226,12 @@ export function createProjectSessions(store: PlatformStore, dataDir: string) {
       .map((s) => ({ ...s, sources: s.sources.filter((pin) => allowed.has(keys([pin])[0]!)) }))
     return { address: scope, sessions }
   }
-  function save(answer: ProjectAnswer) {
+  function save(answer: ProjectAnswer, summaryInputs: string[]) {
     db.prepare('insert into project_answers values (?,?,?,?,?)').run(
       answer.id,
       answer.sessionId,
       answer.query,
-      JSON.stringify(answer),
+      JSON.stringify(answer.modelReply ? { ...answer, summaryInputs } : answer),
       answer.createdAt
     )
   }
@@ -221,7 +254,7 @@ export function createProjectSessions(store: PlatformStore, dataDir: string) {
     const row = db.prepare(`select a.payload,a.session_id from project_answers a where a.id=? and
       (a.session_id=? or exists(select 1 from project_history_selection where session_id=? and answer_id=a.id))`).get(answerId,id,id)
     if (!row) throw new Error('Choose a result visible in this project session.')
-    const answer = JSON.parse(str(row.payload)) as ProjectAnswer
+    const answer = answerOf(row)
     const origin = sessionAt({ ...scope, projectId: answer.projectId }, str(row.session_id))
     if (origin.ownerId !== session.ownerId || answer.ownerId !== session.ownerId || answer.id !== answerId || answer.sessionId !== origin.id)
       throw new Error('The selected result does not belong to the current owner.')
