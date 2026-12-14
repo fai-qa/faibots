@@ -33,7 +33,7 @@ import { claudeCodeEnv, claudeCodePathOption } from '../providers/external'
 import { ProviderError } from '../providers/types'
 import { privateTargetReason } from '../tools/builtin/web-fetch'
 import { isReallyInside } from '../tools/paths'
-import { sessionBinding, type EngineTurn, type TurnEngine } from './engine'
+import { sessionBinding, verifyTurnInputs, type EngineTurn, type TurnEngine } from './engine'
 import { attachmentDirs, contentText, statusFromText, toCallToolResult, turnPrompt } from './external-common'
 import { promptText } from './prompt'
 
@@ -440,11 +440,11 @@ export function createClaudeCodeEngine(deps: ClaudeCodeEngineDeps): TurnEngine {
 
     try {
       mkdirSync(workspace, { recursive: true })
+      verifyTurnInputs(turn)
       turn.disclose?.([
         ...turn.tools.filter((t) => !t.name.startsWith('mcp__')).map(({ name }) => ({ name, exposedAs: `mcp__${BRIDGE_SERVER}__${name}` })),
         ...[...connectors].map(([exposed, tool]) => ({ name: tool.name, exposedAs: `mcp__${CONNECTORS_SERVER}__${exposed}` }))
       ], [...replayedEntries, ...newEntries], ['Claude Code manages its built-in tools. Mapped file, shell and web actions use the faibots permission gate. The full host catalog is unavailable.'])
-      turn.verifySkills?.()
       const q = query({ prompt, options })
       try {
         for await (const msg of q) {

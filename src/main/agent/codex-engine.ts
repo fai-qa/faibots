@@ -25,7 +25,7 @@ import type { RuntimeProviders } from '../providers/provider-service'
 import { ProviderError } from '../providers/types'
 import { BRIDGE_SERVER } from './claude-code-engine'
 import { CODEX_SIGN_IN_MESSAGE, createScopedCodex, isCodexSignInError } from './codex-exec'
-import { sessionBinding, type EngineTurn, type TurnEngine } from './engine'
+import { sessionBinding, verifyTurnInputs, type EngineTurn, type TurnEngine } from './engine'
 import { contentText, statusFromText, turnPrompt } from './external-common'
 import { promptText } from './prompt'
 
@@ -81,7 +81,7 @@ function connectorCatalog(turn: EngineTurn): Map<string, ToolDefinition> {
     const pin = turn.toolContext.mcpTools?.get(tool.name)
     if (tool.source !== 'mcp' || !turn.toolContext.admittedTools?.has(tool.name) || !pin ||
         !tool.serverId || !tool.remoteName || tool.serverId !== pin.serverId || tool.remoteName !== pin.remoteName ||
-        tool.destinationRevision !== pin.destinationRevision) continue
+        tool.destinationRevision !== pin.destinationRevision || tool.contractRevision !== pin.contractRevision) continue
     const stem = tool.remoteName.replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 31)
     const suffix = createHash('sha256').update(JSON.stringify([pin.serverId, pin.remoteName, pin.destinationRevision])).digest('hex').slice(0, 12)
     const alias = `${stem}_${suffix}`
@@ -348,6 +348,7 @@ export function createCodexEngine(deps: CodexEngineDeps): TurnEngine {
     try {
       mkdirSync(workspace, { recursive: true })
       const thread = resume ? codex.resumeThread(resume, threadOptions) : codex.startThread(threadOptions)
+      verifyTurnInputs(turn)
       turn.disclose?.([
         ...turn.tools.filter((t) => !t.name.startsWith('mcp__')).map(({ name }) => ({
           name, exposedAs: `mcp__${BRIDGE_SERVER}__${name}`, hostApproval: desktopTools.includes(name) ? 'app' as const : 'cli-default' as const
@@ -359,7 +360,6 @@ export function createCodexEngine(deps: CodexEngineDeps): TurnEngine {
         'Granted connector tools follow app permissions. The CLI may withhold tools under its own policy.',
         `Codex native shell: ${shellMode === 'always' ? threadOptions.sandboxMode : 'disabled'}. Requested faibots tools follow app permissions. The CLI skips your personal configuration and uses the faibots bridge. Admin-managed policy still applies. Project instruction discovery, host skill catalogs, web search, apps and plugins are disabled. Codex can supply global account instructions as user context. The full host tool list is unavailable.`
       ])
-      turn.verifySkills?.()
       const { events } = await thread.runStreamed(input, { signal: turn.signal })
       for await (const event of events) {
         handle(event)

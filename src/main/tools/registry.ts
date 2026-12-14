@@ -2,7 +2,7 @@
 // approval card when needed, execution, secret redaction and output truncation.
 
 import type { ApprovalDecision, Bot, Id, PermissionMode, ToolInfo } from '@shared/domain'
-import { resolveToolAccess } from '@shared/permission-presets'
+import { activePermissionPreset, resolveToolAccess } from '@shared/permission-presets'
 import { botInactive } from '@shared/bot-availability'
 import type {
   ApprovalService, EventBus, SecretVault, Store, ToolContext, ToolDefinition, ToolRegistry, ToolResult
@@ -11,6 +11,15 @@ import { errorResult, textResult, type PlatformToolDefinition } from './define'
 import { executeAction, snapshotInput } from './action-executor'
 
 const isHandoff = (name: string) => name === 'send_to_agent' || name === 'assign_to_agent'
+
+function grants(bot: Bot, serverId: Id) {
+  return bot.mcpServerIds === 'all' || bot.mcpServerIds.includes(serverId)
+}
+
+function sharedConnections(start: Bot, current: Bot): Bot['mcpServerIds'] {
+  if (start.mcpServerIds === 'all') return current.mcpServerIds
+  return start.mcpServerIds.filter(id => grants(current, id))
+}
 
 /** Total characters of text a tool result may hand to a model. */
 export const MAX_RESULT_CHARS = 30_000
@@ -119,11 +128,20 @@ export function createToolRegistry(deps: {
 
     async forTurn(ctx, omitted) {
       if (botInactive(ctx.bot)) return []
-      const defs = [...registered.values(), ...(await mcpTools(ctx.bot, ctx.cacheOnly))]
+      // Discovery itself starts a program or contacts a service. A changed
+      // grant can narrow the set before and during discovery, never widen it.
+      const initial = deps.store.bots.get(ctx.bot.id)
+      if (!initial || botInactive(initial)) return []
+      const ids = sharedConnections(ctx.bot, initial)
+      const explore = activePermissionPreset(deps.store.settings.get(), initial.id) === 'explore'
+      const connectors = explore || !ids.length ? [] : await mcpTools({ ...initial, mcpServerIds: ids }, ctx.cacheOnly)
+      const live = deps.store.bots.get(initial.id)
+      if (!live || botInactive(live)) return []
       const admitted: ToolDefinition[] = []
       const settings = deps.store.settings.get()
-      for (const def of defs) {
-        const { mode: effectivePermission, limit } = resolveToolAccess(settings, ctx.bot, def.name, def.defaultPermission)
+      for (const def of [...registered.values(), ...connectors]) {
+        if (def.serverId && !grants(live, def.serverId)) continue
+        const { mode: effectivePermission, limit } = resolveToolAccess(settings, live, def.name, def.defaultPermission)
         if (ctx.handoffLocked && isHandoff(def.name)) omitted?.(def.name, 'scope')
         else if (def.isAvailable?.(ctx) === false) omitted?.(def.name, 'scope')
         else if (effectivePermission === 'never') omitted?.(def.name, 'permission')
@@ -181,12 +199,16 @@ export function createToolRegistry(deps: {
       if (isConnector && !ref) return errorResult(`Unknown tool "${name}".`)
       // Identity check by server and remote tool name only; a by-name match can no longer satisfy a connector call.
       const sameTool = (d: ToolDefinition) => d.serverId === ref!.serverId && d.remoteName === ref!.remoteName &&
-        d.destinationRevision === ref!.destinationRevision
+        d.destinationRevision === ref!.destinationRevision && d.contractRevision === ref!.contractRevision
       /** The connector as the bot's stored grants allow it right now; undefined once the bot or the grant is gone. */
       const granted = async (): Promise<ToolDefinition | undefined> => {
         const stored = deps.store.bots.get(ctx.bot.id)
-        const found = stored ? (await mcpTools(stored)).find(sameTool) : undefined
-        return found && { ...found, name }
+        if (!stored || botInactive(stored) || !grants(stored, ref!.serverId) ||
+            activePermissionPreset(deps.store.settings.get(), stored.id) === 'explore') return
+        // Checking an old grant must never connect to its replacement.
+        const found = (await mcpTools({ ...stored, mcpServerIds: [ref!.serverId] }, true)).find(sameTool)
+        const current = deps.store.bots.get(stored.id)
+        if (found && current && grants(current, ref!.serverId)) return { ...found, name }
       }
       const revoked = (): ToolResult => ({
         ...errorResult(`${name} is no longer available to this bot: its connector was removed or changed. Do not retry it.`),

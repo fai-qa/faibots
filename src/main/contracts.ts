@@ -384,7 +384,14 @@ export interface ToolContext {
   /** Names admitted to this dispatch; the bridge also rechecks current permissions. */
   admittedTools?: ReadonlySet<string>
   /** Turn-start model name to stable connector identity. Absent for older callers. */
-  mcpTools?: ReadonlyMap<string, { serverId: Id; remoteName: string; destinationRevision?: string }>
+  mcpTools?: ReadonlyMap<string, ConnectorRef>
+}
+
+export interface ConnectorRef {
+  serverId: Id
+  remoteName: string
+  destinationRevision?: string
+  contractRevision?: string
 }
 
 export interface ToolDefinition {
@@ -399,6 +406,8 @@ export interface ToolDefinition {
   remoteName?: string
   /** Opaque host-owned revision of the destination behind this connector ID. */
   destinationRevision?: string
+  /** Hash of the tool description and input schema at discovery. Never a permission key. */
+  contractRevision?: string
   /** Adapter-owned lookup or guaranteed idempotent replay using ctx.actionId.
    * Never infer support. Undefined means unresolved and must not call execute again.
    * Change version when the remote target/account or recovery semantics change. */
@@ -471,8 +480,8 @@ export interface McpHost {
   import(source: McpImportSource, json?: string): McpServerConfig[]
   /** Namespaced tool definitions for the servers a bot may use (starts servers lazily). */
   toolsForBot(bot: Bot, cacheOnly?: boolean): Promise<ToolDefinition[]>
-  /** Custom instructions of the servers a bot may use. */
-  instructionsForBot(bot: Bot): string
+  /** When preparing a turn, include only servers with admitted, still-current tools. */
+  instructionsForBot(bot: Bot, admitted?: readonly ToolDefinition[]): string
   shutdown(): Promise<void>
 }
 

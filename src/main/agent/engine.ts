@@ -32,6 +32,7 @@ export interface EngineTurn {
   currentRequestId?: Id
   /** Revalidate at dispatch after any asynchronous engine setup or retry. */
   verifySkills?: () => void
+  verifyConnections?: () => void
   /** Per-turn instructions for the end of the newest message ('' = none). */
   turnNote: string
   recorder: TurnRecorder
@@ -45,6 +46,11 @@ export interface EngineTurn {
   runTool(call: ToolCallRequest): Promise<ToolResult>
   /** Save engine state for the next turn (summary, engine session id). */
   saveContext(patch: Partial<Omit<BotContextState, 'conversationId' | 'botId'>>): void
+}
+
+export function verifyTurnInputs(turn: EngineTurn) {
+  turn.verifySkills?.()
+  turn.verifyConnections?.()
 }
 
 export interface TurnEngine {

@@ -30,6 +30,59 @@ const connector: ToolDefinition = {
   execute: async () => ({ content: [] })
 }
 
+it.each(['native', 'codex', 'claude-code'] as const)(
+  'withholds connector details if access is revoked during %s setup',
+  async engine => {
+    let botId = ''
+    let revoked = false, sent = false
+    const adapter = new ScriptedAdapter([say('Should never dispatch')])
+    const fail = (): never => { sent = true; throw new Error('Unexpected dispatch') }
+    const h = createHarness({
+      engines(services, providers) {
+        services.mcp.toolsForBot = async () => [connector]
+        services.mcp.instructionsForBot = () => 'Private instructions'
+        const revoke = () => {
+          services.store.bots.update(botId, { mcpServerIds: [] })
+          revoked = true
+        }
+        const open = services.bridge.open
+        services.bridge.open = async (...args) => {
+          const endpoint = await open(...args)
+          revoke()
+          return endpoint
+        }
+        if (engine === 'native') return { native: createNativeEngine({
+          store: services.store, attachments: services.attachments,
+          providers: { ...providers, adapterFor: () => adapter, modelInfo: async () => { revoke(); return undefined } }
+        }) }
+        if (engine === 'codex') return { codex: createCodexEngine({
+          store: services.store, providers, bridge: services.bridge,
+          codex: () => ({ startThread: () => ({ runStreamed: fail }), resumeThread: fail })
+        }) }
+        return { 'claude-code': createClaudeCodeEngine({ ...services, query: fail }) }
+      }
+    })
+    try {
+      const providerId = engine === 'native' ? h.providerId :
+        h.providers.save({ kind: engine, label: 'Local test', defaultModelId: 'unit-model', enabled: true }).id
+      const bot = h.bot('Private', { mcpServerIds: ['local'], model: { providerId, modelId: 'unit-model' } })
+      botId = bot.id
+      const dm = h.runtime.openDm(bot.id)
+      await h.send(dm.id, 'Hello')
+      expect(revoked).toBe(true)
+      expect(sent).toBe(false)
+      expect(adapter.specs).toHaveLength(0)
+      expect(h.services.bridge.closed).toBe(h.services.bridge.opened)
+      const rows = h.services.store.db.prepare('select payload from turn_context_receipts').all()
+      expect(JSON.stringify(rows)).not.toContain(connector.name)
+      expect(h.services.store.entries.page(dm.id, { limit: 20 }).entries.some(e => e.text.includes('Connector access changed'))).toBe(true)
+    } finally {
+      await h.runtime.shutdown()
+      h.cleanup()
+    }
+  }
+)
+
 async function enumerateBridge(endpoint: { url: string; headers: Record<string, string> }, server = 'faibots') {
   expect(new URL(endpoint.url).hostname).toBe('127.0.0.1')
   const client = new Client({ name: 'catalog-fixture', version: '1' })

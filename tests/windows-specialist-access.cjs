@@ -17,8 +17,8 @@ journey(__filename, {
     return 'Connector tools ' + tools.length + ', instructions ' + (visible ? 'present' : 'absent')
   },
   verify(calls) {
-    assert.equal(calls.length, 3)
-    assert.deepEqual(calls.map(call => call.tools.filter(tool => tool.function.name.startsWith('mcp__')).length), [0, 1, 0])
+    assert.equal(calls.length, 5)
+    assert.deepEqual(calls.map(call => call.tools.filter(tool => tool.function.name.startsWith('mcp__')).length), [0, 1, 0, 0, 0])
   },
   async run({ stage, profile, invoke, button, evaluate, type, wait, baseUrl }) {
     const proof = join(profile, 'manual-grants.json')
@@ -89,6 +89,41 @@ journey(__filename, {
       const before = local.requests
       assert.equal(await ask(3), 'Connector tools 0, instructions absent')
       assert.equal(local.requests, before)
+
+      // A new service should stay silent during Explore only. Revoking access
+      // in the middle of discovery must also keep its data out of this turn.
+      let listed = false, delayDiscovery = false
+      const gate = Promise.withResolvers()
+      const slow = await localConnector('slow_' + suffix, async () => {
+        if (delayDiscovery) {
+          listed = true
+          await gate.promise
+        }
+      })
+      try {
+        const late = await invoke('mcp:save', { name: 'Slow ' + suffix, transport: 'http', url: slow.url,
+          enabled: true, disabledTools: [], customInstructions: marker })
+        const select = 'Let ' + bot.name + ' use ' + late.name
+        await button(select)
+        await wait('grant for second connection', async () => (await grants(bot.id))[0] === late.id)
+        await invoke('tools:set-preset', { botId: bot.id, preset: 'explore' })
+        assert.equal(await ask(4), 'Connector tools 0, instructions absent')
+        assert.equal(slow.requests, 0)
+        await invoke('tools:set-preset', { botId: bot.id, preset: 'configured' })
+        delayDiscovery = true
+        const later = ask(5)
+        await wait('delayed discovery', () => listed)
+        await button(select)
+        await wait('revoked before the reply', async () => (await grants(bot.id)).length === 0)
+        gate.resolve()
+        assert.equal(await later, 'Connector tools 0, instructions absent')
+        assert(slow.requests > 0)
+        assert.equal(slow.calls.length, 0)
+        await invoke('mcp:save', { ...late, enabled: false })
+      } finally {
+        gate.resolve()
+        await slow.close()
+      }
 
       await button('Close details')
       await button('New chat (Ctrl+Shift+N)')

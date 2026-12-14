@@ -8,7 +8,7 @@ import type { AttachmentStore, Store } from '../contracts'
 import type { RuntimeProviders } from '../providers/provider-service'
 import type { StepEvents, StepResult, ToolSpec } from '../providers/types'
 import { KEEP_VERBATIM, needsCompaction, planCompaction, summarizeCovered } from './compaction'
-import { IncompleteTurnError, type TurnEngine } from './engine'
+import { IncompleteTurnError, verifyTurnInputs, type TurnEngine } from './engine'
 import { buildBotView, inOrdinaryPrompt, viewChars, withTurnNote } from './history'
 
 export const MAX_STEPS = 25
@@ -63,7 +63,7 @@ export function createNativeEngine(deps: NativeEngineDeps): TurnEngine {
         .sort((a, b) => a.name.localeCompare(b.name))
 
       const info = await deps.providers.modelInfo(route.provider.id, route.modelId)
-      turn.verifySkills?.()
+      verifyTurnInputs(turn)
 
       /** Fold older messages into the summary. `keep` = message entries kept verbatim. */
       const compact = async (keep: number): Promise<boolean> => {
@@ -113,7 +113,7 @@ export function createNativeEngine(deps: NativeEngineDeps): TurnEngine {
       }
 
       const start = () => {
-        turn.verifySkills?.()
+        verifyTurnInputs(turn)
         turn.disclose?.(tools.map(({ name }) => ({ name, exposedAs: name })), entries,
           ['Host tools outside the faibots catalog are unavailable on this route.'])
         return adapter.startTurn({
@@ -143,7 +143,7 @@ export function createNativeEngine(deps: NativeEngineDeps): TurnEngine {
         }
         let result: StepResult
         // A permission can change while a previous tool or approval is pending.
-        if (step > 0) turn.verifySkills?.()
+        if (step > 0) verifyTurnInputs(turn)
         try {
           result = await modelTurn.step(events, signal)
         } catch (err) {

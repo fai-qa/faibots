@@ -44,7 +44,9 @@ export function createToolBridge(deps: { registry: ToolRegistry }): ToolBridge {
     const bot = connectors ? connectors.currentBot() : ctx.bot
     const exposed = new Map<string, ToolDefinition>()
     if (!bot || bot.id !== ctx.bot.id || ctx.signal.aborted) return exposed
-    const current = await deps.registry.forTurn({ ...ctx, bot })
+    // A bridge listing rechecks the turn's existing tools. It must not start
+    // services added after the model received its initial tool set.
+    const current = await deps.registry.forTurn({ ...ctx, bot, cacheOnly: true })
     if (ctx.signal.aborted) return exposed
     if (!apps) {
       for (const tool of current) {
@@ -59,7 +61,8 @@ export function createToolBridge(deps: { registry: ToolRegistry }): ToolBridge {
       if (ctx.admittedTools?.has(offered.name) && pin && live?.source === 'mcp' &&
           offered.serverId === pin.serverId && live.serverId === pin.serverId &&
           offered.remoteName === pin.remoteName && live.remoteName === pin.remoteName &&
-          offered.destinationRevision === pin.destinationRevision && live.destinationRevision === pin.destinationRevision) exposed.set(alias, offered)
+          offered.destinationRevision === pin.destinationRevision && live.destinationRevision === pin.destinationRevision &&
+          offered.contractRevision === pin.contractRevision && live.contractRevision === pin.contractRevision) exposed.set(alias, offered)
     }
     return exposed
   }

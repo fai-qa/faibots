@@ -3,7 +3,7 @@ const assert = require('node:assert/strict')
 const { randomUUID } = require('node:crypto')
 const { createServer } = require('node:http')
 
-async function localConnector(name) {
+async function localConnector(name, onList) {
   const { Server } = require('@modelcontextprotocol/sdk/server/index.js')
   const { StreamableHTTPServerTransport } = require('@modelcontextprotocol/sdk/server/streamableHttp.js')
   const { ListToolsRequestSchema, CallToolRequestSchema } = require('@modelcontextprotocol/sdk/types.js')
@@ -16,10 +16,13 @@ async function localConnector(name) {
       if (req.method !== 'POST') return res.writeHead(405).end()
       assert(++requests <= 30, 'Unexpected connection loop')
       const source = new Server({ name, version: '1.0.0' }, { capabilities: { tools: {} } })
-      source.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: [{
-        name, description: 'Check a synthetic inventory label',
-        inputSchema: { type: 'object', properties: { label: { type: 'string' } }, required: ['label'] }
-      }] }))
+      source.setRequestHandler(ListToolsRequestSchema, async () => {
+        await onList?.()
+        return { tools: [{
+          name, description: 'Check a synthetic inventory label',
+          inputSchema: { type: 'object', properties: { label: { type: 'string' } }, required: ['label'] }
+        }] }
+      })
       source.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
         const text = 'Checked ' + params.arguments.label + ' ' + randomUUID()
         calls.push({ name: params.name, args: params.arguments, text })

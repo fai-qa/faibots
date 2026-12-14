@@ -18,6 +18,8 @@ New specialists created from **New Bot** or **New chat** start with no connectio
 
 Existing choices stay in place. **Every enabled connector** includes services you turn on later. Turn this off to keep only the currently enabled services, then deselect any the bot no longer needs. You can do this even before adding your first connection.
 
+**Explore only** skips connector discovery in chat. If access changes while a message is being prepared, faibots can leave out the connector or stop and ask you to review it. Revoking access cannot recall information already sent or undo a completed action.
+
 With **Review actions** enabled, try “Use Microsoft Learn to look up Windows keyboard shortcuts and link the source.” Review the connector call in chat.
 
 ## Install a plugin bundle

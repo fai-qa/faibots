@@ -38,7 +38,7 @@ import {
 import { MAX_ASKS_PER_CHAIN } from '@shared/work-brief'
 import { availabilityIssue, botInactive } from '@shared/bot-availability'
 import type { SendMessageRequest } from '@shared/ipc'
-import type { AutomatedRunResult, Runtime, Services, ToolContext, ToolDefinition, ToolResult } from '../contracts'
+import type { AutomatedRunResult, ConnectorRef, Runtime, Services, ToolContext, ToolDefinition, ToolResult } from '../contracts'
 import type { EngineKind } from '../providers/catalog'
 import type { RuntimeProviders } from '../providers/provider-service'
 import type { ToolCallRequest } from '../providers/types'
@@ -1068,9 +1068,9 @@ export class Orchestrator implements Runtime, CollabRuntime {
       const interactive = req.interactive ?? (req.trigger === 'user' || req.trigger === 'group')
       const turnTools = await tools.forTurn({ bot, conversation, inGroup: req.inGroup, projectResultTrigger, interactive,
         handoffLocked }, (name, reason) => excluded[reason].push(name))
-      const mcpTools = new Map<string, { serverId: Id; remoteName: string; destinationRevision?: string }>()
+      const mcpTools = new Map<string, ConnectorRef>()
       for (const t of turnTools) if (t.serverId && t.remoteName) mcpTools.set(t.name, {
-        serverId: t.serverId, remoteName: t.remoteName, destinationRevision: t.destinationRevision
+        serverId: t.serverId, remoteName: t.remoteName, destinationRevision: t.destinationRevision, contractRevision: t.contractRevision
       })
       const userEntry = [...unseen].reverse().find((entry) => entry.author.kind === 'user')
       const toolContext: Omit<ToolContext, 'callId'> = {
@@ -1097,6 +1097,25 @@ export class Orchestrator implements Runtime, CollabRuntime {
       const others = members.filter((b) => b.id !== bot.id && !botInactive(b))
       const lastAsker = [...unseen].reverse().find((e) => e.author.kind === 'bot')
       const asker = lastAsker?.author.kind === 'bot' ? store.bots.get(lastAsker.author.botId) : undefined
+      // Instructions and tool descriptions are themselves provider input.
+      // Only include connections with an admitted tool. Recheck after any
+      // slow approvals, specialist work or engine setup, without reconnecting.
+      const connections = turnTools.filter(tool => tool.source === 'mcp')
+      const connectionInput = () => {
+        if (!connections.length) return ''
+        const current = store.bots.get(botId)
+        const permissions = store.settings.get()
+        if (!current || botInactive(current) || connections.some(tool =>
+          !tool.serverId || (current.mcpServerIds !== 'all' && !current.mcpServerIds.includes(tool.serverId)) ||
+          resolveToolAccess(permissions, current, tool.name, tool.defaultPermission).mode === 'never'))
+          throw new Error('Connector access changed. Check the bot’s connections before trying again.')
+        return this.deps.mcp.instructionsForBot(current, connections)
+      }
+      const instructions = connectionInput()
+      const verifyConnections = () => {
+        if (instructions !== connectionInput())
+          throw new Error('Connector instructions changed. Review them before trying again.')
+      }
       const system = buildSystemPrompt({
         bot,
         conversation,
@@ -1105,7 +1124,7 @@ export class Orchestrator implements Runtime, CollabRuntime {
         userName: settings.userName,
         memoryBlock: this.deps.memory.promptBlock(bot.id),
         skillsBlock: this.deps.skills.promptBlock(bot.id),
-        mcpInstructions: this.deps.mcp.instructionsForBot(bot),
+        mcpInstructions: instructions,
         workspaceDir,
         now: this.now(),
         platform: process.platform,
@@ -1174,6 +1193,7 @@ export class Orchestrator implements Runtime, CollabRuntime {
       }
       supplied?.verify()
       if (supplied && req.assignment && isolatedTrigger) this.verifyRequestFiles(isolatedTrigger.attachments)
+      verifyConnections()
       readingRequiredSkill = false
       await engine.run({
         turnId,
@@ -1213,6 +1233,7 @@ export class Orchestrator implements Runtime, CollabRuntime {
         } : turnContext,
         currentRequestId,
         verifySkills: supplied?.verify,
+        verifyConnections: connections.length ? verifyConnections : undefined,
         isolatedTrigger,
         upToSeq,
         turnNote: [turnNote({ inGroup: req.inGroup, mustAnswer: req.mustAnswer, isWindingDown: !!req.isWindingDown }),
