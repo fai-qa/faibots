@@ -87,6 +87,12 @@ jobs:
         run: |
           node tests/windows-extension-lifecycle.cjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Check specialist access before and after a connector grant
+        timeout-minutes: 4
+        shell: pwsh
+        run: |
+          node tests/windows-specialist-access.cjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Check project instructions after reopening
         timeout-minutes: 4
         shell: pwsh

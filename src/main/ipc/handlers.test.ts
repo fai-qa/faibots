@@ -30,6 +30,21 @@ function testWindow(): BrowserWindow {
 }
 
 describe('IPC handlers', () => {
+  it('starts manual specialists without discovery access and preserves explicit grants', async () => {
+    const store = openStore(':memory:', { homeDir: tmpdir() })
+    try {
+      const previous = store.bots.create({ name: 'Existing', mcpServerIds: 'all' })
+      const api = buildHandlers({ store, bus: { emit: vi.fn() } } as unknown as Services, () => null)
+      const manual = await api['bots:create']({ name: 'Manual' })
+      const scoped = await api['bots:create']({ name: 'Scoped', mcpServerIds: ['connector-a'] })
+      const broad = await api['bots:create']({ name: 'All', mcpServerIds: 'all' })
+      expect(store.bots.get(manual.id)?.mcpServerIds).toEqual([])
+      expect(store.bots.get(scoped.id)?.mcpServerIds).toEqual(['connector-a'])
+      expect(store.bots.get(broad.id)?.mcpServerIds).toBe('all')
+      expect(store.bots.get(previous.id)?.mcpServerIds).toBe('all')
+    } finally { store.close() }
+  })
+
   it('prevents forged marketplace origins in general settings', async () => {
     const store = openStore(':memory:', { homeDir: tmpdir() })
     try {

@@ -30,8 +30,10 @@ export function NewChatView() {
   const groupName = target?.name ?? ''
   const setGroupName = (name: string) => useUi.setState({ newChatTarget: { ids: picked, name } })
   const [starting, setCreating] = useState(false)
+  const adding = useRef(false)
+  const [creatingBot, setCreatingBot] = useState(false)
   const openingDraft = useUi(s => s.openingDraft)
-  const creating = starting || !!openingDraft
+  const creating = starting || !!openingDraft || creatingBot
   const inputRef = useRef<HTMLInputElement>(null)
 
   const pickedBots = picked.map((id) => botMap.get(id)).filter((b): b is Bot => !!b)
@@ -59,10 +61,20 @@ export function NewChatView() {
   const tooMany = picked.length > MAX_GROUP_BOTS
 
   const choose = async (o: Option) => {
+    if (creating || adding.current) return
     if (o.kind === 'bot') setPicked((p) => [...p, o.bot.id])
     else {
-      const bot = await createBot(o.name)
-      if (bot) setPicked((p) => [...p, bot.id])
+      // Repeated Enter can arrive before the new bot reaches the directory.
+      adding.current = true
+      setCreatingBot(true)
+      try {
+        const bot = await createBot(o.name)
+        if (!bot || !inputRef.current) return
+        setPicked((p) => [...p, bot.id])
+      } finally {
+        adding.current = false
+        setCreatingBot(false)
+      }
     }
     setQuery('')
     setHighlight(null)
@@ -142,6 +154,7 @@ export function NewChatView() {
           })}
           <input
             ref={inputRef}
+            readOnly={creatingBot}
             autoFocus
             value={query}
             onChange={(e) => {
@@ -149,6 +162,7 @@ export function NewChatView() {
               setHighlight(null)
             }}
             onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing || adding.current) return
               if (e.key === 'ArrowDown') {
                 e.preventDefault()
                 setHighlight(Math.min(active + 1, options.length - 1))
@@ -226,6 +240,7 @@ export function NewChatView() {
               ) : (
                 <button
                   key="create"
+                  disabled={creating}
                   type="button"
                   role="option"
                   aria-selected={i === active}
@@ -236,7 +251,10 @@ export function NewChatView() {
                   <span className="flex size-[30px] items-center justify-center rounded-[30%] border border-dashed border-line-strong text-fg-3">
                     <Plus size={15} />
                   </span>
-                  <span className="text-ui font-medium text-fg">{picked.length ? `Add “${o.name}” as a new Bot` : `Create “${o.name}” Bot`}</span>
+                  <span className="min-w-0">
+                    <span className="block truncate text-ui font-medium text-fg">{picked.length ? `Add “${o.name}” as a new Bot` : `Create “${o.name}” Bot`}</span>
+                    <span className="block text-[12px] text-fg-3">Starts without app connections</span>
+                  </span>
                 </button>
               )
             )}

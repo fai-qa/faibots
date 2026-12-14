@@ -14,7 +14,11 @@ These options connect through the service’s MCP server. Open an app’s card t
 | Gmail, Drive, Sheets, Slides and Calendar | In your Google Cloud project, enable the relevant Workspace MCP service. Set `GOOGLE_WORKSPACE_ACCESS_TOKEN` to a current OAuth access token with the required scopes before starting faibots. Follow your organization’s process to renew it. [Google setup guide](https://developers.google.com/workspace/guides/configure-mcp-servers) |
 | Figma Desktop | Open a design file in the desktop app, enable the desktop MCP server in Dev Mode, and keep Figma open. Choose **Check Figma Desktop connection**. [Figma guide](https://developers.figma.com/docs/figma-mcp-server/local-server-installation/) |
 
-Open the bot’s **Connectors** tab to check its access. To choose servers individually, turn off **Every enabled connector** and select the ones the bot needs. With **Review actions** enabled, try “Use Microsoft Learn to look up Windows keyboard shortcuts and link the source.” Review the connector call in chat.
+New specialists created from **New Bot** or **New chat** start with no connections. In the bot’s **Connectors** tab, choose just the services it needs. Even a greeting can start an allowed local program or contact an allowed service to find its tools. Tool approvals apply separately.
+
+Existing choices stay in place. **Every enabled connector** includes services you turn on later. Turn this off to keep only the currently enabled services, then deselect any the bot no longer needs. You can do this even before adding your first connection.
+
+With **Review actions** enabled, try “Use Microsoft Learn to look up Windows keyboard shortcuts and link the source.” Review the connector call in chat.
 
 ## Install a plugin bundle
 

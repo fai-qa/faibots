@@ -138,7 +138,9 @@ export function buildHandlers(s: Services, getWindow: () => BrowserWindow | null
     'team:directory': () => teamDirectory(s),
     'bots:create': async (req) => {
       const model = req.model && await selectedModelRoute(req.model, store.providers.get(req.model.providerId), id => s.providers.models(id))
-      const bot = s.store.bots.create({ ...req, model })
+      // Manual creation, like a recipe import, needs a deliberate connection
+      // choice. Discovery can contact a service before a tool is ever called.
+      const bot = s.store.bots.create({ ...req, model, mcpServerIds: req.mcpServerIds ?? [] })
       emitBots()
       return bot
     },

@@ -886,7 +886,7 @@ export function createMockBridge(): FaiBotsBridge {
         model: input.model ?? db.settings.defaultModel ?? { providerId: '', modelId: '' },
         isPrimary: false,
         toolPermissions: input.toolPermissions ?? {},
-        mcpServerIds: input.mcpServerIds ?? 'all',
+        mcpServerIds: input.mcpServerIds ?? [],
         skillIds: input.skillIds ?? [],
         notify: input.notify ?? true,
         dailyRunLimit: input.dailyRunLimit ?? 0,
