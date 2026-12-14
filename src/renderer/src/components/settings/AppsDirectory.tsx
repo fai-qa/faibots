@@ -15,7 +15,7 @@ import { AppBrandIcon } from '../ui/AppBrandIcon'
 import { DirectConnection } from './DirectConnection'
 import { ConnectionToolAccess } from './ConnectionToolAccess'
 import { BrowserConnection } from './BrowserConnection'
-import { ComposioConnection } from './ConnectionSignIn'
+import { ComposioConnection, ComposioDisclosure } from './ConnectionSignIn'
 export { ComposioConnection, ConnectionSignIn } from './ConnectionSignIn'
 
 export function BundleActivation({ owner, enabled }: { owner: BundleOwner; enabled?: boolean }) {
@@ -75,9 +75,9 @@ export function AppsDirectory({ initialAppId, onManage, deferSignIn = false }: {
       </div>
       {composio ? <SavedSignIn server={fromMarketplace ? composio.server : undefined} owner={composio.server.enabled ? undefined : composio.pendingBundle}>
         <ComposioConnection server={composio.server} />
-      </SavedSignIn> : <Button onClick={() => navigate({ kind: 'marketplace', pluginId: COMPOSIO_PLUGIN })}>
+      </SavedSignIn> : <><ComposioDisclosure /><Button onClick={() => navigate({ kind: 'marketplace', pluginId: COMPOSIO_PLUGIN })}>
         <AppBrandIcon id={COMPOSIO_PLUGIN} size={18} /> Set up Composio plugin
-      </Button>}
+      </Button></>}
       {composio && <div className="space-y-2">
         <Button size="sm" onClick={() => onManage(composio.server.id)}>Manage Composio</Button>
         <ConnectionToolAccess key={composio.server.id} row={composio} />

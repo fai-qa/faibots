@@ -10,6 +10,10 @@ import { Badge } from '../ui/Badge'
 
 type AuthState = { state: 'not-connected' | 'signed-in' | 'connecting' | 'error'; canSignIn: boolean; message?: string }
 
+export function ComposioDisclosure() {
+  return <p className="text-[12px] leading-relaxed text-fg-3">A ready Composio connection does not mean Gmail, Slack or another app is authorized. Their access and availability depend on your Composio account and the permissions you grant.</p>
+}
+
 export function ComposioConnection({ server }: { server?: McpServerConfig }) {
   return <ConnectionSignIn server={server} composio />
 }
@@ -46,7 +50,7 @@ export function ConnectionSignIn({ server, composio = false }: { server?: McpSer
   return <section className="space-y-3 rounded-xl border border-line-strong bg-pane p-4" aria-label={composio ? 'Composio connection' : `${server?.name} sign-in`}>
     <div className="flex flex-wrap items-center gap-2"><h3 className="text-[14px] font-semibold">{composio ? 'Connect through Composio' : `Sign in to ${server?.name}`}</h3><Badge tone={connected ? 'success' : undefined}>{connected ? 'Connection ready' : auth?.state === 'connecting' ? 'Waiting for sign-in' : auth?.state === 'signed-in' ? 'Signed in' : 'Your own account'}</Badge></div>
     <p className="text-[13px] leading-relaxed text-fg-2">{composio ? 'Sign in once, then authorize the apps you want to use. Your account and permissions belong to you. Composio handles the connection to each service.' : 'Use your own account. Review the permissions in your browser before authorizing this connection.'}</p>
-    {composio && <p className="text-[12px] leading-relaxed text-fg-3">A ready Composio connection does not mean Gmail, Slack or another app is authorized. Their access and availability depend on your Composio account and the permissions you grant.</p>}
+    {composio && <ComposioDisclosure />}
     {(error || auth?.message) && <p role={error || auth?.state === 'error' ? 'alert' : 'status'} className={`text-[12.5px] ${error || auth?.state === 'error' ? 'text-danger-fg' : 'text-fg-3'}`}>{error || auth?.message}</p>}
     <div className="flex flex-wrap gap-2">
       {auth?.state === 'connecting' ? <Button disabled={busy} onClick={() => void run(async () => { if (server) await invoke('mcp:cancel-auth', { id: server.id }); setAuth(null) })}>Cancel sign-in</Button> : !connected && <Button variant="primary" disabled={busy || auth?.canSignIn === false} onClick={() => void signIn()}>{busy ? 'Opening sign-in…' : `Sign in to ${composio ? 'Composio' : server?.name}`}</Button>}
