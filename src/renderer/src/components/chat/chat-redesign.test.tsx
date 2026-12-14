@@ -352,6 +352,20 @@ describe('trail and approval are one unit', () => {
     }
   }
 
+  it('labels partial work and later questions without resurfacing a prior draft or internal IDs', () => {
+    const step = toolEntry('step', 'Task review', 'review_work', 'done')
+    const receipt = { id: 'hidden-id', state: 'review', objective: 'البوابة', revision: 2, partial: true, result: 'Earlier draft' }
+    step.toolCall!.resultText = JSON.stringify(receipt)
+    const steps = () => JSON.stringify(trailSteps([step], 'fai'))
+    expect(steps()).toContain('البوابة · Revision 2 · Ready for review · Partial result')
+    step.toolCall!.resultText = JSON.stringify({ ...receipt, state: 'needs_input', revision: 4, question: 'Which gate?' })
+    expect(steps()).toContain('Needs your answer · Which gate?')
+    expect(steps()).not.toMatch(/hidden-id|Earlier draft|Partial result/)
+    step.toolCall!.status = 'error'
+    step.toolCall!.resultText = 'Input not available'
+    expect(steps()).toContain('Input not available')
+  })
+
   it('keeps two pending approvals under one trail', async () => {
     const prompt = 'Great. Run the test suite before we ship.'
     const saved = toolEntry('mem', 'Saved to memory', 'update_memory', 'done', { content: 'Thursday' }, 1_000)

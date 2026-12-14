@@ -8,7 +8,7 @@ import { lastActivityLabel, liveKey, useData } from '../../store/data'
 import { activityLabel } from '../../lib/activity'
 import { setDraft, useUi } from '../../store/ui'
 import { resend } from '../../store/actions'
-import { formatBytes, formatFull, plainPreview } from '../../lib/format'
+import { formatBytes, formatFull, plainPreview, visibleMessage } from '../../lib/format'
 import { Markdown } from './Markdown'
 import { maskShareCredentials } from './chat-share'
 import { Dialog } from '../ui/Dialog'
@@ -55,7 +55,7 @@ function ReplyQuote({ entry }: { entry: Entry }) {
       <CornerUpLeft size={12} className="shrink-0" />
       <span className="truncate">
         Replying to <span className="font-medium">{name}</span>
-        {target && `: ${plainPreview(target.text, 70)}`}
+        {target && `: ${plainPreview(visibleMessage(target), 70)}`}
       </span>
     </button>
   )
@@ -125,7 +125,7 @@ export function MessageBubble({
         {empty ? (
           <StreamingStatus entry={entry} />
         ) : entry.text ? (
-          <Markdown text={entry.text} streaming={entry.isStreaming} onInk={isUser} />
+          <Markdown text={visibleMessage(entry)} streaming={entry.isStreaming} onInk={isUser} />
         ) : null}
         {isUser && entry.clientNonce?.startsWith('project-result-') && <ProjectInstruction entry={entry} />}
         <AttachmentChips entry={entry} onInk={isUser} />
@@ -150,7 +150,7 @@ export function MessageBubble({
           role="toolbar"
           aria-label="Message actions"
         >
-          <ActionButton label="Copy" icon={Copy} onClick={() => void navigator.clipboard?.writeText(entry.text)} />
+          <ActionButton label="Copy" icon={Copy} onClick={() => void navigator.clipboard?.writeText(visibleMessage(entry))} />
           {entry.kind === 'message' && entry.author.kind === 'bot' && !entry.isStreaming && entry.text.trim() &&
             <ActionButton label="Export reply" icon={Download} onClick={() => setReview(maskShareCredentials(entry.text))} />}
           {!readOnly && <ActionButton label="Reply" icon={CornerUpLeft} onClick={reply} />}

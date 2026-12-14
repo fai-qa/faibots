@@ -4,7 +4,7 @@ import type { ExchangeSummary } from '@shared/exchange-activity'
 import type { Author, Conversation, Entry } from '@shared/domain'
 import { useData } from '../../store/data'
 import { loadEntries, loadOlder } from '../../store/actions'
-import { dayLabel, sameDay } from '../../lib/format'
+import { dayLabel, sameDay, visibleMessage } from '../../lib/format'
 import { Spinner } from '../ui/Badge'
 import { AuthorRun } from './AuthorRun'
 import { EventLine } from './EventLine'
@@ -32,7 +32,7 @@ export function userPromptBefore(blocks: Block[], index: number): string | undef
     if (!block || block.type === 'day' || block.type === 'event' || block.type === 'exchange') continue
     if (block.author.kind !== 'user') break
     const message = [...block.entries].reverse().find((entry) => entry.kind === 'message' && entry.text.trim())
-    return message?.text
+    return message && visibleMessage(message)
   }
   return undefined
 }

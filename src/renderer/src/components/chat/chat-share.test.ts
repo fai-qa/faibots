@@ -8,6 +8,16 @@ function entry(seq: number, patch: Partial<Entry> = {}): Entry {
 }
 
 describe('reviewable chat shares', () => {
+  it('omits the internal work ID only for an exact generated owner reply', () => {
+    const id = '33529b69-8b1f-45a1-a28f-ee5f8842a5c5'
+    const text = `Answer for work ${id} (Delivery): البوابة ٣`
+    const clientNonce = 'work-' + id + '-2'
+    const rows = shareMessages([entry(1, { text, clientNonce }), entry(2, { text }),
+      entry(3, { text, clientNonce: clientNonce.replace('335', '222') }),
+      entry(4, { text, clientNonce, author: { kind: 'bot', botId: 'editor' } })], new Map())
+    expect(rows.map(row => row.text)).toEqual(['Answer (Delivery): البوابة ٣', text, text, text])
+  })
+
   it('uses only completed human and bot message text, never tool data, hidden fields or attachments', () => {
     const rows = shareMessages([
       entry(1, { text: 'Keep this', attachments: [{ id: 'a', name: 'private.pdf', mimeType: 'application/pdf', path: '/private/path', sizeBytes: 20 }], meta: { providerId: 'private-provider' } }),
