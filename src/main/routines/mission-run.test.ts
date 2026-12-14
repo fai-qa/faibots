@@ -717,7 +717,38 @@ describe('mission run (M1c)', () => {
     expect(read?.toolCall?.resultText).toMatch(/access/)
     expect(read?.toolCall?.resultText).not.toContain(NOTE_BODY.trim())
     expect(h!.services.store.journeyRuns.get(run.id)).toMatchObject({status:'failed',error:expect.stringMatching(/access/)})
+    expect(adapter.stepsRun).toBe(1)
     expect(content.pages(projectId)).toEqual([])
+  })
+
+  it('keeps an authorized run pinned when the selection for the next draft changes', async () => {
+    const { adapter, missions, projectId, chiefId } = setup()
+    const { projectContent, journeyRuns } = h!.services.store
+    adapter.push(writeDraft(h!, chiefId), say('Saved.'), (events, signal) => {
+      projectContent.select(projectId, projectContent.library(projectId)[0]!.itemId, false)
+      return reviewDispatch(h!, chiefId)(events, signal)
+    }, say('VERDICT: accepted'), endTurn)
+    const run = missions.start(projectId)
+    await missions.idle()
+    expect(adapter.stepsRun).toBe(5)
+    expect(journeyRuns.get(run.id)).toMatchObject({ status: 'complete' })
+    expect(projectContent.pages(projectId)).toHaveLength(1)
+  })
+
+  it('stops before a reviewer receives the draft when the owner withdraws access during dispatch', async () => {
+    const { adapter, missions, projectId, chiefId, reviewerId } = setup()
+    const { projectContent, conversations, journeyRuns } = h!.services.store
+    adapter.push(writeDraft(h!, chiefId), say('Saved.'), (events, signal) => {
+      const review = reviewDispatch(h!, chiefId)(events, signal)
+      projectContent.revoke(projectId, projectContent.library(projectId)[0]!.itemId)
+      return review
+    }, say('VERDICT: accepted'), endTurn)
+    const run = missions.start(projectId)
+    await missions.idle()
+    expect(adapter.stepsRun).toBe(3)
+    expect(conversations.findExchange(chiefId, reviewerId)).toBeFalsy()
+    expect(journeyRuns.get(run.id)).toMatchObject({ status: 'failed', error: expect.stringMatching(/access/) })
+    expect(projectContent.pages(projectId)).toEqual([])
   })
 
   it('reads only structural verdict lines from a review reply', () => {

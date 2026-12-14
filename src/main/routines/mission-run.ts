@@ -201,10 +201,22 @@ export function createMissionRunService(deps: MissionRunServiceDeps): MissionRun
       name: source.name, sha256: source.sha256, pin: pins[i]!
     }))
     const readNote = await prepareNoteReader(store, run.projectId, pins, dataDir, attachments)
-    for (const pin of pins) store.projectContent.check(run.projectId, pin)
+    // Changes to the next draft's selection do not change this run's pins.
+    // Loss of access to any of its revisions stops both drafting and review.
+    let withdrawn = false
+    const verify = () => {
+      if (withdrawn) throw new Error('Project source access changed. Check the selected sources before trying again.')
+      for (const pin of pins) store.projectContent.check(run.projectId, pin)
+    }
+    verify()
     const read = (pinned: (typeof selected)[number]) => readNote(pinned.pin)
     return {
       manifest: selected.map(({path,name,sha256}) => ({path,name,sha256})),
+      verify,
+      grantsCurrent() {
+        try { verify(); return true }
+        catch { withdrawn = true; return false }
+      },
       read(path: string) {
         const source = selected.find(s=>s.path===path)
         return source && read(source)
@@ -334,10 +346,11 @@ export function createMissionRunService(deps: MissionRunServiceDeps): MissionRun
         trigger: missionTrigger(project, artifact),
         projectRun: { projectId: project.id, runId: run.id },
         readProjectNote: notes.read,
+        grantsCurrent: notes.grantsCurrent,
         manifestLite: { sources: notes.manifest }
       })
       store.projectContent.recordTurn(run.id,draft.turnId,'draft')
-      for (const pin of store.projectContent.pins(project.id, run.id)) store.projectContent.check(project.id, pin)
+      notes.verify()
       if (draft.status !== 'done') {
         fail(`The draft turn ended as ${draft.status}${draft.error ? `: ${draft.error}` : ''}.`, emptyBudgets())
         return
@@ -388,10 +401,12 @@ export function createMissionRunService(deps: MissionRunServiceDeps): MissionRun
         botId: chief.id,
         text: reviewTask(`@${reviewer.handle}`, selection.reason, message, selection.skill),
         projectRun: { projectId: project.id, runId: run.id },
+        grantsCurrent: notes.grantsCurrent,
         trigger: missionTrigger(project, artifact)
       })
 
       store.projectContent.recordTurn(run.id,reviewTurn.turnId,'review')
+      notes.verify()
       // Bot-pair exchanges persist across missions. Find the request carrying this run's ID,
       // then read the reply before any next request in that exchange.
       const exchange = store.conversations.findExchange(chief.id, reviewer.id)

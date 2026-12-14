@@ -180,7 +180,8 @@ export function createToolRegistry(deps: {
       if (ctx.selectedResultAvailable && !ctx.selectedResultAvailable())
         return errorResult('The selected project result is unavailable.')
       if (ctx.grantsCurrent && !ctx.grantsCurrent())
-        return { ...errorResult('The original permission changed. Ask the user before continuing.'), outcome: 'denied', refusedBeforeRun: true }
+        return { ...errorResult(ctx.projectScoped ? 'Project access changed. Check the sources before continuing.' :
+          'The original permission changed. Ask the user before continuing.'), outcome: 'denied', refusedBeforeRun: true }
       if (ctx.actionId || registered.get(name)?.reviewTarget) {
         try { input = snapshotInput(input) } catch { return errorResult('Action input must be serializable JSON.') }
       }

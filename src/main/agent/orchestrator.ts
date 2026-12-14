@@ -28,7 +28,6 @@ import {
   type BotPhase,
   type Conversation,
   type Entry,
-  type EntryTrigger,
   type GroupSettings,
   type GroupTurnPolicy,
   type Id,
@@ -442,7 +441,7 @@ export class Orchestrator implements Runtime, CollabRuntime {
     return conversation
   }
 
-  async runAutomated(input: { botId: Id; text: string; trigger: EntryTrigger; signal?: AbortSignal; readProjectNote?: ToolContext['readProjectNote']; projectRun?: { projectId: Id; runId: Id }; manifestLite?: { sources: ManifestLiteSource[] } }): Promise<AutomatedRunResult> {
+  async runAutomated(input: Parameters<Runtime['runAutomated']>[0]): Promise<AutomatedRunResult> {
     if (this.closed) throw new Error('faibots is shutting down.')
     const { store } = this.deps
     const text = input.text.trim()
@@ -472,6 +471,7 @@ export class Orchestrator implements Runtime, CollabRuntime {
       inGroup: false,
       chain: [],
       ...(input.projectRun && { projectRun: input.projectRun }),
+      grantsCurrent: input.grantsCurrent,
       ...((input.projectRun || input.trigger.kind === 'mission' || input.trigger.kind === 'workflow') && { isolatedInputId: entry.id }),
       ...(input.manifestLite && { manifestLite: input.manifestLite }),
       readProjectNote: input.readProjectNote,

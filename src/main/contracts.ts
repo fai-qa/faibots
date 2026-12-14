@@ -553,7 +553,16 @@ export interface Runtime {
    * the bot's turn. Counts against the bot's daily run limit. Mission runs pass the selected
    * sources as manifest-lite so the prompt can cite them.
    */
-  runAutomated(input: { botId: Id; text: string; trigger: EntryTrigger; signal?: AbortSignal; readProjectNote?: ToolContext['readProjectNote']; projectRun?: { projectId: Id; runId: Id }; manifestLite?: { sources: ManifestLiteSource[] } }): Promise<AutomatedRunResult>
+  runAutomated(input: {
+    botId: Id
+    text: string
+    trigger: EntryTrigger
+    signal?: AbortSignal
+    readProjectNote?: ToolContext['readProjectNote']
+    projectRun?: { projectId: Id; runId: Id }
+    grantsCurrent?: ToolContext['grantsCurrent']
+    manifestLite?: { sources: ManifestLiteSource[] }
+  }): Promise<AutomatedRunResult>
   cancelBrief(workId: Id): void
   stopBot(botId: Id): void
   stop(conversationId: Id): void
