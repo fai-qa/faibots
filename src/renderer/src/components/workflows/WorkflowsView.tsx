@@ -36,7 +36,7 @@ export function WorkflowsView() {
   const [editing, setEditing] = useState(returning?.initial)
   const dirty = !!editing
   const [gallery, showGallery] = useState(false)
-  const [panel, setPanel] = useState<Panel | null>(!returning && entry?.runId ? {kind:'history', runId:entry.runId} : null)
+  const [panel, setPanel] = useState<Panel | null>(entry?.runId ? {kind:'history', runId:entry.runId} : null)
   const [transfer, setTransfer] = useState<'import' | Workflow | null>(null)
   const switcher = useRef<HTMLDetailsElement>(null)
   const workflows = list.data ?? []
@@ -53,7 +53,7 @@ export function WorkflowsView() {
     setEditing(original => changed ? original ?? initial : undefined)
   }, [initial])
   const savedFlow = draft ? undefined : current
-  const [pinnedRun, setPinnedRun] = useState(!returning && entry?.workflowId && entry.runId
+  const [pinnedRun, setPinnedRun] = useState(entry?.workflowId && entry.runId
     ? {workflowId:entry.workflowId, runId:entry.runId} : undefined)
   const selectedRun = pinnedRun?.workflowId === savedFlow?.id ? pinnedRun?.runId : undefined
   const { result, activeRun } = useWorkflowResult(gallery ? undefined : savedFlow?.id, selectedRun)

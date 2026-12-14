@@ -164,6 +164,7 @@ journey(__filename, {
         await button(paused.name, '[role="dialog"]')
         await visible('section[aria-label="Start a run"]')
         assert.equal((await invoke('workflows:runs', { id: paused.id })).length, 1)
+        await checkActivity({ window, invoke, button, wait, evaluate }, retained)
       }
       console.log('Command journey passed', stage)
     } catch (err) {
@@ -173,3 +174,46 @@ journey(__filename, {
     }
   }
 })
+
+async function checkActivity({ window, invoke, button, wait, evaluate }, completed) {
+  const { route, select, contains } = require('./fixtures/windows-renderer.cjs').renderer(window.webContents)
+  const activity = 'section[aria-label="Activity"]'
+  const details = 'section[aria-label="Run details"]'
+  const text = selector => evaluate(sel => document.querySelector(sel)?.textContent ?? '', selector)
+  await route('Threads')
+  await select('Thread view', 'activity')
+  await wait('completed run alongside editable records', () => evaluate((selector, name) => {
+    const root = document.querySelector(selector)
+    return root?.innerText.includes(name) && [...root.querySelectorAll('button')].some(b => b.innerText === 'Edit tags & links' && !b.disabled)
+  }, activity, completed.name))
+  await select('Activity type', 'workflow')
+  await contains('latest 30 runs')
+  const namesake = await invoke('workflows:save', { name: completed.name,
+    steps: [{ id: 'sign', kind: 'review', name: 'Inspect the delivery' }] })
+  const waiting = await invoke('workflows:start', { id: namesake.id, revision: namesake.revision, input: 'Private sample 3794' })
+  await contains('Awaiting your review')
+  const rows = await text(activity)
+  assert(rows.includes(waiting.id.slice(0, 8)) && rows.includes(completed.id.slice(0, 8)))
+  assert.doesNotMatch(rows, /Shelf 4|Private sample|Edit tags/)
+  const labels = await evaluate(sel => [...document.querySelectorAll(sel + ' li button')].map(b => b.getAttribute('aria-label')), activity)
+  assert(labels.includes(`Review run ${waiting.name} ${waiting.id.slice(0, 8)}`))
+  assert(labels.includes(`Open run ${completed.name} ${completed.id.slice(0, 8)}`))
+  await button('Open run', activity)
+  await wait('exact completed output', async () => (await text(details)).includes('Shelf 4 is stocked.'))
+  assert((await text(details)).includes(completed.id.slice(0, 8)))
+  await button('Back in workspace')
+  await button('Review run', activity)
+  await wait('exact namesake', async () => (await text(details)).includes('Private sample 3794'))
+  assert((await text(details)).includes(waiting.id.slice(0, 8)))
+  assert.equal((await invoke('workflows:run', { runId: waiting.id })).status, 'waiting')
+  await button('Decline', details)
+  await wait('explicit decline', async () => (await invoke('workflows:run', { runId: waiting.id })).status === 'cancelled')
+  await button('Back in workspace')
+  await contains('Cancelled')
+  await invoke('workflows:delete', { id: namesake.id, revision: namesake.revision })
+  await wait('only original history', async () => {
+    const next = await text(activity)
+    return next.includes(completed.id.slice(0, 8)) && !next.includes(waiting.id.slice(0, 8))
+  })
+  assert.equal((await invoke('workflows:runs', { id: completed.workflowId })).length, 1)
+}

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { Workflow, WorkflowDraft } from '@shared/workflows'
 import { goBack, navigate, useUi, type Route } from '../../store/ui'
 import { installTestDom } from '../chat/test-dom'
-import { clearWorkflowReturn, readWorkflowReturn } from './workflow-return'
+import { clearWorkflowReturn, readWorkflowReturn, rememberWorkflowReturn } from './workflow-return'
 import { WorkflowsView } from './WorkflowsView'
 
 const bridge = vi.hoisted(() => ({ invoke: vi.fn(), on: vi.fn() }))
@@ -87,6 +87,19 @@ it('opens the exact namesake and sends only on explicit start, using the reviewe
   expect(starts()).toEqual([])
   await click('Start run')
   expect(starts()).toEqual([['workflows:start', {id:target.id, revision:3, input:expect.stringContaining('Order 104')}]])
+})
+
+it('keeps an unsaved draft but still opens the linked run when returning from activity', async () => {
+  const route = { kind: 'workflows', workflowId: target.id, runId: 'pruned-run' } as const
+  const draft = { ...target, name: 'Pending edit' }
+  rememberWorkflowReturn({ key: target.id, initial: target, draft }, route)
+  await open(route)
+  expect(host.textContent).toContain('The linked run is no longer in recent history.')
+  expect(host.querySelector<HTMLInputElement>('[aria-label="Workflow name"]')?.value).toBe('Pending edit')
+  expect(button('Edit Publish draft')).toBeUndefined()
+  await act(async () => navigate({ kind: 'tasks', view: 'activity' }))
+  expect(readWorkflowReturn(route)?.draft.name).toBe('Pending edit')
+  expect(starts()).toEqual([])
 })
 
 it('opens settings for a paused workflow without resuming it or running after a resume', async () => {
