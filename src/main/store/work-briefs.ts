@@ -119,6 +119,17 @@ export function workBriefs(db: Db) {
     list(chat: string) {
       return db.prepare(selected+' where w.conversation_id=? order by w.updated_at desc, w.rowid desc').all(chat).map(read)
     },
+    ownerList(chat: string): WorkBrief[] {
+      // One query for all visible briefs. No names, receipts or specialist chats.
+      const rows = db.prepare(`select t.work_id, count(*) total, sum(d.state='answered') answered, sum(d.state='failed') failed
+        from chief_work w join chief_work_turns t on t.work_id=w.id
+        join assignment_admissions a on a.root_turn_id=t.turn_id left join delegations d on d.id=a.assignment_id
+        where w.conversation_id=? group by t.work_id`).all(chat)
+      const counts = new Map(rows.map(row => [str(row.work_id), {
+        total: num(row.total), answered: num(row.answered), failed: num(row.failed)
+      }]))
+      return this.list(chat).map(brief => ({ ...brief, assignments: counts.get(brief.id) ?? { total: 0, answered: 0, failed: 0 } }))
+    },
     forRequest(chat: string, selectedEntry: string | null, id?: string) {
       const query = selected+` left join project_result_requests r on r.conversation_id=w.conversation_id and r.entry_id=w.user_entry_id
         where w.conversation_id=? and r.entry_id is ?`+(id ? ' and w.id=?' : '')+' order by w.updated_at desc,w.rowid desc'
@@ -160,7 +171,12 @@ export function workBriefs(db: Db) {
         if (kind === 'result') {
           const assigned = children(id)
           if (assigned.some((child) => child.state === 'assigned')) throw new WorkRefusal('A required assignment is still running.')
-          if (!partial && assigned.some((child) => child.state !== 'answered')) throw new WorkRefusal('An assignment failed or is uncertain. Submit the useful partial result with its limit.')
+          // A deleted exchange can remove its receipt without removing the
+          // admission that counted against the job's assignment budget.
+          const total = db.prepare(`select count(*) n from chief_work_turns t
+            join assignment_admissions a on a.root_turn_id=t.turn_id where t.work_id=?`).get(id)
+          if (!partial && (assigned.length !== num(total?.n) || assigned.some(child => child.state !== 'answered')))
+            throw new WorkRefusal('An assignment failed or is uncertain. Submit the useful partial result with its limit.')
         }
         for (const evidence of evidenceIds) {
           if (!db.prepare('select id from entries where id=? and conversation_id=?').get(evidence, chat)) throw new WorkRefusal('The evidence is unavailable in this chat.')
@@ -168,7 +184,8 @@ export function workBriefs(db: Db) {
         const result = db.prepare(`update chief_work set state=?, question=?, question_choices=?, result=?, partial=?, evidence_ids=?, revision=revision+1, updated_at=?
           where id=? and revision=? and state='active'`).run(kind === 'question' ? 'needs_input' : 'review',
           kind === 'question' ? text : '', JSON.stringify(kind === 'question' ? choices : []),
-          kind === 'result' ? text : current.result, partial ? 1 : 0, JSON.stringify(evidenceIds), Date.now(), id, revision)
+          kind === 'result' ? text : current.result, Number(kind === 'result' ? partial : current.partial),
+          JSON.stringify(kind === 'result' ? [...new Set(evidenceIds)] : current.evidenceIds), Date.now(), id, revision)
         if (!result.changes) throw new WorkRefusal('The brief was updated in another session.')
         return get(id, chat)
       })

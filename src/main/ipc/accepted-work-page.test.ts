@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { createAttachmentStore } from '../attachments/attachments'
+import { createAttachmentStore, MAX_ATTACHMENT_BYTES } from '../attachments/attachments'
 import { createHarness, type Harness } from '../agent/testing/fakes'
 import { projectResultTool } from '../agent/project-result-tool'
 import { workBriefTools } from '../agent/work-brief-tools'
@@ -68,7 +68,7 @@ async function accept(ipc: Ipc, chat: string) {
   })
   return { conversationId: chat, workId: decided.id, revision: decided.revision }
 }
-async function scoped(ipc: Ipc) {
+async function submitted(ipc: Ipc) {
   const chat = h.runtime.openDm(h.bot('fai', { isPrimary: true }).id).id
   const project = await ipc['projects:create']({ name: 'Procurement' })
   const other = await ipc['projects:create']({ name: 'Other project' })
@@ -92,6 +92,10 @@ async function scoped(ipc: Ipc) {
     instruction: 'Compare the suppliers.'
   })
   await h.runtime.idle()
+  return { chat, project, other, source: source! }
+}
+async function scoped(ipc: Ipc) {
+  const { chat, project, other, source } = await submitted(ipc)
   return { req: await accept(ipc, chat), project, other, source: source! }
 }
 beforeEach(() => {
@@ -136,6 +140,67 @@ it('saves an accepted supplier memo to its original Space once, checks its sourc
   expect(await ipc['artifacts:list']({ projectId: project.id })).toEqual([])
   expect((await ipc['work:list']({ conversationId: req.conversationId }))[0]?.state).toBe('accepted')
   expect(h.services.store.artifacts.listByProject(project.id)).toHaveLength(1)
+})
+
+it('requires an explicit decision after withdrawal and never grants publication with that decision', async () => {
+  const ipc = boot()
+  const { chat, project, source } = await submitted(ipc)
+  const brief = (await ipc['work:list']({ conversationId: chat }))[0]!
+  const check = { conversationId: chat, id: brief.id, revision: brief.revision }
+  const reply = { ...check, decision: 'accept' as const, note: '' }
+  expect(await ipc['work:check-inputs'](check)).toEqual({ status: 'checked', sources: 1, attachments: 0, pages: 0 })
+  expect(() => ipc['work:check-inputs']({ ...check, conversationId: 'unrelated' })).toThrow(/this chat/)
+  expect(() => ipc['work:check-inputs']({ ...check, revision: check.revision - 1 })).toThrow(/latest/)
+  const itemId = h.services.store.projectContent.pin(project.id, source.id).itemId
+  await ipc['content:revoke']({ projectId: project.id, itemId })
+  expect(await ipc['work:check-inputs'](check)).toEqual({ status: 'unavailable' })
+  for (const req of [reply, { ...reply, acknowledgedInputWarning: 'mixed-projects' as const }]) {
+    expect(await ipc['work:decide'](req)).toMatchObject({
+      state: 'review', revision: brief.revision, inputWarning: 'unavailable'
+    })
+  }
+  const accepted = await ipc['work:decide']({ ...reply, acknowledgedInputWarning: 'unavailable' })
+  expect(accepted.state).toBe('accepted')
+  expect(await ipc['work:decide'](reply)).toEqual(accepted)
+  expect(() => ipc['content:save-work']({
+    conversationId: chat, workId: brief.id, revision: accepted.revision, projectId: project.id
+  })).toThrow()
+  expect((await ipc['content:project']({ projectId: project.id })).pages).toEqual([])
+})
+
+it('does not read files just to list results and stops when linked material exceeds the review budget', async () => {
+  const ipc = boot()
+  const chat = h.runtime.openDm(h.bot('fai', { isPrimary: true }).id).id
+  script()
+  await h.send(chat, 'Review the draft.')
+  const db = h.services.store.db
+  const brief = (await ipc['work:list']({ conversationId: chat }))[0]!
+  const file = join(root, 'check.txt')
+  writeFileSync(file, 'fixture')
+  const original = h.services.attachments.ingest([file])[0]!
+  db.prepare('update entries set attachments=? where id=?').run(JSON.stringify([
+    original, { ...original, id: randomUUID(), sizeBytes: MAX_ATTACHMENT_BYTES }
+  ]), brief.userEntryId)
+  const read = vi.spyOn(h.services.attachments, 'read')
+  await ipc['work:list']({ conversationId: chat })
+  expect(read).not.toHaveBeenCalled()
+  const check = { conversationId: chat, id: brief.id, revision: brief.revision }
+  expect(await ipc['work:check-inputs'](check)).toEqual({ status: 'too-large' })
+  expect(read).toHaveBeenCalledTimes(1)
+  expect(await ipc['work:decide']({ ...check, decision: 'accept', note: '' })).toMatchObject({
+    state: 'review', inputWarning: 'too-large'
+  })
+  db.prepare('update entries set attachments=? where id=?').run(JSON.stringify([
+    { ...original, sha256: undefined }
+  ]), brief.userEntryId)
+  writeFileSync(original.path, 'changed')
+  read.mockClear()
+  expect(await ipc['work:check-inputs'](check)).toEqual({ status: 'no-original' })
+  expect(read).not.toHaveBeenCalled()
+  expect(await ipc['work:decide']({
+    ...check, decision: 'accept', note: '', acknowledgedInputWarning: 'too-large'
+  })).toMatchObject({ state: 'review', inputWarning: 'no-original' })
+  expect((await ipc['work:decide']({ ...check, decision: 'cancel', note: '' })).state).toBe('cancelled')
 })
 
 it('lets the owner choose the destination for plain accepted chat work and preserves a partial verdict', async () => {

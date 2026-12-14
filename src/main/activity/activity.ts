@@ -13,7 +13,10 @@ const querySchema = z.object({
 // Read existing durable records. No runtime work or retry is dispatched by this query.
 const recordsSql = `with records(kind,id,bot_id,peer_id,conversation_id,title,summary,state,updated_at) as (
   select 'work',w.id,(select id from bots where is_primary=1 limit 1),null,w.conversation_id,
-    substr(w.objective,1,300),substr(w.result,1,800),w.state,w.updated_at from chief_work w
+    substr(w.objective,1,300),substr(case
+      when w.state='needs_input' then w.question
+      when w.state in ('review','accepted') then (case when w.partial then 'Partial result · ' else '' end)||w.result
+      else '' end,1,800),w.state,w.updated_at from chief_work w
   union all
   select 'turn',t.id,t.bot_id,null,t.conversation_id,'Model turn · '||t.trigger,
     substr(coalesce(t.error,''),1,800),t.status,t.ended_at from turns t
