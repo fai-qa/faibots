@@ -51,6 +51,7 @@ async function desktop() {
           assert((await invoke('content:read-page', { projectId: proof.projectId, pageId: proof.pageId })).body.includes('Avery'))
           assert.equal((await invoke('plugins:list')).length, 1)
           assert((await invoke('bots:list')).some(b => b.name === 'Notes helper'))
+          await require('./fixtures/meeting-destinations.cjs')({ proof, evaluate, invoke, wait, click })
           console.log('Capability restart passed: transcript, reviewed Page, plugin ownership and imported bot retained.')
           finishSmoke(app); return
         }
@@ -64,13 +65,21 @@ async function desktop() {
         await click('button', 'Stop recording')
         await wait(async () => (await invoke('meetings:list', { botId: bot.id }))[0]?.state === 'recorded', 'recording stopped')
         const meeting = (await invoke('meetings:list', { botId: bot.id }))[0]
+        assert.equal(await evaluate('document.querySelector("aside[aria-label=Details] input[type=checkbox]").checked'), false)
         const provider = await invoke('providers:save', { kind: 'openai-compatible', label: 'Local speech fixture', baseUrl: endpoint,
           enabled: true, defaultModelId: 'fixture' })
         const transcribed = await invoke('meetings:transcribe', { id: meeting.id, providerId: provider.id, model: 'fixture-speech', consent: true })
         assert.equal(transcribed.transcripts[0].text, 'Avery will circulate the agenda.')
         await invoke('meetings:review', { id: meeting.id, summary: 'Avery: circulate the agenda.', revision: 1 })
         const project = await invoke('projects:create', { name: 'Fictional meeting' })
-        const page = await invoke('meetings:save-project', { id: meeting.id, projectId: project.id })
+        const page = await invoke('meetings:save-project', { id: meeting.id, projectId: project.id,
+          projectName: project.name, revision: 1, summary: 'Avery: circulate the agenda.' })
+        const other = await invoke('projects:create', { name: project.name })
+        const second = await invoke('meetings:start', { title: meeting.title, botId: bot.id, input: 'microphone',
+          mimeType: 'audio/webm', consent: true })
+        await invoke('meetings:stop', { id: second.id })
+        await invoke('meetings:transcript', { id: second.id, text: 'Omar will confirm the venue.' })
+        await invoke('meetings:review', { id: second.id, summary: 'Omar: confirm the venue.', revision: 1 })
         assert.equal((await invoke('content:project', { projectId: project.id })).pages.length, 1)
         const exported = await invoke('bots:export-recipe', { id: bot.id })
         assert.deepEqual(exported.memory, [])
@@ -138,6 +147,7 @@ async function desktop() {
         assert.deepEqual(captureBytes, selectedImage.crop(region).toPNG(), 'Attached crop must use exactly the selected pixels')
         assert.equal(captureRequests.length, 2, 'Attaching must not recapture the source')
         writeFileSync(proofPath, JSON.stringify({ meetingId: meeting.id, projectId: project.id, pageId: page.pageId,
+          secondId: second.id, otherId: other.id,
           capture: { synthetic: true, selectedSize: { width, height }, crop: region, exactPixels: true, persistentFooter: true, viewport: { width: footer.width, height: footer.height } } }))
         console.log('Capability desktop passed: synthetic audio capture/transcription, reviewed Page, recipe import, plugin install, stale skill edit rejection, Activity, full-size capture selection, exact numeric crop and persistent footer.')
         finishSmoke(app)

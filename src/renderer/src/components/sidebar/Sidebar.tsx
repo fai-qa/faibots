@@ -5,6 +5,7 @@ import type { Project } from '@shared/domain'
 import { useData } from '../../store/data'
 import { openSettings, navigate, toggleSidebar, useUi } from '../../store/ui'
 import { sidebarSections, type SidebarItem } from '../../lib/sidebar'
+import { projectNames } from '../../lib/distinct-names'
 import { Character } from '../avatar/BotAvatar'
 import { IconButton } from '../ui/Button'
 import { Kbd } from '../ui/Badge'
@@ -26,6 +27,7 @@ export function Sidebar() {
   const bots = useData((s) => s.bots)
   const conversations = useData((s) => s.conversations)
   const projects = useData((s) => s.projects)
+  const labels = useMemo(() => projectNames(projects), [projects])
   const userName = useData((s) => s.settings?.userName)
   const [query, setQuery] = useState('')
   const searchRef = useRef<HTMLInputElement>(null)
@@ -161,7 +163,7 @@ export function Sidebar() {
           )}
           <div className={clsx('flex flex-col', compact ? 'items-center gap-1' : 'gap-px')}>
             {projects.map((project) => (
-              <ProjectRow key={project.id} project={project} compact={compact} />
+              <ProjectRow key={project.id} project={project} label={labels.get(project.id)!} compact={compact} />
             ))}
           </div>
           {projects.length === 0 && !compact && (
@@ -280,7 +282,7 @@ function Section({ title, compact, children }: { title: string; compact: boolean
   )
 }
 
-function ProjectRow({ project, compact }: { project: Project; compact: boolean }) {
+function ProjectRow({ project, label, compact }: { project: Project; label: string; compact: boolean }) {
   const route = useUi((s) => s.route)
   const active = route.kind === 'project' && route.id === project.id
   const open = () => navigate({ kind: 'project', id: project.id })
@@ -289,8 +291,8 @@ function ProjectRow({ project, compact }: { project: Project; compact: boolean }
       <button
         type="button"
         onClick={open}
-        title={project.name}
-        aria-label={project.name}
+        title={label}
+        aria-label={label}
         aria-current={active ? 'page' : undefined}
         className={clsx(
           'relative flex size-11 items-center justify-center rounded-control transition-[background-color,translate] duration-150 hover:-translate-y-[2px] hover:z-[1]',
@@ -305,6 +307,8 @@ function ProjectRow({ project, compact }: { project: Project; compact: boolean }
     <button
       type="button"
       onClick={open}
+      title={label}
+      aria-label={label}
       aria-current={active ? 'page' : undefined}
       className={clsx(
         'relative flex h-[34px] w-full items-center gap-2.5 rounded-control px-2.5 text-left transition-[background-color,translate] duration-150 hover:-translate-y-[2px] hover:z-[1]',
@@ -312,7 +316,8 @@ function ProjectRow({ project, compact }: { project: Project; compact: boolean }
       )}
     >
       <Folder size={15} className="shrink-0 text-fg-3" />
-      <span className="truncate text-ui font-medium text-fg">{project.name}</span>
+      <bdi className="truncate text-ui font-medium text-fg">{project.name}</bdi>
+      {label !== project.name && <span className="shrink-0 text-xs text-fg-3">{label.slice(project.name.length)}</span>}
     </button>
   )
 }

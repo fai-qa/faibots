@@ -3,6 +3,7 @@ import type { LibrarySource } from '@shared/project-content'
 import { invoke } from '../../lib/bridge'
 import { basename, plural } from '../../lib/format'
 import { useAsync } from '../../lib/hooks'
+import { projectNames } from '../../lib/distinct-names'
 import { useData } from '../../store/data'
 import { confirmDialog } from '../../store/ui'
 import { attempt, pickNoteFiles, reportError, run, saveProjectSources } from '../../store/actions'
@@ -26,11 +27,8 @@ function LibraryRow({ projectId, item }: { projectId: string; item: LibrarySourc
   const [saving, setSaving] = useState(false)
   const input = { projectId, itemId: item.itemId }
   const owns = item.ownerProjectId === projectId
-  const label = (id: string) => {
-    const name = projects.find(p => p.id === id)?.name
-    if (!name) return 'Project ' + id
-    return projects.some(p => p.name === name && p.id !== id) ? name + ' · ' + id.slice(-8) : name
-  }
+  const labels = projectNames(projects)
+  const label = (id: string) => labels.get(id) ?? 'Project ' + id
   const saveRevision = async (path: string) => {
     setSaving(true)
     try {
@@ -91,7 +89,7 @@ function LibraryRow({ projectId, item }: { projectId: string; item: LibrarySourc
             {owns && item.sharedWith.length > 0 && <p className="break-words text-fg-2">
               Shared with {item.sharedWith.map((id, i) => <span key={id}>{i > 0 && ', '}<bdi>{label(id)}</bdi></span>)}
             </p>}
-            <p>From {projects.find((p) => p.id === item.ownerProjectId)?.name || 'the owning project'}</p>
+            <p>From <bdi>{label(item.ownerProjectId)}</bdi></p>
             <p className="selectable break-all font-mono" title="SHA-256">
               {item.source.sha256}
             </p>

@@ -4,7 +4,10 @@ import type { Meeting, MeetingInput } from '@shared/meetings'
 import { directModelIssue, isDirectModelProvider } from '@shared/provider-capabilities'
 import { resolveModelId } from '@shared/provider-catalog'
 import { invoke, on, errorMessage } from '../../lib/bridge'
-import { openSettings, confirmDialog } from '../../store/ui'
+import { distinctNames, projectNames } from '../../lib/distinct-names'
+import { formatFull } from '../../lib/format'
+import { useData } from '../../store/data'
+import { openSettings, confirmDialog, navigate } from '../../store/ui'
 import { Button } from '../ui/Button'
 import { captureAudio } from './capture'
 
@@ -25,16 +28,17 @@ export function MeetingsTab({ bot }: { bot: Bot }) {
   const [consent, setConsent] = useState(false), [error, setError] = useState(''), [pending, setPending] = useState(false)
   const [providers, setProviders] = useState<ProviderConfig[]>([]), [providerId, setProvider] = useState(''), [model, setModel] = useState('')
   const [summaryProviderId, setSummaryProvider] = useState(''), [summaryModel, setSummaryModel] = useState('')
-  const [projects, setProjects] = useState<Project[]>([]), [projectId, setProject] = useState('')
   const [transcript, setTranscript] = useState(''), [summary, setSummary] = useState('')
   const capture = useRef<CaptureOperation | null>(null)
   const [captureState, setCaptureState] = useState<'starting' | 'recording' | null>(null)
   const generation = useRef(0)
+  const latestRead = useRef(0)
   const mounted = useRef(true)
   const reload = async () => {
     const current = generation.current
+    const request = ++latestRead.current
     const rows = await invoke('meetings:list', { botId: bot.id })
-    if (mounted.current && current === generation.current) setMeetings(rows)
+    if (mounted.current && current === generation.current && request === latestRead.current) setMeetings(rows)
   }
   const run = async (action: () => Promise<unknown>) => {
     const current = generation.current
@@ -68,11 +72,11 @@ export function MeetingsTab({ bot }: { bot: Bot }) {
     const loadProviders = () => { void invoke('providers:list', undefined).then(rows => { if (isCurrent()) setProviders(rows) }).catch(e => { if (isCurrent()) setError(errorMessage(e)) }) }
     loadProviders()
     const offProviders = on('providers:changed', loadProviders)
-    void invoke('projects:list', undefined).then(rows => { if (isCurrent()) setProjects(rows) })
     const off = on('meetings:changed', event => { if (event.botId === bot.id) void reload().catch(() => {}) })
     return () => { active = false; mounted.current = false; generation.current++; off(); offProviders(); void stop(true).catch(() => {}) }
   }, [bot.id])
   const meeting = meetings.find(m => m.id === selected)
+  const titles = distinctNames(meetings, m => m.title + ' · ' + formatFull(m.createdAt))
   const revision = meeting?.transcripts.at(-1)
   const summaryRoute = summaryProviderId ? { providerId: summaryProviderId, modelId: summaryModel.trim() } : { providerId: bot.model.providerId, modelId: bot.model.modelId }
   const summaryProvider = providers.find(p => p.id === summaryRoute.providerId)
@@ -81,7 +85,8 @@ export function MeetingsTab({ bot }: { bot: Bot }) {
   useEffect(() => { setTranscript(revision?.text ?? ''); setSummary(meeting?.summary ?? '') }, [meeting?.id, revision?.revision, meeting?.summary])
   const active = meeting && ['recording', 'transcribing', 'summarizing'].includes(meeting.state)
   const begin = () => {
-    if (capture.current) return Promise.resolve()
+    if (capture.current || !consent) return Promise.resolve()
+    setConsent(false)
     const current: CaptureOperation = { generation: ++generation.current, controller: new AbortController(), ready: Promise.resolve(null), interrupted: false }
     capture.current = current
     setCaptureState('starting')
@@ -111,15 +116,15 @@ export function MeetingsTab({ bot }: { bot: Bot }) {
     <h3 className="font-semibold">Meetings</h3>
     <p className="text-xs text-fg-3">Audio stays on this computer until you choose Transcribe. Leaving this tab stops recording. Limit: 25 MB per recording.</p>
     {error && <p role="alert" className="text-danger-fg">{error}</p>}
-    <label className="block">Title<input className="mt-1 w-full rounded border border-line bg-pane p-2" value={title} maxLength={120} onChange={e => setTitle(e.target.value)} /></label>
-    <label className="block">Audio source<select className="mt-1 w-full rounded bg-pane p-2" value={input} onChange={e => setInput(e.target.value as MeetingInput)}>
+    <label className="block">Title<input className="mt-1 w-full rounded border border-line bg-pane p-2" value={title} maxLength={120} disabled={!!captureState} onChange={e => { setTitle(e.target.value); setConsent(false) }} /></label>
+    <label className="block">Audio source<select className="mt-1 w-full rounded bg-pane p-2" value={input} disabled={!!captureState} onChange={e => { setInput(e.target.value as MeetingInput); setConsent(false) }}>
       <option value="microphone">Microphone</option><option value="computer">Computer audio</option><option value="both">Microphone and computer audio</option>
     </select></label>
-    <label className="flex gap-2 text-xs"><input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} />Everyone has agreed to recording.</label>
-    <Button disabled={!consent || pending || meetings.some(m => m.state === 'recording')} onClick={() => void begin()}>Start recording</Button>
+    <label className="flex gap-2 text-xs"><input type="checkbox" disabled={!!captureState} checked={consent} onChange={e => setConsent(e.target.checked)} />Everyone has agreed to this recording.</label>
+    <Button disabled={!consent || pending || !!captureState || meetings.some(m => m.state === 'recording')} onClick={() => void begin()}>Start recording</Button>
     {captureState && <div role="status" className="rounded border border-danger p-2">{captureState === 'starting' ? 'Waiting for recording permission…' : 'Recording audio…'} <Button onClick={() => void run(() => stop())}>{captureState === 'starting' ? 'Cancel recording' : 'Stop recording'}</Button></div>}
     <label className="block">Saved recordings<select aria-label="Saved recordings" className="mt-1 w-full rounded bg-pane p-2" value={selected} onChange={e => setSelected(e.target.value)}>
-      <option value="">Select a recording</option>{meetings.map(m => <option key={m.id} value={m.id}>{m.title} · {m.state}</option>)}
+      <option value="">Select a recording</option>{meetings.map(m => <option key={m.id} value={m.id} dir="auto">{titles.get(m.id)} · {m.state}</option>)}
     </select></label>
     {meeting && <div className="space-y-3 border-t border-line pt-3">
       <p className="text-xs text-fg-3">{meeting.state} · {meeting.input === 'both' ? 'Microphone and computer audio' : meeting.input === 'computer' ? 'Computer audio' : 'Microphone'} · {(meeting.bytes / 1024 / 1024).toFixed(2)} MB saved{meeting.error ? ` · ${meeting.error}` : ''}</p>
@@ -148,14 +153,55 @@ export function MeetingsTab({ bot }: { bot: Bot }) {
       })}>Draft summary</Button>
       <label className="block">Summary to review<textarea className="mt-1 min-h-28 w-full rounded border border-line bg-pane p-2" disabled={!!active || pending} value={summary} maxLength={30000} onChange={e => setSummary(e.target.value)} /></label>
       <Button disabled={!!active || pending || !revision || transcript !== revision.text || !summary.trim()} onClick={() => void run(() => invoke('meetings:review', { id: meeting.id, summary, revision: revision!.revision }))}>Accept reviewed summary</Button>
-      <select aria-label="Destination project" className="w-full rounded bg-pane p-2" value={projectId} onChange={e => setProject(e.target.value)}>
-        <option value="">Choose project</option>{projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-      </select>
-      <Button disabled={!!active || pending || !projectId || !revision || transcript !== revision.text || meeting.reviewedRevision !== revision.revision || summary !== meeting.summary} onClick={() => void run(() => invoke('meetings:save-project', { id: meeting.id, projectId }))}>Save reviewed Page to project</Button>
+      {!active && revision && meeting.reviewedRevision === revision.revision && transcript === revision.text && summary === meeting.summary
+        ? <MeetingDestination key={meeting.id + ':' + revision.revision} meeting={meeting} title={titles.get(meeting.id)!}
+            revision={revision.revision} pending={pending} run={run} />
+        : <p className="text-xs text-fg-3">Accept the summary for this transcript to save a copy to a project.</p>}
       <div className="flex flex-wrap gap-2">
         <Button disabled={!!active || pending || !meeting.bytes} onClick={() => void run(async () => { if (await confirmDialog({ title: 'Delete recorded audio?', body: 'The transcript and reviewed Pages are kept.', confirmLabel: 'Delete audio', danger: true })) await invoke('meetings:delete-audio', { id: meeting.id }) })}>Delete audio</Button>
-        <Button disabled={!!active || pending} onClick={() => void run(async () => { if (await confirmDialog({ title: 'Delete recording and transcript?', body: 'Pages already saved to projects are kept.', confirmLabel: 'Delete', danger: true })) { await invoke('meetings:delete', { id: meeting.id }); setSelected('') } })}>Delete recording</Button>
+        <Button disabled={!!active || pending} onClick={() => void run(async () => { if (await confirmDialog({ title: 'Delete recording and transcript?', body: 'Projects keep any saved Pages and transcript copies in their Library.', confirmLabel: 'Delete', danger: true })) { await invoke('meetings:delete', { id: meeting.id }); setSelected('') } })}>Delete recording</Button>
       </div>
+    </div>}
+  </div>
+}
+
+/** Mounted only while the displayed recording and both edits match the saved review. */
+function MeetingDestination({ meeting, title, revision, pending, run }: {
+  meeting: Meeting
+  title: string
+  revision: number
+  pending: boolean
+  run: (action: () => Promise<unknown>) => Promise<void>
+}) {
+  const projects = useData(s => s.projects)
+  const labels = projectNames(projects)
+  const [choice, choose] = useState<Pick<Project, 'id' | 'name'>>()
+  const [saved, setSaved] = useState<{ projectId: string; pageId: string }>()
+  const target = projects.find(p => p.id === choice?.id && p.name === choice.name)
+  useEffect(() => { if (!target) choose(undefined) }, [target])
+  const save = async () => {
+    if (!target || pending) return
+    choose(undefined)
+    const result = await invoke('meetings:save-project', {
+      id: meeting.id, projectId: target.id, projectName: target.name, revision, summary: meeting.summary
+    })
+    setSaved({ projectId: target.id, pageId: result.pageId })
+  }
+  return <div className="space-y-2">
+    <select aria-label="Destination project" className="w-full rounded bg-pane p-2" disabled={pending || !projects.length}
+      value={target?.id ?? ''} onChange={e => { choose(projects.find(p => p.id === e.target.value)); setSaved(undefined) }}>
+      <option value="">{projects.length ? 'Choose a project' : 'Create a project first'}</option>
+      {projects.map(p => <option key={p.id} value={p.id} dir="auto">{labels.get(p.id)}</option>)}
+    </select>
+    {target && <div role="status" className="space-y-1.5 break-words rounded-inner border border-line-soft p-2.5 text-xs text-fg-2">
+      <p className="font-medium text-fg"><bdi>{title}</bdi></p>
+      <p>Save the summary and full transcript to <strong><bdi>{labels.get(target.id)}</bdi></strong> as a Page?</p>
+      <p>New transcript copies are selected in the project Library. Both copies stay if you delete the recording.</p>
+    </div>}
+    <Button disabled={pending || !target} onClick={() => void run(save)}>Save reviewed Page to project</Button>
+    {saved && labels.has(saved.projectId) && <div role="status" className="space-y-1 text-xs">
+      <p>Saved to <bdi>{labels.get(saved.projectId)}</bdi>.</p>
+      <Button size="sm" onClick={() => navigate({ kind: 'project', id: saved.projectId, pageId: saved.pageId })}>Open saved Page</Button>
     </div>}
   </div>
 }

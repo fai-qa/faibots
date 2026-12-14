@@ -6,6 +6,12 @@ export interface Meeting {
   mimeType: string; createdAt: number; updatedAt: number; bytes: number; chunks: number
   transcripts: TranscriptRevision[]; summary: string; reviewedRevision?: number; error?: string
 }
+export interface MeetingReview {
+  projectName: string
+  revision: number
+  summary: string
+}
+
 export interface MeetingInvoke {
   'meetings:list': { req: { botId: string }; res: Meeting[] }
   'meetings:start': { req: { botId: string; title: string; input: MeetingInput; mimeType: string; consent: boolean }; res: Meeting }
@@ -18,7 +24,7 @@ export interface MeetingInvoke {
   'meetings:cancel': { req: { id: string }; res: Meeting }
   'meetings:delete-audio': { req: { id: string }; res: Meeting }
   'meetings:delete': { req: { id: string }; res: void }
-  'meetings:save-project': { req: { id: string; projectId: string }; res: { pageId: string } }
+  'meetings:save-project': { req: MeetingReview & { id: string; projectId: string }; res: { pageId: string } }
 }
 export const MEETING_CHANNELS = ['meetings:list', 'meetings:start', 'meetings:append', 'meetings:stop',
   'meetings:transcribe', 'meetings:transcript', 'meetings:summarize', 'meetings:review', 'meetings:cancel',

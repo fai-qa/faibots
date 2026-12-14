@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Bot, ProviderConfig } from '@shared/domain'
 import type { Meeting } from '@shared/meetings'
 import { installTestDom } from '../chat/test-dom'
+import { setProjects } from '../../store/data'
 
 const mocks = vi.hoisted(() => ({ invoke: vi.fn(), captureAudio: vi.fn(), confirm: vi.fn(), settings: vi.fn() }))
 vi.mock('../../lib/bridge', () => ({ invoke: mocks.invoke, on: () => () => {}, errorMessage: (error: Error) => error.message }))
@@ -47,6 +48,7 @@ beforeEach(async () => {
 })
 afterEach(async () => {
   if (root) await act(async () => root!.unmount())
+  setProjects([])
   root = undefined
   host.parentNode?.removeChild(host)
   vi.restoreAllMocks()
@@ -119,6 +121,49 @@ describe('Meetings summary provider selection', () => {
   })
 })
 
+describe('Meeting destinations', () => {
+  const a = { id: 'project-01152324', name: 'Quarterly', description: '', createdAt: 0, updatedAt: 0 }
+  const b = { ...a, id: 'project-12341234' }
+  const reviewed: Meeting = { ...saved, state: 'ready', reviewedRevision: 1, summary: 'Agreed' }
+  const second: Meeting = { ...reviewed, id: 'second-recording', transcripts: [{ ...saved.transcripts[0]!, text: 'Private' }] }
+  const save = () => [...host.querySelectorAll('button')].find(node => node.textContent === 'Save reviewed Page to project')
+  const options = () => [...host.querySelectorAll('option')].map(o => o.textContent)
+  async function fixture() {
+    setProjects([a])
+    mocks.invoke.mockImplementation(async (channel: string) => channel === 'meetings:list' ? [reviewed, second] :
+      channel === 'projects:list' ? [a] : channel === 'meetings:save-project' ? { pageId: 'saved' } : [])
+    await act(async () => root!.render(<MeetingsTab key="destinations" bot={bot} />))
+    await select('Saved recordings', reviewed.id)
+  }
+  it('requires a new choice when switching between two reviewed recordings with the same title and revision', async () => {
+    await fixture()
+    await select('Destination project', a.id)
+    expect(save()?.hasAttribute('disabled')).toBe(false)
+    await select('Saved recordings', second.id)
+    expect(save()?.hasAttribute('disabled')).toBe(true)
+    await select('Saved recordings', reviewed.id)
+    expect(save()?.hasAttribute('disabled')).toBe(true)
+    expect(mocks.invoke.mock.calls.some(([channel]) => channel === 'meetings:save-project')).toBe(false)
+  })
+  it('shows duplicate names, follows live projects and sends only the exact review to the chosen destination', async () => {
+    await fixture()
+    await act(async () => setProjects([a, b]))
+    expect(options()).toEqual(expect.arrayContaining(['Quarterly · 01152324', 'Quarterly · 12341234']))
+    await select('Destination project', a.id)
+    await act(async () => setProjects([b]))
+    expect(save()?.hasAttribute('disabled')).toBe(true)
+    await act(async () => setProjects([a, b]))
+    expect(save()?.hasAttribute('disabled')).toBe(true)
+    await select('Destination project', b.id)
+    expect(host.textContent).toContain('full transcript')
+    await click('Save reviewed Page to project')
+    expect(mocks.invoke).toHaveBeenCalledWith('meetings:save-project', {
+      id: reviewed.id, projectId: b.id, projectName: b.name, revision: 1, summary: reviewed.summary
+    })
+    expect(host.textContent).toContain('Saved')
+  })
+})
+
 describe('Meetings pane capture ownership', () => {
   it('finalizes once without opening hardware when unmounted before backend startup resolves', async () => {
     const start = deferred<{ id: string }>()
@@ -144,6 +189,10 @@ describe('Meetings pane capture ownership', () => {
     expect(oldSignal.aborted).toBe(true)
     expect(stopped()).toEqual([{ id: 'meeting-1', interrupted: true }])
     expect(host.querySelector('[role="alert"]')).toBeNull()
+    const consent = host.querySelector('[type="checkbox"]') as HTMLInputElement
+    expect(consent.checked).toBe(false)
+    expect([...host.querySelectorAll('button')].find(node => node.textContent === 'Start recording')?.hasAttribute('disabled')).toBe(true)
+    await act(async () => { consent.checked = true; consent.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
     await click('Start recording')
     const newSignal = mocks.captureAudio.mock.calls[1]![3] as AbortSignal
     await act(async () => oldInterrupted())
@@ -152,6 +201,7 @@ describe('Meetings pane capture ownership', () => {
     expect(stopped()).toHaveLength(1)
     await click('Stop recording')
     expect(stopped()).toEqual([{ id: 'meeting-1', interrupted: true }, { id: 'meeting-2', interrupted: false }])
+    expect(consent.checked).toBe(false)
   })
 
   it('waits for the recorder to drain and shares finalization between unmount and interruption', async () => {
