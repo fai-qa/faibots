@@ -11,6 +11,9 @@ import { createVerifiedBackup, restoreVerifiedBackup, sha256File } from '../src/
 import { openDatabase, schemaVersion, transaction } from '../src/main/store/db'
 
 const root = mkdtempSync(join(tmpdir(), 'faibots-recovery-'))
+// These real SQLite checkpoints and file replacements share the same disk
+// budget as the migration rehearsal. Worker kill deadlines stay independent.
+const diskRecovery = { timeout: 20_000 }
 const initial = ['create table notes(id integer primary key); insert into notes values (1)']
 const updated = [...initial, 'insert into notes values (2)', 'insert into notes values (3)']
 function profile() {
@@ -75,19 +78,23 @@ it('retains the disk-full error when SQLite already rolled back every savepoint'
   } finally { db.close() }
 })
 
-it('does not publish an upgrade with broken foreign keys', () => {
+it('does not publish an upgrade with broken foreign keys', diskRecovery, () => {
   const path = profile()
   const db = new DatabaseSync(path)
-  const backup = createVerifiedBackup(db, path)
-  db.close()
+  let backup
+  try { backup = createVerifiedBackup(db, path) } finally { db.close() }
   expect(() => restoreVerifiedBackup(backup, staged => {
-    staged.exec('pragma foreign_keys = off; create table links(id references notes(id)); insert into links values (99)')
+    // Disable enforcement before the transaction so the invalid row reaches
+    // the real post-upgrade foreign_key_check in one committed change.
+    staged.exec('pragma foreign_keys = off')
+    transaction(staged, () => staged.exec('create table links(id references notes(id)); insert into links values (99)'))
   })).toThrow(/checks failed/)
   expect(sha256File(path)).toBe(backup.hash)
+  expect(existsSync(path + '.faibots-stage')).toBe(false)
   check(openDatabase(path, initial), 1, [1])
 })
 
-it('leaves no partial schema when the initial installation fails', () => {
+it('leaves no partial schema when the initial installation fails', diskRecovery, () => {
   const path = join(root, 'install.db')
   expect(() => openDatabase(path, [...initial, 'invalid SQL'])).toThrow()
   const db = new DatabaseSync(path)
@@ -108,12 +115,14 @@ it('preserves backup evidence when the database itself is missing or empty', () 
   expect(readFileSync(path + '.backup-keep', 'utf8')).toBe('saved')
 })
 
-it('replaces a closed database with a verified snapshot, without old WAL sidecars', () => {
+it('replaces a closed database with a verified snapshot, without old WAL sidecars', diskRecovery, () => {
   const path = profile()
   const db = new DatabaseSync(path)
-  const backup = createVerifiedBackup(db, path)
-  db.exec('insert into notes values(2)')
-  db.close()
+  let backup
+  try {
+    backup = createVerifiedBackup(db, path)
+    db.exec('insert into notes values(2)')
+  } finally { db.close() }
   restoreVerifiedBackup(backup)
   expect(sha256File(path)).toBe(backup.hash)
   expect(existsSync(path + '-wal')).toBe(false)
@@ -121,7 +130,7 @@ it('replaces a closed database with a verified snapshot, without old WAL sidecar
   check(openDatabase(path, initial), 1, [1])
 })
 
-it('refuses a restore while the destination has live WAL changes', () => {
+it('refuses a restore while the destination has live WAL changes', diskRecovery, () => {
   const path = profile()
   const db = new DatabaseSync(path)
   try {
