@@ -75,6 +75,18 @@ jobs:
         run: |
           node tests/windows-selected-skills.cjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Find a specialist, review its skills and assign work from the original conversation
+        timeout-minutes: 4
+        shell: pwsh
+        run: |
+          node tests/windows-marketplace-journey.cjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Check plugin updates, connector approvals, workflows and removal
+        timeout-minutes: 4
+        shell: pwsh
+        run: |
+          node tests/windows-extension-lifecycle.cjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Check project instructions after reopening
         timeout-minutes: 4
         shell: pwsh
