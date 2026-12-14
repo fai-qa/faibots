@@ -28,6 +28,12 @@ A pending approval shows the active permission mode. Select it to open **Setting
 
 To add public documentation, a work account or a plugin to that bot, follow [Connect your work apps](CONNECTIONS.md).
 
+## Find a bot’s files
+
+In **Settings → Workspace**, choose the bot, select **Copy path** and paste it into File Explorer. A folder appears when the bot first needs it. Existing folders may still have the original handle as their name. New folders have a stable identifier so another bot cannot inherit files by taking an old handle.
+
+Renaming a bot keeps its folder. Changing the workspace location leaves files in the previous location. Choose that location again to get back to them. Copy the path before deleting a bot if you need its files later. Deleting the bot leaves those files on disk. Keep using **Review actions** for sensitive work and check any request for access outside the bot’s folder.
+
 ## Arrange the sidebar
 
 Open **All modules** beside the Workspace heading. Toggle a pin or select a module name to open it. **Restore default pins** restores all eight workspace shortcuts. An unpinned module stays available through **All modules** or **Ctrl+K**. Pin choices are saved locally.

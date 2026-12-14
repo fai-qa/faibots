@@ -149,15 +149,40 @@ export function AppearanceSection() {
   )
 }
 
+function BotFolder({ id }: { id: string }) {
+  const { data, error, reload } = useAsync(() => invoke('bots:workspace', { id }), [id])
+  async function copy() {
+    try {
+      const path = await invoke('bots:workspace', { id })
+      if (path !== data) { reload(); return }
+      await navigator.clipboard.writeText(path)
+      toast('Folder path copied', 'success')
+    } catch (err) { reportError(err, 'Could not copy the folder path.') }
+  }
+  return (
+    <div className="flex items-start gap-2">
+      <div role="status" dir="ltr" aria-label="Bot folder path"
+        className="min-w-0 flex-1 select-text break-all rounded-lg bg-sunken p-2 font-mono text-xs text-fg-2">
+        {error ?? data ?? 'Finding folder…'}
+      </div>
+      {error ? <Button onClick={reload}>Try again</Button>
+        : <Button icon={Copy} disabled={!data} onClick={() => void copy()}>Copy path</Button>}
+    </div>
+  )
+}
+
 export function WorkspaceSection() {
   const s = useSettings()
+  const bots = useData((state) => state.bots)
+  const [chosen, setChosen] = useState('')
+  const selected = bots.find(bot => bot.id === chosen) ?? bots.find(bot => bot.isPrimary) ?? bots[0]
   if (!s) return null
   const pct = Math.round(s.compactAt * 100)
   return (
     <div className="max-w-[620px] space-y-6">
-      <Field label="Workspace folder" hint="Each bot works in its own subfolder here, named after its handle. File tools run without asking inside it.">
+      <Field label="Workspace folder" hint="Each bot has its own folder here. Choosing a different location leaves existing files in place. Permissions control when a bot asks before changing files.">
         <span className="flex gap-2">
-          <SettingText value={s.workspaceRoot} onSave={(workspaceRoot) => workspaceRoot.trim() && void saveSettings({ workspaceRoot: workspaceRoot.trim() })} mono />
+          <SettingText aria-label="Workspace folder" value={s.workspaceRoot} onSave={(workspaceRoot) => workspaceRoot.trim() && void saveSettings({ workspaceRoot: workspaceRoot.trim() })} mono />
           <Button
             icon={FolderOpen}
             onClick={() =>
@@ -171,6 +196,17 @@ export function WorkspaceSection() {
           </Button>
         </span>
       </Field>
+      {selected && <section aria-label="Bot files" className="space-y-2">
+        <Field label="Find a bot’s folder">
+          <Select aria-label="Choose a bot folder" value={selected.id} onChange={event => setChosen(event.target.value)}>
+            {bots.map(bot => <option key={bot.id} value={bot.id}>{bot.name} (@{bot.handle})</option>)}
+          </Select>
+        </Field>
+        <BotFolder key={JSON.stringify([s.workspaceRoot, selected.id])} id={selected.id} />
+        <p className="text-[12.5px] text-fg-3">
+          Paste the path into File Explorer. The folder appears when the bot first needs it. Renaming a bot keeps its folder.
+        </p>
+      </section>}
       <div>
         <div className="mb-1 flex items-baseline justify-between">
           <span className="text-ui font-medium text-fg">Summarise long chats at</span>

@@ -105,6 +105,7 @@ async function host(file, spec) {
   await new Promise((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve))
   try {
     for (const stage of spec.stages) {
+      await spec.beforeStage?.({ stage, profile })
       await runElectron(file, profile, [stage, profile, 'http://127.0.0.1:' + server.address().port + '/v1'], { stage, timeout: 90_000 })
       if (failure) throw failure
     }

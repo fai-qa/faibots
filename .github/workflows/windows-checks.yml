@@ -99,6 +99,12 @@ jobs:
         run: |
           node tests/windows-result-access.cjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Check bot folder ownership across rename, restart and replacement
+        timeout-minutes: 4
+        shell: pwsh
+        run: |
+          node tests/windows-workspace-identity.cjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Check project instructions after reopening
         timeout-minutes: 4
         shell: pwsh
