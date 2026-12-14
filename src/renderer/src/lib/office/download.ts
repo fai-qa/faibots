@@ -1,5 +1,5 @@
 import type { DashboardReport } from '@shared/dashboard-report'
-import type { ExportDocument } from '@shared/export-document'
+import { checkedDocument, type ExportDocument } from '@shared/export-document'
 import { invoke } from '../bridge'
 import { fromMarkdown, fromReport } from './content'
 import { drawFigure } from './figure'
@@ -26,8 +26,11 @@ function queuePdf(doc: ExportDocument, signal: AbortSignal) {
   return job
 }
 
-export async function downloadDocument(format: FileFormat, source: string | DashboardReport, signal: AbortSignal) {
-  const doc = typeof source === 'string' ? fromMarkdown(source) : fromReport(source, format === 'xlsx' ? undefined : drawFigure)
+export type ExportSource = string | DashboardReport | ExportDocument
+
+export async function downloadDocument(format: FileFormat, source: ExportSource, signal: AbortSignal) {
+  const doc = typeof source === 'string' ? fromMarkdown(source) :
+    'sections' in source ? checkedDocument(source) : fromReport(source, format === 'xlsx' ? undefined : drawFigure)
   const bytes = format === 'docx' ? await (await import('./word')).createWord(doc) :
     format === 'xlsx' ? (await import('./excel')).createWorkbook(doc) :
     format === 'pptx' ? await (await import('./slides')).createSlides(doc) :

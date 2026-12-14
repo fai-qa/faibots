@@ -26,6 +26,24 @@ function workflow(name: string, revision: number): Workflow {
 }
 
 describe('application command registration', () => {
+  it('keeps creating a file separate from sharing chat messages, including without a chat', () => {
+    const ctx = workspace()
+    const commands = composerCommands(ctx)
+    expect(matchingCommands(commands, 'file')[0]?.id).toBe('file')
+    expect(matchingCommands(commands, 'عرض تقديمي', 'file')[0]?.id).toBe('file:pptx')
+    expect(matchingCommands(commands, 'لوحة التحكم')[0]?.id).toBe('dashboard')
+    expect(useUi.getState().newFile).toBeUndefined()
+    for (const [format, name] of documentFormats) {
+      const action = matchingCommands(composerCommands({ ...ctx, onShare: undefined }), name, 'file')[0]
+      expect(action?.unavailable).toBeUndefined()
+      action?.run?.()
+      expect(useUi.getState().newFile).toBe(format)
+      useUi.setState({ newFile: undefined })
+    }
+    expect(ctx.onShare).not.toHaveBeenCalled()
+    expect(ctx.insert).not.toHaveBeenCalled()
+  })
+
   it('takes contributions without running them, and rejects ambiguous identifiers', () => {
     const run = vi.fn()
     const register = (label: string) => [{ id: 'inspect', title: label, slug: 'inspect', detail: 'Inspect saved output', icon: Play, run }]

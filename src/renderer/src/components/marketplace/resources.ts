@@ -2,7 +2,9 @@ import type { AppSettings, Bot, ProviderConfig, Skill } from '@shared/domain'
 import { workflowSetupIssue } from '../../lib/workflow-participants'
 import { modelSetupIssue } from '../../lib/providers'
 import { plural } from '../../lib/format'
-import { chartStyles, visualModes, type VisualStart } from '../../lib/output-options'
+import { chartStyles, newFiles, visualModes, type VisualStart } from '../../lib/output-options'
+import type { FileFormat } from '../../lib/office/download'
+import { dashboardLink } from '../workspace/navigation'
 import { botInactive } from '@shared/bot-availability'
 import { directAppFor } from '@shared/direct-apps'
 import type { MarketplaceListing } from '@shared/marketplace'
@@ -35,7 +37,8 @@ interface Resource {
   featured?: boolean
   includedWith?: string
   action: string
-  destination: Focus | { kind: 'bot'; id: string } | { kind: 'workflow'; id: string; revision: number } | { kind: 'visual'; start: VisualStart }
+  destination: Focus | { kind: 'bot'; id: string } | { kind: 'workflow'; id: string; revision: number }
+    | { kind: 'visual'; start: VisualStart } | { kind: 'document'; format: FileFormat } | { kind: 'dashboard' }
   installed?: Pick<Bot, 'id' | 'name' | 'handle'>[]
   subtitle?: string
 }
@@ -90,14 +93,22 @@ export function listings({ catalog, bots, apps = APP_CATALOG, connections, setti
 
   // The help a user needs may already be built into the desktop app.
   // Use the same entry points as the composer. Opening an editor never exports a file.
+  const builtIn = { group: 'Apps', category: 'Built-in tools', status: 'Built in', added: true, setup: false } as const
+  add({ ...builtIn, key: dashboardLink.kind, title: dashboardLink.label, description: dashboardLink.detail,
+    arabic: dashboardLink.arabic, action: 'Open', destination: { kind: dashboardLink.kind } }, [dashboardLink.keywords])
+  for (const { format, title, detail, arabic, keywords } of newFiles) {
+    add({ ...builtIn, key: 'file:' + format, title, description: detail, arabic,
+      subtitle: 'New .' + format + ' file · No account needed', action: 'Start draft',
+      destination: { kind: 'document', format } }, [keywords])
+  }
   for (const [mode, label] of visualModes) {
     const chart = mode === 'chart'
     const start: VisualStart = mode === 'chart' ? { mode, style: chartStyles[0].value } : { mode }
-    add({ key: 'visual:' + mode, group: 'Apps', title: label + (chart ? ' editor' : ' diagram'), category: 'Built-in tools',
+    add({ ...builtIn, key: 'visual:' + mode, title: label + (chart ? ' editor' : ' diagram'),
       description: chart ? 'Make charts offline. Paste a table from Excel or enter numbers, then preview the result.' :
         mode === 'process' ? 'Turn the steps of a process into a diagram offline.' : 'Arrange milestones in a timeline offline.',
       arabic: chart ? 'أنشئ رسمًا بيانيًا من جدول بيانات.' : mode === 'process' ? 'ارسم مخططًا لخطوات العمل.' : 'أنشئ جدولًا زمنيًا للمراحل.',
-      subtitle: 'Export to PNG, SVG, Word or PowerPoint', status: 'Built in', added: true, setup: false,
+      subtitle: 'Export to PNG, SVG, Word or PowerPoint',
       action: 'Open editor', destination: { kind: 'visual', start } },
     chart ? ['graph', 'رسم بياني', 'مخطط بياني', ...chartStyles.map(style => style.label)] : ['diagram', 'مخطط', mode === 'timeline' ? 'جدول زمني' : ''])
   }

@@ -1,11 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { documentFormats } from '../../lib/output-options'
-import type { DashboardReport } from '@shared/dashboard-report'
-import type { FileFormat } from '../../lib/office/download'
+import type { ExportSource, FileFormat } from '../../lib/office/download'
 import { errorMessage } from '../../lib/bridge'
 import { Button } from './Button'
 
-export function ExportButtons({ source, disabled, preferred }: { source: () => string | DashboardReport | Promise<DashboardReport>; disabled?: boolean; preferred?: FileFormat }) {
+export function ExportButtons({ source, disabled, preferred }: { source: () => ExportSource | Promise<ExportSource>; disabled?: boolean; preferred?: FileFormat }) {
   const [pending, setPending] = useState<FileFormat>()
   const [status, setStatus] = useState<{ text: string; error?: boolean }>()
   const active = useRef<AbortController | null>(null)

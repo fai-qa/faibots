@@ -48,6 +48,7 @@ export async function readShareSnapshot(conversationId: string, read: PageReader
 
 const credentialName = /(?:api[_ -]?key|access[_ -]?token|refresh[_ -]?token|client[_ -]?secret|password)/
 const credentialLabel = new RegExp('^' + credentialName.source + '\\s*[=:]?$', 'i')
+const isCredentialLabel = (text: string) => credentialLabel.test(text.trim().replace(/[*_~\x60"']/g, ''))
 const key = String.raw`\b_*${credentialName.source}[*_~\x60"']*\s*[=:](?:[*_~\x60]+(?=\s|$))?\s*`
 const quoted = String.raw`"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\x60(?:\\.|[^\x60\\\n])*\x60`
 const value = String.raw`(?:\[credential removed\]|${quoted}|[^\s,;]+)`
@@ -129,7 +130,7 @@ function maskCredentialCells(text: string): string {
     for (let j = start; j < end; j++) {
       const cell = cells[j]!
       const trimmed = cell.trim()
-      const label = credentialLabel.test(trimmed.replace(/[*_~\x60"']/g, ''))
+      const label = isCredentialLabel(trimmed)
       if (header) {
         if (label) columns.add(j - start)
       } else if (trimmed && (maskNext || columns.has(j - start))) {
@@ -169,6 +170,16 @@ export function maskShareCredentials(text: string): string {
   // prefixes so that a literal pipe and its suffix are masked together.
   return maskCredentialCells(masked)
     .replace(/\b(?:sk-(?:proj-|ant-)?[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|AIza[A-Za-z0-9_-]{30,}|xox[baprs]-[A-Za-z0-9-]{16,})\b/g, '[credential removed]')
+}
+
+/** In delimited data a value may be in another column or even another record.
+ * Reject the table for cleanup instead of guessing which cells to rewrite. */
+export function sensitiveTableCell(text: string): boolean {
+  const label = text.trim().normalize('NFKC').replace(/[\u0640\u064b-\u065f]/g, '')
+  return isCredentialLabel(label) || unfinished.test(label) ||
+    /-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----/i.test(label) ||
+    /(?:^|\s)(?:كلمة (?:المرور|السر)|مفتاح (?:API|الواجهة)|رمز الوصول)(?:\s*[:=]|$)/i.test(label) ||
+    maskShareCredentials(text) !== text
 }
 
 const oneLine = (text: string) => text.replace(/[\r\n]+/g, ' ').trim()

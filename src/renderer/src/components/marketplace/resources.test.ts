@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { MarketplaceListing } from '@shared/marketplace'
 import type { Workflow, WorkflowStep } from '@shared/workflows'
 import { seedMockData } from '../../lib/mock-seed'
-import { chartStyles, visualModes } from '../../lib/output-options'
+import { chartStyles, documentFormats, visualModes } from '../../lib/output-options'
 import { listings, search, type Sources } from './resources'
 
 const seed = seedMockData(1)
@@ -25,6 +25,28 @@ function workspace(): Sources {
 }
 
 describe('live marketplace', () => {
+  it('finds offline files and Dashboard by the outcome in either language, even before setup', () => {
+    const rows = listings({ ...workspace(), providers: [], connections: [], settings: null })
+    const first = (q: string) => search(rows, q, 'All', '', 'All')[0]?.destination
+    expect(first('عَرْض تَـقْدِيمِي')).toEqual({ kind: 'document', format: 'pptx' })
+    expect(first('لوحة التحكم')).toEqual({ kind: 'dashboard' })
+    expect(first('dashboard')).toEqual({ kind: 'dashboard' })
+    expect(first('import CSV')).toEqual({ kind: 'dashboard' })
+    expect(first('جدول بيانات')).toEqual({ kind: 'document', format: 'xlsx' })
+    for (const [format, name] of documentFormats) {
+      const destination = { kind: 'document', format }
+      expect(first(name)).toEqual(destination)
+      expect(first('.' + format)).toEqual(destination)
+      const hits = search(rows, format, 'Apps', 'Built-in tools', 'In workspace')
+      expect(hits.filter(item => item.destination.kind === 'document')).toHaveLength(1)
+      expect(hits[0]).toMatchObject({ destination, setup: false, status: 'Built in' })
+      expect(search(rows, format, 'All', '', 'Needs setup').some(item => item.destination.kind === 'document')).toBe(false)
+    }
+    expect(first('رسم بياني')?.kind).toBe('visual')
+    expect(first('chart')?.kind).toBe('visual')
+    expect(first('analyze spreadsheet')).toEqual({ kind: 'bot', id: 'sample' })
+  })
+
   it('finds tasks, localized descriptions and included skills, tracking actual copies by ID', () => {
     const sources = workspace()
     const rows = listings(sources)

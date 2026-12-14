@@ -21,6 +21,7 @@ import { SettingsPage } from './components/settings/SettingsPage'
 import { ErrorBoundary } from './components/shell/ErrorBoundary'
 import { MarketplaceImportHost } from './components/details/MarketplaceImportHost'
 import { NewBotDialogHost } from './components/sidebar/NewBotDialog'
+import { NewFileDialogHost } from './components/ui/NewFileDialog'
 import { Sidebar } from './components/sidebar/Sidebar'
 import { Button } from './components/ui/Button'
 import { Kbd } from './components/ui/Badge'
@@ -126,6 +127,7 @@ function Shell() {
       </main>
       <CommandPalette />
       <NewBotDialogHost />
+      <NewFileDialogHost />
       <MarketplaceImportHost />
       <NewProjectDialogHost />
       <AvatarEditorHost />

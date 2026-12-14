@@ -68,7 +68,8 @@ async function desktop(spec) {
       }
     })
   })
-  await import(pathToFileURL(resolve(__dirname, '../../out/main/index.js')).href)
+  const root = spec.appRoot || resolve(__dirname, '../..')
+  await import(pathToFileURL(resolve(root, 'out/main/index.js')).href)
 }
 
 async function host(file, spec) {

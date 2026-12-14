@@ -11,6 +11,19 @@ export interface CsvTable {
   rows: { line: number; cells: string[] }[]
 }
 
+// A spreadsheet header may contain commas. Only an unquoted tab selects TSV.
+export function tableDelimiter(source: string) {
+  let quoted = false
+  const start = source.match(/^\uFEFF?[\r\n]*/)![0].length
+  for (let i = start; i < source.length; i++) {
+    const c = source[i]
+    if (c === '"') quoted = !quoted // A doubled quote leaves the state unchanged.
+    else if (!quoted && c === '\t') return '\t'
+    else if (!quoted && (c === '\r' || c === '\n')) break
+  }
+  return ','
+}
+
 export function parseCsv(source: string, delimiter: ',' | '\t' = ','): CsvTable {
   if (source.length > CSV_BYTES || new TextEncoder().encode(source).length > CSV_BYTES)
     throw new Error('Choose a CSV of 1 MiB or less.')

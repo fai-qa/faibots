@@ -1,7 +1,8 @@
-import { Folder, FolderPlus, MessageSquarePlus, Package, PanelLeft, PanelRight, Plug, Plus, RefreshCw, Settings, Workflow } from 'lucide-react'
+import { FilePlus, Folder, FolderPlus, MessageSquarePlus, Package, PanelLeft, PanelRight, Plug, Plus, RefreshCw, Settings, Workflow } from 'lucide-react'
 import { workflowSetupIssue } from '../lib/workflow-participants'
 import { SETTINGS_SECTIONS } from '../components/settings/sections'
-import { workspaceLinks } from '../components/workspace/navigation'
+import { dashboardLink, workspaceLinks } from '../components/workspace/navigation'
+import { newFiles } from '../lib/output-options'
 import { modKey } from '../lib/format'
 import { connectionStatus } from '../lib/app-catalog'
 import { navigate, openSettings, useUi, type WorkspacePage } from '../store/ui'
@@ -15,7 +16,7 @@ const hints: Partial<Record<WorkspacePage, string>> = {
   workflows: 'Review or run a saved workflow',
   schedules: 'Review routines, triggers and upcoming work',
   tasks: 'Find conversations and past activity',
-  dashboard: 'Open your workspace dashboard and reports',
+  dashboard: dashboardLink.detail,
   marketplace: 'Find bots, skills and other resources',
   analytics: 'See activity, model usage and costs',
   library: 'Find saved answers, templates and project pages',
@@ -79,13 +80,20 @@ export function navigationCommands(resources: CommandResources): Command[] {
     { id: 'a:new-chat', slug: 'new', title: 'Start a chat', detail: 'Choose one bot or create a group',
       hint: modKey + '⇧N', icon: MessageSquarePlus, keywords: 'new group محادثة جديدة', run: () => navigate({ kind: 'new-chat' }) },
     { id: 'a:new-bot', slug: 'bot', title: 'New Bot', detail: 'Create a specialist and configure its model',
-      hint: modKey + 'N', icon: Plus, keywords: 'create بوت', run: () => useUi.setState({ newBotOpen: true }) }
+      hint: modKey + 'N', icon: Plus, keywords: 'create بوت', run: () => useUi.setState({ newBotOpen: true }) },
+    { id: 'file', slug: 'file', title: 'Create a file', icon: FilePlus, keywords: 'ملف جديد',
+      detail: 'Start with a blank local draft and review before saving',
+      children: newFiles.map(({ format, title, icon, detail, keywords }) => ({
+        id: 'file:' + format, title: 'New ' + title, icon, detail, keywords, badge: '.' + format,
+        run: () => useUi.setState({ newFile: format })
+      })) }
   ]
   for (const page of workspaceLinks) {
     const link: Action = {
       id: page.kind, title: page.label, icon: page.icon, slug: aliases[page.kind] ?? page.kind,
       detail: hints[page.kind] ?? 'Open ' + page.label,
-      keywords: page.kind === 'analytics' ? 'usage spend cost billing tokens activity' : page.kind,
+      keywords: page.kind === 'analytics' ? 'usage spend cost billing tokens activity' :
+        page.kind === 'dashboard' ? dashboardLink.arabic + ' ' + dashboardLink.keywords : page.kind,
       run: () => navigate({ kind: page.kind })
     }
     if (page.kind !== 'workflows') items.push(link)

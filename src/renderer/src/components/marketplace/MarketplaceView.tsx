@@ -85,6 +85,10 @@ function Marketplace({ entry }: { entry?: Entry }) {
       finally { setBusy(false) }
     } else if (next.kind === 'visual') {
       setVisual(next.start)
+    } else if (next.kind === 'document') {
+      useUi.setState({ newFile: next.format })
+    } else if (next.kind === 'dashboard') {
+      navigate({ kind: 'dashboard' })
     } else if (next.kind === 'workflow') {
       navigate({ kind: 'workflows', workflowId: next.id, reviewRevision: next.revision })
     } else {

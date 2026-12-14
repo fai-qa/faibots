@@ -1,6 +1,7 @@
 import { BookOpen, Bot, Cable, Package, Star, Workflow } from 'lucide-react'
 import { openBot } from '../../store/actions'
-import { visualModes } from '../../lib/output-options'
+import { newFiles, visualModes } from '../../lib/output-options'
+import { dashboardLink } from '../workspace/navigation'
 import { AppBrandIcon } from '../ui/AppBrandIcon'
 import { Button } from '../ui/Button'
 import type { Listing } from './resources'
@@ -12,8 +13,9 @@ export function ListingCard({ row, onSelect, busy, arabic }: {
   row: Listing; onSelect: (row: Listing) => void; busy: boolean; arabic: boolean
 }) {
   const destination = row.destination
-  const Icon = destination.kind === 'visual'
-    ? visualModes.find(([mode]) => mode === destination.start.mode)?.[2] ?? icons.Apps : icons[row.group]
+  const Icon = destination.kind === 'visual' ? visualModes.find(([mode]) => mode === destination.start.mode)?.[2] ?? icons.Apps :
+    destination.kind === 'document' ? newFiles.find(file => file.format === destination.format)?.icon ?? icons.Apps :
+    destination.kind === 'dashboard' ? dashboardLink.icon : icons[row.group]
   const installed = row.installed?.length === 1 ? row.installed[0] : undefined
   const status = row.status === 'Available' && row.featured ? 'Featured' : row.status
   const label = row.action + ' ' + row.title + (row.includedWith ? ' in ' + row.includedWith : '')
