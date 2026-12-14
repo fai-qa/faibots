@@ -39,7 +39,7 @@ export interface RuntimeProviders extends ProviderService {
   /** The provider and model behind a bot's route. Throws a ProviderError the user can act on. */
   resolve(route: ModelRoute): ResolvedRoute
   /** A native-engine adapter (anthropic, openai, google, xai, openai-compatible). */
-  adapterFor(provider: ProviderConfig): ModelAdapter
+  adapterFor(provider: ProviderConfig, beforeRequest?: () => void): ModelAdapter
   /** A background lookup can reuse a brief failure cooldown. User-triggered requests can retry immediately. */
   models(id: string, options?: { background: boolean }): Promise<ModelInfo[]>
   /** Listed details of one model (context window…), from a cached list; undefined when unknown. */
@@ -53,8 +53,8 @@ export interface ProviderServiceDeps {
   secrets: Pick<SecretVault, 'getProviderKey' | 'setProviderKey'>
   bus: EventBus
   fetch?: typeof fetch
-  anthropicClient?: (opts: { apiKey: string; baseUrl?: string }) => AnthropicClientLike & AnthropicModelsClient
-  languageModel?: (opts: { kind: AiSdkKind; apiKey?: string; baseUrl: string }) => LanguageModelFactory
+  anthropicClient?: (opts: { apiKey: string; baseUrl?: string; fetch?: typeof fetch }) => AnthropicClientLike & AnthropicModelsClient
+  languageModel?: (opts: { kind: AiSdkKind; apiKey?: string; baseUrl: string; fetch?: typeof fetch }) => LanguageModelFactory
   codexModels?: () => Promise<ModelInfo[]>
   probes?: {
     claudeCode(): Promise<ClaudeCodeStatus>
@@ -103,8 +103,8 @@ export function createProviderService(deps: ProviderServiceDeps): RuntimeProvide
     return key
   }
 
-  const anthropicClientFor = (provider: ProviderConfig) =>
-    makeAnthropic({ apiKey: requireKey(provider), baseUrl: baseUrlOf(provider) })
+  const anthropicClientFor = (provider: ProviderConfig, transport?: typeof fetch) =>
+    makeAnthropic({ apiKey: requireKey(provider), baseUrl: baseUrlOf(provider), ...(transport && { fetch: transport }) })
 
   /** Fetch the provider's own model list (no caching). */
   const fetchModels = async (provider: ProviderConfig): Promise<ListedModel[]> => {
@@ -253,17 +253,30 @@ export function createProviderService(deps: ProviderServiceDeps): RuntimeProvide
       }
     },
 
-    adapterFor(provider) {
+    adapterFor(provider, beforeRequest) {
+      // This transport belongs to one turn only. Do not cache it across bots or chats.
+      let withdrawn: Error | undefined
+      const transport: typeof fetch | undefined = beforeRequest ? async (input, init) => {
+        // Some SDKs retry transport errors. A later grant needs a fresh turn.
+        if (withdrawn) throw withdrawn
+        try { beforeRequest() }
+        catch (error) {
+          withdrawn = error instanceof Error ? error : new ProviderError('Access changed. Review this request.')
+          throw withdrawn
+        }
+        return fetchImpl(input, init)
+      } : undefined
       switch (provider.kind) {
         case 'anthropic':
-          return createAnthropicAdapter({ client: anthropicClientFor(provider), capabilities: capabilitiesFor(provider.id) })
+          return createAnthropicAdapter({ client: anthropicClientFor(provider, transport), capabilities: capabilitiesFor(provider.id) })
         case 'openai':
         case 'google':
         case 'xai':
         case 'openai-compatible': {
           const kind = provider.kind
           const apiKey = kind === 'openai-compatible' ? keyOf(provider) : requireKey(provider)
-          return createAiSdkAdapter({ kind, languageModel: makeLanguageModel({ kind, apiKey, baseUrl: modelsUrlBase(provider) }) })
+          return createAiSdkAdapter({ kind, languageModel: makeLanguageModel({ kind, apiKey, baseUrl: modelsUrlBase(provider),
+            ...(transport && { fetch: transport }) }) })
         }
         default:
           throw new ProviderError(`${provider.label} runs its own agent; it has no native model adapter.`)

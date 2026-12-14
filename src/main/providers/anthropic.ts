@@ -63,13 +63,14 @@ const DEFAULT_EFFORT: Effort = 'high'
 const ADAPTIVE_FAMILY = /^claude-(opus-(4-[6-9]|5)|sonnet-(4-6|5)|haiku-5|fable|mythos)/
 const LONG_OUTPUT_FAMILY = /^claude-(opus|sonnet|haiku)-(4-[5-9]|5)|^claude-(fable|mythos)/
 
-export function createAnthropicClient(opts: { apiKey: string; baseUrl?: string }): AnthropicClientLike & AnthropicModelsClient {
+export function createAnthropicClient(opts: { apiKey: string; baseUrl?: string; fetch?: typeof fetch }): AnthropicClientLike & AnthropicModelsClient {
   // Only the key the user stored for this provider: no ANTHROPIC_API_KEY / auth token / profile
   // fallback, so the billing route shown in the UI is the one that is used.
   const client = new Anthropic({
     apiKey: opts.apiKey,
     authToken: null,
     baseURL: opts.baseUrl ?? 'https://api.anthropic.com',
+    fetch: opts.fetch,
     maxRetries: 2,
     openTelemetry: false
   })

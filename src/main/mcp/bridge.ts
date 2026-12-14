@@ -10,6 +10,7 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
 import type { ToolBridge, ToolContext, ToolDefinition, ToolRegistry, ToolResult } from '../contracts'
+import { checkSelectedOutput, selectionAvailable } from '../tools/selected-result'
 
 const PATH = '/mcp'
 const CONNECTOR_PATH = PATH + '/apps'
@@ -47,7 +48,7 @@ export function createToolBridge(deps: { registry: ToolRegistry }): ToolBridge {
     // A bridge listing rechecks the turn's existing tools. It must not start
     // services added after the model received its initial tool set.
     const current = await deps.registry.forTurn({ ...ctx, bot, cacheOnly: true })
-    if (ctx.signal.aborted) return exposed
+    if (ctx.signal.aborted || !selectionAvailable(ctx)) return exposed
     if (!apps) {
       for (const tool of current) {
         if (!tool.name.startsWith('mcp__') && (!ctx.admittedTools || ctx.admittedTools.has(tool.name))) exposed.set(tool.name, tool)
@@ -87,11 +88,12 @@ export function createToolBridge(deps: { registry: ToolRegistry }): ToolBridge {
         }
         return { content: [{ type: 'text' as const, text: `Unknown tool "${name}".` }], isError: true }
       }
-      const result = await deps.registry.execute(offered.name, args ?? {}, {
+      const reply = await deps.registry.execute(offered.name, args ?? {}, {
         ...ctx,
         callId: randomUUID(),
         signal: AbortSignal.any([ctx.signal, extra.signal])
       })
+      const result = checkSelectedOutput(ctx, reply)
       return { ...toMcpResult(result), ...(apps && result.isError && { _meta: { 'faibots/status': result.outcome ?? 'error' } }) }
     })
     return server

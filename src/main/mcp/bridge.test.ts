@@ -72,6 +72,31 @@ describe('ToolBridge', () => {
     bot, conversation, turnId: 'turn-1', signal: new AbortController().signal, chain: [], inGroup: false, workspaceDir: '/tmp/ws'
   })
 
+  it('withholds a result if its project is withdrawn while a tool runs', async () => {
+    let available = true
+    registry.register(defineTool({
+      name: 'delayed_result', description: 'Read reviewed input', source: 'faibots',
+      schema: z.object({}), defaultPermission: 'always', activityLabel: 'Reading',
+      execute: async () => {
+        await Promise.resolve()
+        available = false
+        return textResult('previously-authorized-contents')
+      }
+    }))
+    const endpoint = await bridge.open({ ...turn(), selectedResultAvailable: () => available })
+    const client = await connect(endpoint.url, endpoint.headers)
+    try {
+      const result = await client.callTool({ name: 'delayed_result', arguments: {} })
+      expect(available).toBe(false)
+      expect(result.isError).toBe(true)
+      expect(JSON.stringify(result)).not.toContain('previously-authorized-contents')
+      expect((await client.listTools()).tools).toEqual([])
+    } finally {
+      await client.close()
+      endpoint.close()
+    }
+  })
+
   it('serves the turn\'s tools (minus MCP ones) on 127.0.0.1 and runs them as that bot', async () => {
     const endpoint = await bridge.open(turn())
     expect(endpoint.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/mcp$/)

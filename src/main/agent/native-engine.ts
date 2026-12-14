@@ -48,7 +48,10 @@ export function createNativeEngine(deps: NativeEngineDeps): TurnEngine {
     async run(turn) {
       const { bot, route, recorder, signal } = turn
       const incomplete = (message: string): never => { recorder.event(message); throw new IncompleteTurnError(message) }
-      const adapter = deps.providers.adapterFor(route.provider)
+      // Provider SDKs can retry or resume inside one step. Recheck each outgoing request.
+      const guarded = turn.toolContext.selectedResultAvailable || turn.verifySkills || turn.verifyConnections ||
+        (turn.toolContext.projectScoped && turn.toolContext.grantsCurrent)
+      const adapter = deps.providers.adapterFor(route.provider, guarded ? () => verifyTurnInputs(turn) : undefined)
       const conversationId = turn.conversation.id
 
       let summary = turn.context.summary
@@ -63,12 +66,12 @@ export function createNativeEngine(deps: NativeEngineDeps): TurnEngine {
         .sort((a, b) => a.name.localeCompare(b.name))
 
       const info = await deps.providers.modelInfo(route.provider.id, route.modelId)
-      verifyTurnInputs(turn)
 
       /** Fold older messages into the summary. `keep` = message entries kept verbatim. */
       const compact = async (keep: number): Promise<boolean> => {
         const plan = planCompaction(entries, keep)
         if (!plan) return false
+        verifyTurnInputs(turn)
         recorder.phase('thinking', 'Tidying up older messages')
         let covered = plan.upToSeq
         // The summary adapter returns text without a usage or price receipt.

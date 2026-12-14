@@ -54,25 +54,26 @@ const PROVIDER_NAMES: Record<AiSdkKind, string> = {
  * SDKs never fall back to OPENAI_API_KEY / GOOGLE_GENERATIVE_AI_API_KEY / XAI_API_KEY from the
  * environment (that would be a silent switch of billing route).
  */
-export function languageModelFactory(opts: { kind: AiSdkKind; apiKey?: string; baseUrl: string; label?: string }): LanguageModelFactory {
+export function languageModelFactory(opts: { kind: AiSdkKind; apiKey?: string; baseUrl: string; label?: string; fetch?: typeof fetch }): LanguageModelFactory {
   const apiKey = opts.apiKey ?? ''
   switch (opts.kind) {
     case 'openai': {
-      const provider = createOpenAI({ apiKey, baseURL: opts.baseUrl })
+      const provider = createOpenAI({ apiKey, baseURL: opts.baseUrl, fetch: opts.fetch })
       return (modelId) => provider.responses(modelId)
     }
     case 'google': {
-      const provider = createGoogle({ apiKey, baseURL: opts.baseUrl })
+      const provider = createGoogle({ apiKey, baseURL: opts.baseUrl, fetch: opts.fetch })
       return (modelId) => provider(modelId)
     }
     case 'xai': {
-      const provider = createXai({ apiKey, baseURL: opts.baseUrl })
+      const provider = createXai({ apiKey, baseURL: opts.baseUrl, fetch: opts.fetch })
       return (modelId) => provider(modelId)
     }
     case 'openai-compatible': {
       const provider = createOpenAICompatible({
         name: 'openai-compatible',
         baseURL: opts.baseUrl,
+        fetch: opts.fetch,
         ...(opts.apiKey && { apiKey: opts.apiKey }),
         includeUsage: true
       })

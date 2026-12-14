@@ -33,6 +33,7 @@ import { claudeCodeEnv, claudeCodePathOption } from '../providers/external'
 import { ProviderError } from '../providers/types'
 import { privateTargetReason } from '../tools/builtin/web-fetch'
 import { isReallyInside } from '../tools/paths'
+import { checkSelectedOutput, selectionAvailable } from '../tools/selected-result'
 import { sessionBinding, verifyTurnInputs, type EngineTurn, type TurnEngine } from './engine'
 import { attachmentDirs, contentText, statusFromText, toCallToolResult, turnPrompt } from './external-common'
 import { promptText } from './prompt'
@@ -166,17 +167,18 @@ function displayToolName(name: string, connectors: Map<string, ToolDefinition>):
 function connectorServer(turn: EngineTurn, tools: Map<string, ToolDefinition>, registry: Pick<ToolRegistry, 'execute'>): McpServerConfig {
   const instance = new McpServer({ name: CONNECTORS_SERVER, version: '0.1.0' }, { capabilities: { tools: {} } })
   instance.server.setRequestHandler(ListToolsRequestSchema, async () => ({
-    tools: [...tools].map(([name, def]) => ({
+    tools: selectionAvailable(turn.toolContext) ? [...tools].map(([name, def]) => ({
       name,
       description: def.description,
       inputSchema: { ...def.inputSchema, type: 'object' as const }
-    }))
+    })) : []
   }))
   instance.server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
     const def = tools.get(request.params.name)
     if (!def) return { content: [{ type: 'text' as const, text: `Unknown tool "${request.params.name}".` }], isError: true }
     const ctx: ToolContext = { ...turn.toolContext, callId: randomUUID(), signal: AbortSignal.any([turn.signal, extra.signal]) }
-    return toCallToolResult(await registry.execute(def.name, request.params.arguments ?? {}, ctx))
+    const result = await registry.execute(def.name, request.params.arguments ?? {}, ctx)
+    return toCallToolResult(checkSelectedOutput(ctx, result))
   })
   return { type: 'sdk', name: CONNECTORS_SERVER, instance, timeout: TOOL_TIMEOUT_MS }
 }
@@ -200,7 +202,7 @@ function gate(turn: EngineTurn, deps: ClaudeCodeEngineDeps, readableFiles: strin
   const deny = (message: string): GateDecision => ({ allow: false, message })
 
   return async (toolName: string, input: Record<string, unknown>, callId: string, signal: AbortSignal, title?: string): Promise<GateDecision> => {
-    const unavailable = () => turn.toolContext.selectedResultAvailable && !turn.toolContext.selectedResultAvailable()
+    const unavailable = () => !selectionAvailable(turn.toolContext)
     if (unavailable()) return deny('The selected project result is unavailable.')
     // An approval card cannot carry answers; in a chat the bot simply asks.
     if (toolName === 'AskUserQuestion') return deny('Ask your question in your reply instead; the user answers in the chat.')
