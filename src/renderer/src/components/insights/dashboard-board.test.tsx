@@ -106,7 +106,7 @@ it('groups actual brief states, remembers an individual card filter and sends th
   }))
   const store = new Map<string, string>()
   vi.stubGlobal('localStorage', { getItem: (key: string) => store.get(key), setItem: (key: string, value: string) => store.set(key, value) })
-  invoke.mockReset().mockResolvedValue(undefined)
+  invoke.mockReset().mockResolvedValue({ state: 'accepted' })
   try {
     await renderTest(<DashboardTaskBoard cardId="one" briefs={briefs} primaryId="fai" />, async host => {
       await click('Needs you, 2')
@@ -125,6 +125,30 @@ it('groups actual brief states, remembers an individual card filter and sends th
       await act(async () => { row.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
       await click('Accept result')
       expect(invoke).toHaveBeenCalledWith('work:decide', { id: 'brief-review', conversationId: 'fai-dm', revision: 4, decision: 'accept', note: '' })
+    })
+    const partial = { ...briefs[1]!, partial: true, evidenceIds: ['one', 'one', 'two'],
+      assignments: { total: 3, answered: 1, failed: 1 } }
+    await renderTest(<DashboardTaskBoard cardId="partial" briefs={[partial]} />, async host => {
+      expect(host.textContent).toContain('Ready for review · Partial result')
+      const row = [...host.querySelectorAll('button')].find(button => button.textContent?.startsWith('Job review'))!
+      await act(async () => { row.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
+      const detail = () => document.body.querySelector('[role="dialog"]')?.textContent
+      expect(detail()).toContain('Planned checks')
+      expect(detail()).toContain('2 other chat items linked')
+      expect(detail()).toContain('1 of 3 specialist assignments answered · 1 failed · 1 unresolved')
+      invoke.mockResolvedValueOnce({ status: 'unavailable' })
+      await click('Check inputs')
+      expect(detail()).toContain('An input is missing')
+      invoke.mockResolvedValueOnce({ ...partial, inputWarning: 'unavailable' })
+      await click('Accept partial result')
+      expect(detail()).toContain('Accepting here records your decision')
+      await click('Accept partial result anyway')
+      expect(invoke).toHaveBeenLastCalledWith('work:decide', {
+        id: 'brief-review', conversationId: 'fai-dm', revision: 4, decision: 'accept', note: '', acknowledgedInputWarning: 'unavailable'
+      })
+    })
+    await renderTest(<DashboardTaskBoard cardId="closed" briefs={[{...partial, state: 'accepted'}]} />, async host => {
+      expect(host.textContent).toContain('Accepted · Partial result')
     })
     await renderTest(<DashboardTaskBoard cardId="another" briefs={[]} />, async host => {
       expect(host.textContent).toContain('Ask fai to manage a task')

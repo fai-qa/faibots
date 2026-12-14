@@ -32,14 +32,23 @@ export interface WorkBrief extends WorkConstraints {
   partial: boolean
   result: string
   evidenceIds: string[]
+  /** Owner list only. Keep status counts out of the model's work record. */
+  assignments?: { total: number; answered: number; failed: number }
   updatedAt: number
 }
+
+export type WorkInputWarning = 'unavailable' | 'too-large' | 'mixed-projects' | 'no-original'
+export type WorkInputCheck =
+  | { status: 'checked'; sources: number; attachments: number; pages: number }
+  | { status: WorkInputWarning }
 
 export interface WorkReply {
   id: string
   revision: number
   decision: WorkDecision
   note: string
+  /** Acknowledges this warning for the exact work revision only. Does not grant Page publication. */
+  acknowledgedInputWarning?: WorkInputWarning
 }
 
 /** Only the original request and explicitly linked inputs. Re-resolve when the owner opens the card. */

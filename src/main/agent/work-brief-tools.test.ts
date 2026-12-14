@@ -106,6 +106,31 @@ describe('fai work briefs', () => {
     await h.send(dm.id,'Check the note.')
     expect(results[0]).toMatch(/failed or is uncertain/)
     expect(workBriefs(h.services.store.db).list(dm.id)[0]).toMatchObject({partial:true,state:'review'})
+    const work = workBriefs(h.services.store.db)
+    expect(work.ownerList(dm.id)[0]?.assignments).toEqual({ total: 1, answered: 0, failed: 1 })
+    expect(work.ownerList(h.runtime.openDm(h.bot('Other').id).id)).toEqual([])
+    expect(work.list(dm.id)[0]).not.toHaveProperty('assignments')
+  })
+
+  it('retains the admission when a completed assignment loses its receipt before review', async () => {
+    const chief = h.bot('fai', { isPrimary: true })
+    const specialist = h.bot('Checker')
+    const room = h.runtime.openDm(chief.id)
+    const work = workBriefs(h.services.store.db)
+    h.engine.script('checker', api => api.say('I checked the note.')).script('fai', async api => {
+      asBrief(await api.tool('plan_work', briefInput))
+      await api.tool('send_to_agent', { to: 'checker', message: 'Check the note' })
+      api.say('Waiting for a final review.')
+    })
+    await h.send(room.id, 'Get a second opinion.')
+    const brief = work.ownerList(room.id)[0]!
+    expect(brief.assignments).toEqual({ total: 1, answered: 1, failed: 0 })
+    h.services.store.bots.delete(specialist.id)
+    expect(work.ownerList(room.id)[0]?.assignments).toEqual({ total: 1, answered: 0, failed: 0 })
+    const submit = (partial: boolean) =>
+      work.submit(room.id, brief.id, brief.revision, 'result', 'The receipt is no longer available.', [], 'final-turn', partial)
+    expect(() => submit(false)).toThrow(/uncertain/)
+    expect(submit(true)).toMatchObject({ state: 'review', partial: true })
   })
 
   it('keeps a busy job update separate from a new request and links each reply to its own message', async () => {

@@ -1,12 +1,9 @@
-import { useEffect, useState } from 'react'
-import type { WorkBrief, WorkDecision, WorkScope, WorkWait } from '@shared/work-brief'
+import { useEffect, useRef, useState } from 'react'
+import type { WorkBrief, WorkDecision, WorkInputWarning, WorkScope, WorkWait } from '@shared/work-brief'
+import { stateLabels } from '../../lib/work-receipt'
+import { inputWarning, ReviewInputs } from './ReviewInputs'
 import { SaveWorkPage } from './SaveWorkPage'
 import { errorMessage, invoke, on } from '../../lib/bridge'
-
-const stateLabels = {
-  waiting: 'Waiting for specialists', active: 'In progress', needs_input: 'Needs your answer', review: 'Ready for review',
-  accepted: 'Accepted', cancelled: 'Cancelled'
-} as const
 
 function waitLabel(wait: WorkWait) {
   if (wait.kind === 'time') return `Scheduled for ${new Date(wait.at).toLocaleString()}`
@@ -90,15 +87,31 @@ export function BriefCard({ brief, expanded = false }: { brief: WorkBrief; expan
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
   const [detailsOpen, setDetailsOpen] = useState(false)
+  const [warning, setWarning] = useState<{ revision: number; reason: WorkInputWarning }>()
+  const warningBox = useRef<HTMLDivElement>(null)
+  const confirm = warning?.revision === brief.revision && brief.state === 'review' ? warning.reason : undefined
+  useEffect(() => {
+    if (!confirm) return
+    warningBox.current?.querySelector('button')?.focus({ preventScroll: true })
+    warningBox.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [confirm])
   const canSteer = brief.state === 'active' || brief.state === 'waiting'
   const needsOwner = brief.state === 'needs_input' || brief.state === 'review'
-  useEffect(() => { setDetailsOpen(expanded || needsOwner); setNote(''); setError('') }, [expanded, needsOwner, brief.revision])
-  async function decide(decision: WorkDecision) {
+  const currentResult = brief.state === 'review' || brief.state === 'accepted'
+  useEffect(() => {
+    setDetailsOpen(expanded || needsOwner)
+    setNote('')
+    setError('')
+    setWarning(undefined)
+  }, [expanded, needsOwner, brief.revision])
+  async function decide(decision: WorkDecision, acknowledgedInputWarning?: WorkInputWarning) {
     setPending(true)
     setError('')
     try {
-      await invoke('work:decide', { id: brief.id, conversationId: brief.conversationId, revision: brief.revision, decision,
+      const reply = await invoke('work:decide', { id: brief.id, conversationId: brief.conversationId, revision: brief.revision, decision,
+        ...(acknowledgedInputWarning && { acknowledgedInputWarning }),
         note: ['answer','request_changes','steer'].includes(decision) ? note : '' })
+      if (reply.inputWarning) setWarning({ revision: brief.revision, reason: reply.inputWarning })
     } catch (cause) {
       setError(errorMessage(cause))
     } finally { setPending(false) }
@@ -106,12 +119,12 @@ export function BriefCard({ brief, expanded = false }: { brief: WorkBrief; expan
   const button = 'rounded-md border border-line px-2 py-1 font-medium hover:bg-hover disabled:opacity-50'
   return (
     <details open={detailsOpen} onToggle={(e) => setDetailsOpen(e.currentTarget.open)} className="py-1">
-      <summary className="cursor-pointer font-medium">{brief.objective} <span className="font-normal text-fg-3">· {brief.waitingFor ? waitLabel(brief.waitingFor) : stateLabels[brief.state]}</span></summary>
+      <summary className="cursor-pointer break-words font-medium"><bdi>{brief.objective}</bdi> <span className="font-normal text-fg-3">· {brief.waitingFor ? waitLabel(brief.waitingFor) : stateLabels[brief.state]}{currentResult && brief.partial && ' · Partial result'}</span></summary>
       <div className="space-y-2 py-2">
         <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
-          <dt className="text-fg-3">Deliverable</dt><dd>{brief.deliverable}</dd>
-          <dt className="text-fg-3">Checks</dt><dd>{brief.checks}</dd>
-          {brief.lastInstruction && <><dt className="text-fg-3">Your instruction</dt><dd>{brief.lastInstruction}</dd></>}
+          <dt className="text-fg-3">Deliverable</dt><dd dir="auto" className="min-w-0 break-words">{brief.deliverable}</dd>
+          <dt className="text-fg-3">Planned checks</dt><dd dir="auto" className="min-w-0 whitespace-pre-wrap break-words">{brief.checks}</dd>
+          {brief.lastInstruction && <><dt className="text-fg-3">Your instruction</dt><dd dir="auto" className="min-w-0 break-words">{brief.lastInstruction}</dd></>}
         </dl>
         <ScopeAndLimits brief={brief} />
         {brief.state === 'needs_input' && <>
@@ -123,13 +136,30 @@ export function BriefCard({ brief, expanded = false }: { brief: WorkBrief; expan
           </div>}
         </>}
         {detailsOpen && brief.state === 'accepted' && <SaveWorkPage brief={brief} />}
-        {brief.result && <div><strong>{brief.partial ? 'Partial result' : 'Result'}</strong><p className="whitespace-pre-wrap">{brief.result}</p></div>}
+        {currentResult && brief.result && <div>
+          <strong>{brief.partial ? 'Partial result' : 'Result'}</strong>
+          <p dir="auto" className="whitespace-pre-wrap break-words">{brief.result}</p>
+        </div>}
+        {!currentResult && brief.result && <details>
+          <summary className="cursor-pointer text-fg-3">Earlier draft · superseded</summary>
+          <p dir="auto" className="whitespace-pre-wrap break-words">{brief.result}</p>
+        </details>}
+        {currentResult && detailsOpen && !confirm && <ReviewInputs key={brief.revision} brief={brief} />}
         {(needsOwner || canSteer) && <textarea dir="auto" aria-label={canSteer ? 'Update this job' : brief.state === 'review' ? 'Requested changes' : 'Your answer'} placeholder={canSteer ? 'Change the instructions for this job' : brief.state === 'review' ? 'What needs to change?' : 'Your answer'} value={note} onChange={(e) => setNote(e.target.value)} maxLength={8000} className="w-full rounded-md border border-line bg-pane px-2 py-1" />}
+        {confirm && <div ref={warningBox} className="space-y-2 rounded-lg border border-line p-3">
+          <p role="alert">{inputWarning[confirm]} Accepting here records your decision in this chat. It does not restore access.</p>
+          <div className="flex flex-wrap gap-2">
+            <button className={button} disabled={pending} onClick={() => setWarning(undefined)}>Go back</button>
+            <button className={button} disabled={pending} onClick={() => void decide('accept', confirm)}>
+              {brief.partial ? 'Accept partial result anyway' : 'Accept result anyway'}
+            </button>
+          </div>
+        </div>}
         <div className="flex flex-wrap gap-2">
           {canSteer && <button className={button} disabled={pending || !note.trim()} onClick={() => void decide('steer')}>Update this job</button>}
           {brief.state === 'needs_input' && <button className={button} disabled={pending || !note.trim()} onClick={() => void decide('answer')}>Send answer</button>}
           {brief.state === 'review' && <>
-            <button className={button} disabled={pending} onClick={() => void decide('accept')}>{brief.partial ? 'Accept partial result' : 'Accept result'}</button>
+            {!confirm && <button className={button} disabled={pending} onClick={() => void decide('accept')}>{brief.partial ? 'Accept partial result' : 'Accept result'}</button>}
             <button className={button} disabled={pending || !note.trim()} onClick={() => void decide('request_changes')}>Request changes</button>
           </>}
           {(brief.state === 'active' || brief.state === 'waiting' || needsOwner) && <button className={button} disabled={pending} onClick={() => void decide('cancel')}>Cancel work</button>}

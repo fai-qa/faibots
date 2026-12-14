@@ -9,7 +9,7 @@ import type { SidebarItem } from '../../lib/sidebar'
 import { activityLabel, PHASE_RANK } from '../../lib/activity'
 import { conversationTitle, membersOf } from '../../lib/bots'
 import { eventLineText } from '../chat/EventLine'
-import { plainPreview, shortWhen } from '../../lib/format'
+import { plainPreview, shortWhen, visibleMessage } from '../../lib/format'
 import { approvalOutcome } from '../../lib/tools'
 import { BotAvatar, GroupAvatar } from '../avatar/BotAvatar'
 import { botAvailabilityActions } from '../details/BotAvailability'
@@ -55,7 +55,7 @@ export function SidebarRow({ item, compact }: { item: SidebarItem; compact: bool
         ? (last.toolCall?.title ?? 'Used a tool')
         : last.kind === 'approval'
           ? approvalOutcome(last.approval).label
-          : last.text
+          : visibleMessage(last)
     const botName = last.author.kind === 'bot' ? botMap.get(last.author.botId)?.name : undefined
     const eventText = last.kind === 'event' || (last.kind === 'tool-call' && last.toolCall?.toolName === 'pass_turn')
     preview = eventText ? plainPreview(eventLineText(last, botName), 80) : `${who}${plainPreview(body, 80)}`

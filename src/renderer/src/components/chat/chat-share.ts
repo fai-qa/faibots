@@ -1,5 +1,6 @@
 import type { Bot, Conversation, Entry } from '@shared/domain'
 import type { EntriesPage, SendMessageRequest } from '@shared/ipc'
+import { visibleMessage } from '../../lib/format'
 
 export interface ShareMessage { id: string; seq: number; speaker: string; text: string }
 type PageReader = (request: { conversationId: string; beforeSeq?: number; limit: number }) => Promise<EntriesPage>
@@ -16,7 +17,7 @@ export function shareMessages(entries: Entry[], bots: Map<string, Bot>): ShareMe
   return entries.filter(isShareableMessage).map((entry) => ({
     id: entry.id, seq: entry.seq,
     speaker: entry.author.kind === 'bot' ? bots.get(entry.author.botId)?.name ?? 'Bot' : 'You',
-    text: entry.text
+    text: visibleMessage(entry)
   })).sort((a, b) => a.seq - b.seq)
 }
 

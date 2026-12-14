@@ -14,7 +14,7 @@ import { CONNECTOR_AUTH_CHANNELS, type ConnectorAuthInvoke } from './connector-a
 import type { ActivityInvoke } from './activity'
 import type { RecipePreview, RecipeTransferOptions } from './recipes'
 import { MEETING_CHANNELS, type MeetingInvoke } from './meetings'
-import type { WorkBrief, WorkReply, WorkScope } from './work-brief'
+import type { WorkBrief, WorkInputCheck, WorkInputWarning, WorkReply, WorkScope } from './work-brief'
 // Typed contract between the renderer and the main process.
 // Every request/response channel and every push event is declared here once;
 // the preload bridge only forwards names that appear in INVOKE_CHANNELS / EVENT_CHANNELS.
@@ -134,7 +134,8 @@ export interface ArtifactWithRevisions {
 export interface InvokeMap extends ContentLibraryInvoke, ReportInvoke, DashboardInvoke, WorkflowInvokeMap, ConnectorAuthInvoke, HtmlPreviewInvoke, MarketplaceInvoke, KnowledgeReviewInvoke, CaptureInvoke, MeetingInvoke, PluginInvoke, ActivityInvoke, TaskMetadataInvoke, SkillReviewInvoke, ContentInvoke, TurnContextInvoke, SessionInvoke, ImprovementInvoke, EscalationInvoke, ExchangeActivityInvoke {
   'work:list': { req: { conversationId: Id }; res: WorkBrief[] }
   'work:scope': { req: { conversationId: Id; id: Id }; res: WorkScope }
-  'work:decide': { req: WorkReply & { conversationId: Id }; res: WorkBrief }
+  'work:check-inputs': { req: { conversationId: Id; id: Id; revision: number }; res: WorkInputCheck }
+  'work:decide': { req: WorkReply & { conversationId: Id }; res: WorkBrief & { inputWarning?: WorkInputWarning } }
   'app:info': { req: void; res: AppInfo }
   'app:check-update': { req: void; res: UpdateCheck }
 
@@ -314,7 +315,7 @@ export const INVOKE_CHANNELS = [
   ...MARKETPLACE_CHANNELS, ...DASHBOARD_CHANNELS, ...REPORT_CHANNELS, ...CONTENT_LIBRARY_CHANNELS, ...WORKFLOW_CHANNELS,
   ...CONNECTOR_AUTH_CHANNELS, ...KNOWLEDGE_CHANNELS, ...CAPTURE_CHANNELS, ...MEETING_CHANNELS, ...PLUGIN_CHANNELS, ...TASK_METADATA_CHANNELS, ...SKILL_REVIEW_CHANNELS, 'activity:list', 'bots:preview-recipe',
   ...CONTENT_CHANNELS,
-  'work:list', 'work:scope', 'work:decide',
+  'work:list', 'work:scope', 'work:check-inputs', 'work:decide',
   'context:turns',
   ...SESSION_CHANNELS,
   ...EXCHANGE_ACTIVITY_CHANNELS,

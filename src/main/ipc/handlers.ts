@@ -24,6 +24,7 @@ import { createSnapshotService } from '../attachments/snapshots'
 import { encryptionAvailable, pickFiles } from '../platform/electron'
 import { revisionText } from '../attachments/project-reads'
 import { workScope } from '../store/work-scope'
+import { checkWorkInputs } from '../store/accepted-work-pages'
 import { workBriefs } from '../store/work-briefs'
 import { deliverWorkReplies } from '../agent/work-brief-tools'
 import { notifyProject, projectContentHandlers } from './project-content'
@@ -111,9 +112,26 @@ export function buildHandlers(s: Services, getWindow: () => BrowserWindow | null
     ...exchangeActivityHandlers(store.db,(room,entryId) => s.runtime.streamingText(room,entryId)),
     ...projectContentHandlers(s, store),
     'work:scope': ({ conversationId, id }) => workScope(store, s, conversationId, id),
-    'work:list': ({ conversationId }) => workBriefs(store.db).list(conversationId),
+    'work:list': ({ conversationId }) => workBriefs(store.db).ownerList(conversationId),
+    'work:check-inputs': ({ conversationId, id, revision }) => {
+      const brief = workBriefs(store.db).get(id, conversationId)
+      if (brief.revision !== revision || (brief.state !== 'review' && brief.state !== 'accepted'))
+        throw new Error('Review the latest result before checking its inputs.')
+      return checkWorkInputs(store, s, brief)
+    },
     'work:decide': async (req) => {
-      const result = workBriefs(store.db).decide(req.conversationId, req)
+      const work = workBriefs(store.db)
+      if (req.decision === 'accept') {
+        const brief = work.get(req.id, req.conversationId)
+        // Keep a repeat of an already recorded decision idempotent. A prior
+        // preview, on the other hand, is never authority to accept stale inputs.
+        if (brief.state === 'review' && brief.revision === req.revision) {
+          const check = checkWorkInputs(store, s, brief)
+          if (check.status !== 'checked' && req.acknowledgedInputWarning !== check.status)
+            return { ...brief, inputWarning: check.status }
+        }
+      }
+      const result = work.decide(req.conversationId, req)
       if (req.decision === 'cancel') s.runtime.cancelBrief(req.id)
       s.bus.emit('work:changed', { conversationId: req.conversationId })
       await deliverWorkReplies(store, s.runtime)

@@ -29,6 +29,17 @@ describe('persisted Activity', () => {
     return { chief, worker, chat }
   }
 
+  it('marks partial results and shows the new question in place of a superseded draft', () => {
+    fixture()
+    const summary = () => listActivity(store.db, { kind: 'work' }).records[0]?.summary
+    store.db.prepare("update chief_work set state='review', result='First attempt', partial=1").run()
+    expect(summary()).toBe('Partial result · First attempt')
+    store.db.prepare("update chief_work set state='needs_input', question='Which gate?'").run()
+    expect(summary()).toBe('Which gate?')
+    store.db.prepare("update chief_work set state='active'").run()
+    expect(summary()).not.toContain('First attempt')
+  })
+
   it('reads every existing record kind in a stable order without mutating or exposing action inputs', () => {
     fixture()
     const changes = store.db.prepare('select total_changes() n').get()!.n

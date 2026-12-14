@@ -1,4 +1,15 @@
 // Small formatting helpers for times, sizes and names.
+import type { Entry } from '@shared/domain'
+
+// Keep the work ID in storage and provider input for exact resumption. In
+// chat, only remove a generated prefix that matches this entry's own nonce.
+export function visibleMessage(entry: Entry) {
+  if (entry.author.kind !== 'user') return entry.text
+  const id = /^work-([a-f0-9-]{36})-\d+$/i.exec(entry.clientNonce ?? '')?.[1]
+  if (!id) return entry.text
+  return entry.text.replace(/^(Answer|Updated instruction|Requested change) for work ([a-f0-9-]{36}) \(/i,
+    (prefix, action, workId) => workId === id ? action + ' (' : prefix)
+}
 
 const time = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' })
 const dayMonth = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric' })
