@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import type { Bot } from '@shared/domain'
+import type { AppSettings, Bot } from '@shared/domain'
 import type { MarketplaceRequest } from '@shared/marketplace'
 import type { RecipeTransferOptions } from '@shared/recipes'
 import type { RecipeService } from '../contracts'
@@ -45,9 +45,14 @@ export function createMarketplaceHandoff(deps: {
   }
   return {
     acceptUrl,
-    listRecipes() {
+    listRecipes(origins?: AppSettings['marketplaceOrigins']) {
       if (!catalog) throw new Error('The bundled catalog could not be verified. Update or reinstall faibots.')
-      return Array.from(catalog.values(), marketplaceListing)
+      const listings = new Map(Array.from(catalog.values(), entry => [entry.id, marketplaceListing(entry)]))
+      for (const [botId, origin] of Object.entries(origins ?? {})) {
+        const item = listings.get(origin.id)
+        if (item) (item.installs ??= []).push({ botId, version: origin.version })
+      }
+      return [...listings.values()]
     },
     reviewRecipe(id: string) {
       const entry = catalog?.get(id)

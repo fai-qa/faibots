@@ -52,8 +52,12 @@ export function createPlatformServices(deps: {
 
   // The db rows went with the bot; clean up its files and tell the UI what changed.
   store.onBotDeleted((deletion) => {
-    skills.deleteOwnedBy(deletion.bot.id)
-    secrets.prune()
+    // The store already committed the deletion. A locked file must not skip the
+    // other cleanup or leave conversations pointing at a removed specialist.
+    let cleanupFailed = false
+    try { skills.deleteOwnedBy(deletion.bot.id) } catch { cleanupFailed = true }
+    try { secrets.prune() } catch { cleanupFailed = true }
+    if (cleanupFailed) bus.emit('skills:changed', { at: Date.now(), cleanupFailed: true })
     for (const conversationId of deletion.deletedConversationIds) bus.emit('conv:deleted', { conversationId })
     for (const id of deletion.changedConversationIds) {
       const conversation = store.conversations.get(id)

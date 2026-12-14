@@ -72,7 +72,10 @@ function subscribeToEvents(): void {
   on('bot:state', ({ state }) => setLiveState(state))
   on('bots:changed', ({ bots }) => setBots(bots))
   on('settings:changed', ({ settings }) => useData.setState({ settings }))
-  on('skills:changed', () => bump('skills'))
+  on('skills:changed', event => {
+    bump('skills')
+    if (event.cleanupFailed) toast('Bot removed. Some private files or encrypted entries may remain on this computer.', 'error')
+  })
   on('memory:changed', ({ botId }) =>
     useData.setState((s) => ({
       versions: { ...s.versions, memory: { ...s.versions.memory, [botId]: (s.versions.memory[botId] ?? 0) + 1 } }

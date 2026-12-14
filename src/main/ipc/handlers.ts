@@ -71,7 +71,7 @@ export function buildHandlers(s: Services, getWindow: () => BrowserWindow | null
       const win = getWindow()
       if (win && !win.isDestroyed()) htmlPreviews.close(win.webContents.id, request)
     },
-    'marketplace:list': () => s.marketplace!.listRecipes(),
+    'marketplace:list': () => s.marketplace!.listRecipes(s.store.settings.get().marketplaceOrigins),
     'marketplace:review': ({ id }) => s.marketplace!.reviewRecipe(id),
     'marketplace:pending': () => s.marketplace!.pending(),
     'marketplace:dismiss': ({ token }) => s.marketplace!.dismiss(token),
@@ -338,6 +338,7 @@ export function buildHandlers(s: Services, getWindow: () => BrowserWindow | null
     'settings:update': async (patch) => {
       // Availability changes go through bots:update, which also cancels outstanding work.
       if (Object.hasOwn(patch, 'botAvailability')) throw new Error('Change availability from the bot profile.')
+      if (Object.hasOwn(patch, 'marketplaceOrigins')) throw new Error('Only bot imports can record a marketplace origin.')
       if (patch.defaultModel !== undefined) {
         const choice = ++defaultModelChange
         if (patch.defaultModel) {

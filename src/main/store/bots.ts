@@ -267,6 +267,11 @@ export function createBotRepo(
         db.prepare('delete from secrets where bot_id = ?').run(id)
         db.prepare('delete from bots where id = ?').run(id)
         if (bot.availability) setAvailability(id, 'active')
+        const origins = settings.get().marketplaceOrigins
+        if (origins?.[id]) {
+          delete origins[id]
+          settings.update({ marketplaceOrigins: Object.keys(origins).length ? origins : undefined })
+        }
         return { bot, deletedConversationIds, changedConversationIds }
       })
       if (deletion) onDeleted(deletion)

@@ -92,12 +92,17 @@ export function RecipeExportDialog({ bot, onClose }: { bot: Bot; onClose: () => 
   </Dialog>
 }
 
-export function RecipeImportDialog({ onClose, onImported, marketplace, closing, externalError }: {
+export function RecipeImportDialog({ onClose, onImported, marketplace, closing, externalError, returnToChat }: {
   onClose: () => void; onImported?: (bot: Bot) => void
   marketplace?: Extract<MarketplaceRequest, { kind: 'recipe' }>
   closing?: boolean; externalError?: string
+  returnToChat?: { name: string; open: (bot: Bot) => void }
 }) {
+  // Keep the exact submitted file for digest verification. Parsed previews can change key order.
+  const source = useRef<unknown>(undefined)
   const [preview, setPreview] = useState<RecipePreview | undefined>(marketplace?.preview)
+  const duplicate = preview?.duplicates
+  const [confirmed, setConfirmed] = useState(false)
   const [options, setOptions] = useState<RecipeTransferOptions>({ connectorNames: [] })
   const [working, setBusy] = useState(false)
   const busy = working || !!closing
@@ -116,7 +121,9 @@ export function RecipeImportDialog({ onClose, onImported, marketplace, closing, 
       const input: unknown = JSON.parse(await file.text())
       const next = await invoke('bots:preview-recipe', { recipe: input })
       if (request !== generation.current) return
+      source.current = input
       setPreview(next)
+      setConfirmed(false)
       setOptions({ connectorNames: [] })
     } catch (err) { if (request === generation.current) setError(errorMessage(err)) }
     finally { if (request === generation.current) { pending.current = false; setBusy(false) } }
@@ -126,8 +133,16 @@ export function RecipeImportDialog({ onClose, onImported, marketplace, closing, 
     pending.current = true
     setBusy(true); setError(''); setConnectionsRefreshed(false)
     try {
-      const next = await invoke('bots:preview-recipe', { recipe: preview.recipe })
-      setPreview({ ...next, example: preview.example })
+      let next: RecipePreview
+      if (marketplace) {
+        const current = await invoke('marketplace:pending', undefined)
+        if (current?.kind !== 'recipe' || current.token !== marketplace.token) throw new Error('This review has changed. Close it and open the bot again.')
+        next = current.preview
+      } else {
+        next = await invoke('bots:preview-recipe', { recipe: source.current })
+      }
+      setPreview(next)
+      setConfirmed(false)
       const choices: RecipeTransferOptions = { ...options, connectorNames: [] }
       if (options.permissionOverrides) {
         choices.permissionOverrides = { ...options.permissionOverrides }
@@ -138,8 +153,9 @@ export function RecipeImportDialog({ onClose, onImported, marketplace, closing, 
     } catch (err) { setError(errorMessage(err)) }
     finally { pending.current = false; setBusy(false) }
   }
-  const importRecipe = async (withExample = false) => {
-    if (!preview || pending.current || closing) return
+  const canCreate = !!preview && !busy && (!duplicate || confirmed)
+  const importRecipe = async (destination: 'bot' | 'example' | 'chat' = 'bot') => {
+    if (!canCreate || pending.current) return
     pending.current = true
     setBusy(true); setError('')
     try {
@@ -148,31 +164,51 @@ export function RecipeImportDialog({ onClose, onImported, marketplace, closing, 
         if (!connector?.review) throw new Error('Refresh connections and select the ones this bot can use.')
         return connector.review
       })
-      const choices = reviews?.length ? { ...options, connectorReviews: reviews } : options
+      const choices = { ...options, ...(reviews?.length && { connectorReviews: reviews }), ...(duplicate && { copyReview: duplicate.review }) }
       const bot = marketplace
         ? await invoke('marketplace:import', { token: marketplace.token, options: choices })
-        : await invoke('bots:import-recipe', { recipe: preview.recipe, options: choices })
-      toast(`Added ${bot.name} to your workspace.`, 'success')
+        : await invoke('bots:import-recipe', { recipe: source.current, options: choices })
+      if (destination !== 'chat') toast(`Added ${bot.name} to your workspace.`, 'success')
       onImported?.(bot); onClose()
-      if (withExample && preview.example) void openBot(bot.id, preview.example.prompt)
+      if (destination === 'chat' && returnToChat) returnToChat.open(bot)
+      else if (destination === 'example' && preview.example) void openBot(bot.id, preview.example.prompt)
       else void openBot(bot.id)
-    } catch (err) { setError(errorMessage(err)); pending.current = false; setBusy(false) }
+    } catch (err) { setError(errorMessage(err)); setConfirmed(false); pending.current = false; setBusy(false) }
   }
   return <Dialog title={marketplace ? "Review marketplace bot" : "Import a bot"} onClose={close} width={600}
     description="Review this bot’s instructions and access before adding it to your workspace. Its first task starts when you send a message."
-    footer={<><Button onClick={close} disabled={busy}>Cancel</Button><Button icon={Upload} variant="primary" disabled={!preview || busy} onClick={() => void importRecipe()}>{busy ? 'Working…' : 'Create bot'}</Button></>}>
+    footer={<><Button onClick={close} disabled={busy}>Cancel</Button><Button icon={Upload} variant="primary" disabled={!canCreate} onClick={() => void importRecipe()}>{busy ? 'Working…' : duplicate ? 'Create copy' : 'Create bot'}</Button></>}>
     <div className="space-y-4">
       {marketplace ? <p className="text-[12.5px] text-fg-3">{marketplace.entry.name} · by {marketplace.entry.creator} · version {marketplace.entry.version}. Bundled with this app. Open Profile to check or choose a model before chatting.</p> : <Field label="Bot file" hint="Choose a faibots bot file (.json), up to 5 MB."><input type="file" accept=".json,application/json" disabled={busy} onChange={e => void chooseFile(e.target.files?.[0])} className="block w-full text-[12.5px]" /></Field>}
       {error && <p role="alert" className="text-[12px] text-danger-fg">{error}</p>}
+      {error && preview && <Button size="sm" disabled={busy} onClick={() => void refreshConnections()}>Refresh review</Button>}
       {externalError && <p role="alert" className="text-[12px] text-danger-fg">{externalError}</p>}
       {preview && <>
         <div><h3 className="font-semibold">{preview.recipe.profile.name}</h3><p className="text-[12.5px] text-fg-3">{preview.recipe.skills.length} skills · {preview.memory.profile + preview.memory.log} optional memory entries</p></div>
+        {preview.guidance && <section className="space-y-1 text-ui">
+          <p lang="ar" dir="rtl" className="text-fg-2">{preview.guidance.taskAr}</p>
+          <h3 className="font-medium">What to bring</h3>
+          <p className="text-fg-2">{preview.guidance.requirements}</p>
+        </section>}
+        {duplicate && <section className="space-y-2 rounded-xl border border-line p-3 text-ui" aria-label="Matching bots">
+          <h3 className="font-semibold">You may already have this bot</h3>
+          {duplicate.matches.map(match => <div key={match.botId} className="flex flex-wrap items-center justify-between gap-2">
+            <span className="min-w-0 break-words">{match.name} <bdi>@{match.handle}</bdi> · {match.installedVersion ? 'Added from version ' + match.installedVersion : 'Same name'}</span>
+            <Button size="sm" disabled={busy} aria-label={'Open @' + match.handle} onClick={() => { close(); void openBot(match.botId) }}>Open bot</Button>
+          </div>)}
+          <label className="flex items-start gap-2"><input type="checkbox" disabled={busy} checked={confirmed} onChange={e => setConfirmed(e.target.checked)} />
+            Create a separate copy and keep my existing bots unchanged</label>
+        </section>}
+        {returnToChat && <div className="space-y-1">
+          <Button size="sm" disabled={!canCreate} onClick={() => void importRecipe('chat')}>Create and return to {returnToChat.name}</Button>
+          <p className="text-xs text-fg-3">Your draft stays private. Use @ in the chat to choose what to share.</p>
+        </div>}
         {preview.example && <section className="space-y-2 rounded-xl border border-line-soft bg-pane p-4 text-ui" aria-label="Example task">
           <h3 className="font-semibold">Try this task</h3>
           <p className="text-xs font-medium text-fg-3">Sample input</p><p>{preview.example.prompt}</p>
           <p className="text-xs font-medium text-fg-3">{preview.example.result ? 'Example result' : 'What you can make'}</p>
           <p>{preview.example.result ?? preview.example.deliverable}</p>
-          <Button size="sm" disabled={busy} onClick={() => void importRecipe(true)}>Create bot with sample draft</Button>
+          <Button size="sm" disabled={!canCreate} onClick={() => void importRecipe('example')}>Create bot with sample draft</Button>
           <p className="text-xs text-fg-3">This example opens as a draft in the new chat. Edit it and send it when you’re ready.</p>
         </section>}
         <MemoryChoices options={options} onChange={setOptions} counts={preview.memory} disabled={busy} />

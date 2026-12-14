@@ -30,6 +30,15 @@ function testWindow(): BrowserWindow {
 }
 
 describe('IPC handlers', () => {
+  it('prevents forged marketplace origins in general settings', async () => {
+    const store = openStore(':memory:', { homeDir: tmpdir() })
+    try {
+      const api = buildHandlers({ store } as unknown as Services, () => null)
+      await expect(api['settings:update']({ marketplaceOrigins: {} })).rejects.toThrow(/marketplace origin/)
+      expect(store.settings.get().marketplaceOrigins).toBeUndefined()
+    } finally { store.close() }
+  })
+
   it('never grants unselected recipe connections and refreshes imported routines', async () => {
     const store = openStore(':memory:', { homeDir: tmpdir() })
     try {

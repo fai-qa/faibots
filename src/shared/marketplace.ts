@@ -25,6 +25,7 @@ export interface MarketplaceListing {
   version: string
   example?: RecipePreview['example']
   skillNames: string[]
+  installs?: Array<{ botId: string; version: string }>
 }
 
 export type MarketplaceRequest =

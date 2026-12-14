@@ -58,10 +58,12 @@ function exampleFor(entry: Pick<CatalogEntry, 'id' | 'starterPrompt' | 'delivera
   if (prompt && deliverable) return { prompt, deliverable }
 }
 
-export function marketplaceExample(input: unknown, name: string): RecipePreview['example'] {
+export function verifiedMarketplaceRecipe(input: unknown, name: string) {
   const entry = namedEntries.get(name)
   if (!entry || createHash('sha256').update(JSON.stringify(input)).digest('hex') !== entry.sha256) return
-  return exampleFor(entry, true)
+  const { id, version, sha256 } = entry
+  const guidance = Object.hasOwn(details, id) ? { ...details[id]! } : undefined
+  return { identity: { id, version, sha256 }, example: exampleFor(entry, true), guidance }
 }
 
 export function marketplaceDescription(entry: CatalogEntry): string {

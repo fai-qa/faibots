@@ -1,10 +1,12 @@
 // Recipes contain portable instructions, never provider credentials or connector configuration.
 import { createHash, createHmac, randomBytes } from 'node:crypto'
 import { z } from 'zod'
-import { marketplaceExample } from '../marketplace/catalog'
+import { transaction } from '../store/db'
+import type { PlatformStore } from '../store'
+import { verifiedMarketplaceRecipe } from '../marketplace/catalog'
 import { AVATAR_SHAPES, BOT_COLORS, MAX_SKILL_CHARS, MAX_SKILLS_PER_BOT, MAX_ROUTINES_PER_BOT, MAX_ROUTINE_PROMPT_CHARS, MIN_ROUTINE_INTERVAL_MINUTES, type BotRecipe, type Id } from '@shared/domain'
 import { MAX_RECIPE_BYTES, type RecipePreview, type RecipeTransferOptions } from '@shared/recipes'
-import type { McpHost, RecipeService, Store } from '../contracts'
+import type { McpHost, RecipeService } from '../contracts'
 import { normalizeSchedule } from '@shared/routines'
 import type { PlatformMemoryService } from '../memory/memory'
 import { MAX_SKILL_DESCRIPTION, slugifySkillName, uniqueName } from '../skills/naming'
@@ -58,6 +60,7 @@ const recipeSchema = z.object({
 
 const optionsSchema = z.object({
   includeProfileMemory: z.boolean().optional(), includeLogMemory: z.boolean().optional(), includeRoutines: z.boolean().optional(),
+  copyReview: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   connectorNames: z.array(z.string().min(1).max(200)).max(250).optional(),
   connectorReviews: z.array(z.string().regex(/^[a-f0-9]{64}$/)).max(250).optional(),
   permissionOverrides: z.record(z.string().min(1).max(250), z.enum(['ask', 'never'])).optional()
@@ -73,7 +76,7 @@ function parseRecipe(input: unknown): BotRecipe {
 }
 
 export function createRecipeService(deps: {
-  store: Pick<Store, 'bots' | 'settings' | 'routines'>; memory: PlatformMemoryService; skills: PlatformSkillService; mcp: Pick<McpHost, 'list'>
+  store: Pick<PlatformStore, 'db' | 'bots' | 'settings' | 'routines'>; memory: PlatformMemoryService; skills: PlatformSkillService; mcp: Pick<McpHost, 'list'>
 }): RecipeService {
   const { store, memory, skills, mcp } = deps
   // Keep the key in this service. Neither connector IDs nor a guessable digest
@@ -81,9 +84,19 @@ export function createRecipeService(deps: {
   const reviewKey = randomBytes(32)
   const inspect = (input: unknown) => {
     const recipe = parseRecipe(input)
-    const example = marketplaceExample(input, recipe.profile.name)
+    const bundled = verifiedMarketplaceRecipe(input, recipe.profile.name)
+    const { example, identity, guidance } = bundled ?? {}
     const servers = mcp.list().map(s => s.server)
-    const defaults = store.settings.get().toolPermissions
+    const { toolPermissions: defaults, marketplaceOrigins } = store.settings.get()
+    const matches = identity ? store.bots.list().flatMap(({ id, name, handle }) => {
+      const origin = marketplaceOrigins?.[id]
+      const installedVersion = origin?.id === identity.id ? origin.version : undefined
+      if (!installedVersion && name.toLowerCase() !== recipe.profile.name.toLowerCase()) return []
+      return [{ botId: id, name, handle, installedVersion }]
+    }) : []
+    const duplicates = matches.length ? {
+      matches, review: createHmac('sha256', reviewKey).update(JSON.stringify([identity, matches])).digest('hex')
+    } : undefined
     const all = recipe.connectorScope === 'all' || (recipe.connectorScope === undefined && !recipe.mcpServers.length)
     const names = [...new Set((all ? servers : recipe.mcpServers).map(s => s.name))]
     const recipeDigest = names.length ? createHash('sha256').update(JSON.stringify(recipe)).digest('hex') : ''
@@ -100,7 +113,7 @@ export function createRecipeService(deps: {
       return { name, status: 'available', review }
     })
     const preview: RecipePreview = {
-      recipe, connectors, ...(example && { example }),
+      recipe, connectors, ...(example && { example }), ...(guidance && { guidance }), ...(duplicates && { duplicates }),
       memory: { profile: recipe.memory.filter(m => m.tier === 'profile').length, log: recipe.memory.filter(m => m.tier === 'log').length },
       permissions: Object.entries(recipe.toolPermissions ?? {}).map(([toolName, requested]) => ({ toolName, requested,
         effective: defaults[toolName] === 'never' || requested === 'never' ? 'never' : 'ask',
@@ -115,7 +128,7 @@ export function createRecipeService(deps: {
           'Times use this computer’s local time. Review every task for personal information, absolute file paths and commands that depend on another machine. Tokens, run history and prior acceptance evidence are excluded.'] : [])
       ]
     }
-    return { preview, available }
+    return { preview, available, identity }
   }
 
   return {
@@ -146,7 +159,10 @@ export function createRecipeService(deps: {
     },
     importRecipe(input: unknown, inputOptions?: RecipeTransferOptions) {
       const options = optionsSchema.parse(inputOptions ?? {})
-      const { preview, available } = inspect(input)
+      const { preview, available, identity } = inspect(input)
+      if (options.copyReview !== preview.duplicates?.review) {
+        throw new Error('The matching bots changed. Refresh the review before adding a separate copy.')
+      }
       const recipe = preview.recipe
       const selected = options.connectorNames ?? [...available.keys()]
       if (options.connectorReviews && options.connectorReviews.length !== options.connectorNames?.length) throw new Error(REVIEW_CONNECTIONS)
@@ -164,36 +180,46 @@ export function createRecipeService(deps: {
         if (mode !== 'never' && preview.permissions.some(p => p.toolName === name && p.locked)) throw new Error('Local denied permissions cannot be changed during bot import.')
         permissions[name] = mode
       }
-      const bot = store.bots.create({
-        name: recipe.profile.name, label: recipe.profile.label, description: recipe.profile.description, soul: recipe.soul,
-        avatar: { color: recipe.profile.avatarColor, shape: recipe.profile.avatarShape }, isPrimary: false,
-        mcpServerIds: [...ids], toolPermissions: permissions
-      })
+      // Publish the bot, its import history, memory and optional routines together.
+      // A process exit rolls back the outer savepoint. Private files require a live owner.
+      let importedId: Id | undefined
       try {
-        const profile = options.includeProfileMemory ? recipe.memory.filter(m => m.tier === 'profile').map(m => m.content.trim()).filter(Boolean).join('\n\n') : ''
-        if (profile) memory.setProfile(bot.id, profile)
-        if (options.includeLogMemory) for (const entry of recipe.memory.filter(m => m.tier === 'log')) {
-          const text = entry.content.trim()
-          if (!text) continue
-          const createdAt = entry.createdAt ? Date.parse(entry.createdAt) : NaN
-          memory.add({ botId: bot.id, text, createdBy: 'user', ...(Number.isFinite(createdAt) && { createdAt }) })
-        }
-        const names = new Set<string>()
-        for (const skill of recipe.skills) {
-          const name = uniqueName(slugifySkillName(skill.name) || 'skill', n => names.has(n))
-          skills.save({ name, description: skill.description.trim() || 'Imported with ' + recipe.profile.name, body: skill.content, ownerBotId: bot.id })
-          names.add(name)
-        }
-        if (options.includeRoutines) for (const routine of recipe.routines ?? []) {
-          // Portable definitions have no authority to schedule, call a webhook, carry old
-          // acceptance receipts or select machine-specific workspace configuration.
-          store.routines.insert({ ...routine, botId: bot.id, enabled: false, webhookEnabled: false, createdBy: 'user' })
-        }
-        return store.bots.get(bot.id)!
+        return transaction(store.db, () => {
+          const bot = store.bots.create({
+            name: recipe.profile.name, label: recipe.profile.label, description: recipe.profile.description, soul: recipe.soul,
+            avatar: { color: recipe.profile.avatarColor, shape: recipe.profile.avatarShape }, isPrimary: false,
+            mcpServerIds: [...ids], toolPermissions: permissions
+          })
+          importedId = bot.id
+          if (identity) {
+            store.settings.update({ marketplaceOrigins: { ...store.settings.get().marketplaceOrigins, [bot.id]: identity } })
+          }
+          const profile = options.includeProfileMemory ? recipe.memory.filter(m => m.tier === 'profile').map(m => m.content.trim()).filter(Boolean).join('\n\n') : ''
+          if (profile) memory.setProfile(bot.id, profile)
+          if (options.includeLogMemory) for (const entry of recipe.memory.filter(m => m.tier === 'log')) {
+            const text = entry.content.trim()
+            if (!text) continue
+            const createdAt = entry.createdAt ? Date.parse(entry.createdAt) : NaN
+            memory.add({ botId: bot.id, text, createdBy: 'user', ...(Number.isFinite(createdAt) && { createdAt }) })
+          }
+          const names = new Set<string>()
+          for (const skill of recipe.skills) {
+            const name = uniqueName(slugifySkillName(skill.name) || 'skill', n => names.has(n))
+            skills.save({ name, description: skill.description.trim() || 'Imported with ' + recipe.profile.name, body: skill.content, ownerBotId: bot.id })
+            names.add(name)
+          }
+          if (options.includeRoutines) for (const routine of recipe.routines ?? []) {
+            // Portable definitions have no authority to schedule, call a webhook, carry old
+            // acceptance receipts or select machine-specific workspace configuration.
+            store.routines.insert({ ...routine, botId: bot.id, enabled: false, webhookEnabled: false, createdBy: 'user' })
+          }
+          return store.bots.get(bot.id)!
+        })
       } catch (error) {
-        // Failed transfers must not look successful with missing instructions.
-        skills.deleteOwnedBy(bot.id)
-        store.bots.delete(bot.id)
+        if (importedId) {
+          try { skills.deleteOwnedBy(importedId) }
+          catch { throw new Error('The bot could not be added. Its private files may remain on disk. Close the review and try again.') }
+        }
         throw error
       }
     }

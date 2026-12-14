@@ -344,9 +344,13 @@ it.each([...catalog.values()])('imports $id through reviewed handoff and portabl
     expect(filePreview.recipe).toEqual(entry.recipe)
     if (entry.id in bundledCatalog.examples) {
       expect(filePreview.example).toEqual(bundledCatalog.examples[entry.id as keyof typeof bundledCatalog.examples])
+      expect(filePreview.guidance).toEqual(bundledCatalog.details[entry.id as keyof typeof bundledCatalog.details])
+      expect(recipes.previewRecipe({ ...downloaded, soul: 'Different local instructions' }).guidance).toBeUndefined()
       expect(recipes.previewRecipe({ ...downloaded, soul: 'Different local instructions' }).example).toBeUndefined()
     }
-    const fromFile = recipes.importRecipe(downloaded)
+    expect(filePreview.duplicates?.matches).toContainEqual(expect.objectContaining({ botId: fromHandoff.id, installedVersion: entry.version }))
+    expect(() => recipes.importRecipe(downloaded)).toThrow(/separate copy/)
+    const fromFile = recipes.importRecipe(downloaded, { copyReview: filePreview.duplicates!.review })
     expect(fromFile.id).not.toBe(fromHandoff.id)
     for (const created of [fromHandoff, fromFile]) {
       expect(created).toMatchObject({
@@ -380,7 +384,7 @@ it.each([...catalog.values()])('imports $id through reviewed handoff and portabl
       for (const skill of expectedSkills) expect(system.stable).toContain(skill.name)
     }
     if (entry.recipe.routines?.length) {
-      const optedIn = recipes.importRecipe(downloaded, { includeRoutines: true })
+      const optedIn = recipes.importRecipe(downloaded, { includeRoutines: true, copyReview: recipes.previewRecipe(downloaded).duplicates!.review })
       expect(store.routines.list(optedIn.id)).toMatchObject(entry.recipe.routines.map(routine => ({
         ...routine, enabled: false, webhookEnabled: false, hasWebhookToken: false
       })))

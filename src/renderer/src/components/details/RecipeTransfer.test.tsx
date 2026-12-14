@@ -105,6 +105,50 @@ it('reviews a local connection again without silently selecting its replacement'
   expect(close).toHaveBeenCalledOnce()
 })
 
+it('requires an explicit separate copy for both the empty draft and sample paths', async () => {
+  const duplicates = { review: 'current-copies', matches: [
+    { botId: 'renamed', name: 'Edited locally', handle: 'edited', installedVersion: '1.0.0' },
+    { botId: 'other', name: 'Same name', handle: 'other' }
+  ] }
+  const example = { prompt: 'Review this task.', result: 'Next steps.' }
+  const preview = { ...request.preview, duplicates, example }
+  const open = vi.fn()
+  await act(async () => root.render(<RecipeImportDialog marketplace={{ ...request, preview }} onClose={() => {}} returnToChat={{ name: 'Planning', open }} />))
+  expect(document.body.textContent).toContain('Edited locally')
+  expect(document.body.textContent).toContain('Added from version 1.0.0')
+  for (const label of ['Create copy', 'Create bot with sample draft', 'Create and return to Planning']) {
+    expect(button(label).hasAttribute('disabled')).toBe(true)
+    await click(label)
+  }
+  expect(mocks.invoke).not.toHaveBeenCalled()
+  const input = [...document.body.querySelectorAll('label')].find(l => l.textContent?.includes('separate copy'))!.querySelector('input')!
+  await act(async () => { input.checked = true; input.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
+  await click('Create and return to Planning')
+  expect(mocks.invoke).toHaveBeenCalledWith('marketplace:import', { token: request.token, options: { connectorNames: [], copyReview: 'current-copies' } })
+  expect(open).toHaveBeenCalledWith({ id: 'created', name: 'Created bot' })
+  expect(mocks.openBot).not.toHaveBeenCalled()
+})
+
+it('can renew a stale copy review even when there are no connections', async () => {
+  const match = { botId: 'b', name: 'Local', handle: 'local', installedVersion: '1.0.0' }
+  const preview = { ...request.preview, recipe: { ...request.preview.recipe, connectorScope: 'selected' as const },
+    duplicates: { review: 'before', matches: [match] } }
+  const renewed = { ...preview, duplicates: { review: 'after', matches: [{ ...match, name: 'Renamed' }] } }
+  mocks.invoke.mockRejectedValueOnce(new Error('Refresh the review.')).mockResolvedValueOnce({ ...request, preview: renewed })
+  await act(async () => root.render(<RecipeImportDialog marketplace={{ ...request, preview }} onClose={() => {}} />))
+  const input = [...document.body.querySelectorAll('label')].find(l => l.textContent?.includes('separate copy'))!.querySelector('input')!
+  const consent = () => act(async () => { input.checked = true; input.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
+  await consent()
+  await click('Create copy')
+  expect(button('Create copy').hasAttribute('disabled')).toBe(true)
+  await click('Refresh review')
+  expect(document.body.textContent).toContain('Renamed')
+  expect(button('Create copy').hasAttribute('disabled')).toBe(true)
+  await consent()
+  await click('Create copy')
+  expect(mocks.invoke).toHaveBeenLastCalledWith('marketplace:import', { token: request.token, options: { connectorNames: [], copyReview: 'after' } })
+})
+
 it('sends only the selected marketplace connection reviews', async () => {
   const preview = { ...request.preview, connectors: [
     { name: 'Reports', status: 'available' as const, review: 'reports-review' },
@@ -124,8 +168,8 @@ it('sends only the selected marketplace connection reviews', async () => {
 
 it('can refresh again after all local connections disappear, without silently granting new access', async () => {
   const preview = { ...request.preview, connectors: [{ name: 'Reports', status: 'available' as const, review: 'previous' }] }
-  mocks.invoke.mockResolvedValueOnce({ ...preview, connectors: [] })
-    .mockResolvedValueOnce({ ...preview, connectors: [{ name: 'Notes', status: 'available', review: 'new' }] })
+  mocks.invoke.mockResolvedValueOnce({ ...request, preview: { ...preview, connectors: [] } })
+    .mockResolvedValueOnce({ ...request, preview: { ...preview, connectors: [{ name: 'Notes', status: 'available', review: 'new' }] } })
   await act(async () => root.render(<RecipeImportDialog marketplace={{ ...request, preview }} onClose={() => {}} />))
   await click('Refresh connections')
   expect(document.body.textContent).toContain('No connectors selected.')

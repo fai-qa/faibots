@@ -7,8 +7,11 @@ import { installTestDom } from '../chat/test-dom'
 const mocks = vi.hoisted(() => ({ invoke: vi.fn(), on: vi.fn(), openBot: vi.fn(), toast: vi.fn() }))
 vi.mock('../../lib/bridge', () => ({ invoke: mocks.invoke, on: mocks.on, errorMessage: (error: Error) => error.message }))
 vi.mock('../../store/actions', () => ({ openBot: mocks.openBot }))
-vi.mock('../../store/ui', () => ({ toast: mocks.toast }))
+vi.mock('../../store/ui', async original => ({ ...await original<typeof import('../../store/ui')>(), toast: mocks.toast }))
 import { MarketplaceImportHost } from './MarketplaceImportHost'
+import { setDraft, useUi } from '../../store/ui'
+import { useData } from '../../store/data'
+import type { Conversation } from '@shared/domain'
 
 function request(token = 'synthetic-token'): Extract<MarketplaceRequest, { kind: 'recipe' }> {
   return {
@@ -44,7 +47,7 @@ beforeEach(async () => {
   mocks.invoke.mockImplementation(async (channel: string) => {
     if (channel === 'marketplace:pending') return structuredClone(pending)
     if (channel === 'marketplace:dismiss') { pending = null; changed(); return }
-    if (channel === 'marketplace:import') return { id: 'created', name: 'Synthetic bot' }
+    if (channel === 'marketplace:import') return { id: 'created', name: 'Synthetic bot', handle: 'synthetic' }
     throw new Error(`Unexpected channel ${channel}`)
   })
   host = document.createElement('div'); document.body.appendChild(host)
@@ -68,6 +71,25 @@ const imports = () => mocks.invoke.mock.calls.filter(([channel]) => channel === 
 const dismissals = () => mocks.invoke.mock.calls.filter(([channel]) => channel === 'marketplace:dismiss')
 
 describe('global marketplace review', () => {
+  it('returns only to the chat the user came from without changing or sharing its draft', async () => {
+    const id = 'prior-chat'
+    const draft = { text: 'Unshared work', attachmentPaths: ['draft.txt'] }
+    useData.setState({ conversations: [{ id, botIds: ['coordinator'] } as Conversation] })
+    useUi.setState({ route: { kind: 'marketplace' }, back: [{ kind: 'conversation', id }] })
+    setDraft(id, draft)
+    try {
+      await render()
+      await click('Create and return to chat')
+      expect(useUi.getState().route).toEqual({ kind: 'conversation', id })
+      expect(useUi.getState().drafts[id]).toEqual(draft)
+      expect(useData.getState().conversations[0]!.botIds).toEqual(['coordinator'])
+      expect(mocks.openBot).not.toHaveBeenCalled()
+      expect(mocks.toast).toHaveBeenCalledWith('Type @synthetic to choose how this bot can help.')
+      expect(JSON.stringify(mocks.invoke.mock.calls)).not.toMatch(/Unshared work|draft\.txt/)
+    } finally {
+      await act(async () => { useData.setState({ conversations: [] }); useUi.setState({ drafts: {}, route: { kind: 'home' }, forward: [], back: [] }) })
+    }
+  })
   it('subscribes before readiness, previews without creating, and retains choices on duplicate notifications', async () => {
     await render()
     expect(mocks.on.mock.invocationCallOrder[0]).toBeLessThan(mocks.invoke.mock.invocationCallOrder[0]!)

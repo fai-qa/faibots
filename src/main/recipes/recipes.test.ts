@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { BotRecipe } from '@shared/domain'
+import bundled from '@shared/marketplace-catalog.json'
 import { createMcpHost } from '../mcp/host'
 import { createMemoryService, type PlatformMemoryService } from '../memory/memory'
 import { createSkillService, type PlatformSkillService } from '../skills/skills'
@@ -384,6 +385,50 @@ describe('RecipeService', () => {
     expect(store.bots.list()).toHaveLength(count)
     expect(store.routines.list()).toEqual(beforeRoutines)
     expect(skills.list().some(item => item.name === 'unique-transfer-skill')).toBe(false)
+  })
+
+  it('keeps verified installs distinct from namesakes and binds a copy to the current matches', () => {
+    const { recipe, id, version, sha256 } = bundled.entries[0]!
+    const original = recipes.importRecipe(recipe, { connectorNames: [] })
+    expect(store.settings.get().marketplaceOrigins).toEqual({ [original.id]: { id, version, sha256 } })
+    store.bots.update(original.id, { name: 'My researcher', availability: 'archived' })
+    const other = recipes.importRecipe({ ...recipe, soul: 'My own instructions' }, { connectorNames: [] })
+    expect(store.settings.get().marketplaceOrigins?.[other.id]).toBeUndefined()
+    const preview = recipes.previewRecipe(recipe)
+    expect(preview.duplicates?.matches).toEqual([
+      { botId: original.id, name: 'My researcher', handle: original.handle, installedVersion: version },
+      { botId: other.id, name: recipe.profile.name, handle: other.handle }
+    ])
+    expect(() => recipes.importRecipe(recipe, { connectorNames: [] })).toThrow(/separate copy/)
+    store.bots.delete(other.id)
+    expect(() => recipes.importRecipe(recipe, { connectorNames: [], copyReview: preview.duplicates!.review })).toThrow(/separate copy/)
+    const copyReview = recipes.previewRecipe(recipe).duplicates!.review
+    const copy = recipes.importRecipe(recipe, { connectorNames: [], copyReview })
+    expect(copy.id).not.toBe(original.id)
+    expect(() => recipes.importRecipe(recipe, { connectorNames: [], copyReview })).toThrow(/separate copy/)
+    expect(store.bots.get(original.id)?.availability).toBe('archived')
+    store.bots.delete(original.id)
+    expect(store.settings.get().marketplaceOrigins).toEqual({ [copy.id]: { id, version, sha256 } })
+    store.bots.delete(copy.id)
+    expect(store.settings.get().marketplaceOrigins).toBeUndefined()
+    expect(recipes.previewRecipe(recipe).duplicates).toBeUndefined()
+  })
+
+  it('rolls back the origin and bot even if cleanup fails, then allows a clean retry', () => {
+    const { recipe } = bundled.entries.find(item => item.recipe.skills.length)!
+    const save = skills.save.bind(skills)
+    let orphanId = ''
+    vi.spyOn(skills, 'save').mockImplementationOnce(input => { orphanId = save(input).id; throw new Error('Write failed') })
+    vi.spyOn(skills, 'deleteOwnedBy').mockImplementationOnce(() => { throw new Error('Folder locked') })
+    expect(() => recipes.importRecipe(recipe, { connectorNames: [] })).toThrow(/private files/)
+    expect(store.bots.list()).toHaveLength(0)
+    expect(store.settings.get().marketplaceOrigins).toBeUndefined()
+    expect(orphanId).toBeTruthy()
+    expect(skills.list()).toEqual([])
+    expect(() => skills.get(orphanId)).toThrow(/not found/i)
+    expect(skills.rescan()).toEqual([])
+    const retry = recipes.importRecipe(recipe, { connectorNames: [] })
+    expect(skills.list().map(s => s.ownerBotId)).toEqual(recipe.skills.map(() => retry.id))
   })
 
   it('removes the new bot and its skills if a local write fails', () => {

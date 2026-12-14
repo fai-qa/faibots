@@ -478,6 +478,8 @@ export interface AppSettings {
   botPermissionPresets?: Record<Id, import('./permission-presets').PermissionPreset>
   /** Managed by the bot repository. Only inactive bots need an entry. */
   botAvailability?: Record<Id, 'paused' | 'archived'>
+  /** Local import history for exact bundled recipes. Never a grant or a claim that a bot is unedited. */
+  marketplaceOrigins?: Record<Id, import('./marketplace').MarketplaceIdentity>
   theme: 'system' | 'light' | 'dark'
   /** Colour 1:1 bubbles with the bot's colour. */
   botColorInChat: boolean

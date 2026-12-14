@@ -105,8 +105,11 @@ export function createSkillService(deps: {
   const roots = (): Root[] => {
     const list: Root[] = [{ dir: libraryDir, source: 'library' }]
     if (existsSync(botSkillsDir)) {
+      // A forced exit during import can leave a directory after SQLite rolls back.
+      // Keep the files recoverable without publishing orphaned private instructions.
+      const owners = new Set(deps.store.bots.list().map(bot => bot.id))
       for (const entry of readdirSync(botSkillsDir, { withFileTypes: true })) {
-        if (entry.isDirectory()) list.push({ dir: join(botSkillsDir, entry.name), source: 'bot', ownerBotId: entry.name })
+        if (entry.isDirectory() && owners.has(entry.name)) list.push({ dir: join(botSkillsDir, entry.name), source: 'bot', ownerBotId: entry.name })
       }
     }
     for (const dir of externalDirs) list.push({ dir, source: 'external' })
@@ -197,8 +200,14 @@ export function createSkillService(deps: {
     if (touched) deps.bus.emit('bots:changed', { bots: deps.store.bots.list() })
   }
 
-  const get = (id: Id): SkillWithBody => {
+  const lookup = (id: Id) => {
     const skill = index.get(id)
+    if (skill?.ownerBotId && !deps.store.bots.get(skill.ownerBotId)) return
+    return skill
+  }
+
+  const get = (id: Id): SkillWithBody => {
+    const skill = lookup(id)
     if (!skill) throw new Error('Skill not found')
     const file = findSkillMd(skill.dir)
     if (!file) throw new Error(`SKILL.md is missing from ${skill.dir}`)
@@ -221,7 +230,7 @@ export function createSkillService(deps: {
   }
 
   const removeDir = (dir: string) => {
-    // Never delete outside FaiBots's own skill folders.
+    // Never delete outside the app's own skill folders.
     if (!isInside(dir, libraryDir) && !isInside(dir, botSkillsDir)) throw new Error('Refusing to delete outside the skill library')
     rmSync(dir, { recursive: true, force: true })
   }
@@ -288,8 +297,9 @@ export function createSkillService(deps: {
 
   return {
     list(botId) {
-      const skills = botId === undefined ? sortSkills([...index.values()]) : forBot(botId)
-      return skills.map(publicSkill)
+      if (botId !== undefined) return forBot(botId).map(publicSkill)
+      const owners = new Set(deps.store.bots.list().map(bot => bot.id))
+      return sortSkills([...index.values()].filter(s => !s.ownerBotId || owners.has(s.ownerBotId))).map(publicSkill)
     },
 
     get,
@@ -307,7 +317,7 @@ export function createSkillService(deps: {
       const content = checkContent(input)
 
       if (input.id) {
-        const current = index.get(input.id)
+        const current = lookup(input.id)
         if (!current) throw new Error('Skill not found')
         if (current.readOnly) throw new Error('This skill is read-only; import it into the library to edit a copy')
         if (nameTaken(name, current.ownerBotId, current.id)) throw new Error(`A skill named "${name}" already exists`)
@@ -329,7 +339,7 @@ export function createSkillService(deps: {
     },
 
     delete(id) {
-      const skill = index.get(id)
+      const skill = lookup(id)
       if (!skill) return
       if (skill.readOnly) throw new Error(`This skill is read-only; remove it from ${skill.dir} instead`)
       removeDir(skill.dir)
@@ -427,12 +437,12 @@ export function createSkillService(deps: {
     deleteOwnedBy(botId) {
       const owned = [...index.values()].filter((s) => s.ownerBotId === botId)
       const dir = join(botSkillsDir, botId)
-      if (existsSync(dir)) removeDir(dir)
       for (const skill of owned) index.delete(skill.id)
       if (owned.length > 0) {
         unassign(new Set(owned.map((s) => s.id)))
         changed()
       }
+      if (existsSync(dir)) removeDir(dir)
     },
 
     dirsForBot: (botId) => forBot(botId).map((s) => s.dir)

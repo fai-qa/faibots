@@ -2,12 +2,17 @@ import { useEffect, useRef, useState } from 'react'
 import type { MarketplaceRequest } from '@shared/marketplace'
 import { errorMessage, invoke, on } from '../../lib/bridge'
 import { openBot } from '../../store/actions'
+import { useData } from '../../store/data'
+import { goBack, toast, useUi } from '../../store/ui'
 import { Button } from '../ui/Button'
 import { Dialog } from '../ui/Dialog'
 import { RecipeImportDialog } from './RecipeTransfer'
 
 /** Mounted after boot; subscribing before pulling prevents a lost startup delivery. */
 export function MarketplaceImportHost() {
+  const previous = useUi(s => s.route.kind === 'marketplace' ? s.back.at(-1) : undefined)
+  const returnId = previous?.kind === 'conversation' ? previous.id : undefined
+  const canReturn = useData(s => !!returnId && s.conversations.some(c => c.id === returnId))
   const [request, setRequest] = useState<MarketplaceRequest | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -53,7 +58,21 @@ export function MarketplaceImportHost() {
       if (active.current) setBusy(false)
     }
   }
-  if (request?.kind === 'recipe') return <RecipeImportDialog key={request.token} marketplace={request} closing={busy} externalError={error} onClose={() => void dismiss()} />
+  if (request?.kind === 'recipe') return <RecipeImportDialog key={request.token} marketplace={request} closing={busy} externalError={error}
+    onClose={() => void dismiss()} returnToChat={canReturn ? {
+      name: 'chat',
+      open: bot => {
+        // Never insert a mention, change membership or disclose the existing draft on import.
+        const state = useUi.getState()
+        if (state.route.kind !== 'marketplace' || state.back.at(-1) !== previous ||
+          !useData.getState().conversations.some(c => c.id === returnId)) {
+          toast('Your previous chat is unavailable. Open the new bot from the sidebar.')
+          return
+        }
+        goBack()
+        toast(`Type @${bot.handle} to choose how this bot can help.`)
+      }
+    } : undefined} />
   if (error) return <Dialog title="Marketplace import" onClose={() => { if (!busy) { setError(''); if (request) void dismiss() } }}
     footer={<Button disabled={busy} onClick={() => void refresh()}>Try again</Button>}>
     <p role="alert" className="text-[12.5px] text-danger-fg">{error}</p>
