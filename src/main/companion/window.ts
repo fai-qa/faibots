@@ -16,7 +16,7 @@ interface CompanionOptions {
   live: () => BotLiveState[]
   name: (botId: string) => string | undefined
   reply: (ids: EventMap['turn:replied']) => { text?: string; unread: number } | undefined
-  open: (conversationId: string | null) => void
+  open: (conversationId: string) => void
   devUrl?: string
 }
 
@@ -41,9 +41,10 @@ export function createActivityCompanion(opts: CompanionOptions) {
   const activity = new CompanionActivity()
   let expanded = false
   let opened: { key: string; botId: string; conversationId: string } | undefined
+  let draft: ReturnType<CompanionChatService['newDraft']>
   const dismissed = new Set<string>()
 
-  const hasContent = () => pinned || current.snapshot.items.length > 0
+  const hasContent = () => pinned || !!draft || current.snapshot.items.length > 0
 
   function currentDisplay() {
     const displays = screen.getAllDisplays()
@@ -58,7 +59,7 @@ export function createActivityCompanion(opts: CompanionOptions) {
     if (!win || win.isDestroyed() || drag) return
     const display = currentDisplay()
     displayId = display.id
-    const {bounds,view} = dockLayout(display.workArea, expanded, !!opened, dock ?? centered)
+    const {bounds,view} = dockLayout(display.workArea, expanded, !!opened || !!draft, dock ?? centered)
     dockView = view
     const before = win.getBounds()
     if (before.x !== bounds.x || before.y !== bounds.y || before.width !== bounds.width || before.height !== bounds.height) win.setBounds(bounds)
@@ -69,7 +70,7 @@ export function createActivityCompanion(opts: CompanionOptions) {
     pointerOnHandle = false
     clearTimeout(timer); timer = undefined
     clearTimeout(releaseTimer); releaseTimer = undefined
-    ready = false; delivered = ''; opened = undefined
+    ready = false; delivered = ''; opened = undefined; draft = undefined
     const target = win
     win = undefined
     if (target && !target.isDestroyed()) target.destroy()
@@ -133,7 +134,9 @@ export function createActivityCompanion(opts: CompanionOptions) {
       current.targets.delete(item.key)
       return false
     })
-    if (opened) {
+    if (draft && !draft.allowed()) draft = undefined
+    if (draft) current.snapshot.chat = draft.chat
+    else if (opened) {
       if (opts.chat.available(opened.botId,opened.conversationId) && !dismissed.has(opened.key)) {
         current.snapshot.chat = opts.chat.read(opened.key,opened.botId,opened.conversationId)
         current.targets.set(opened.key,opened.conversationId)
@@ -144,7 +147,7 @@ export function createActivityCompanion(opts: CompanionOptions) {
     if (hasContent()) current.snapshot.theme = theme
     const wide = current.snapshot.items.some(item => item.detail || item.phase === 'finished')
     // Commit the new bounds and dock offset together before sending the snapshot.
-    if (expanded !== wide || hadChat !== !!opened) { expanded = wide; reposition() }
+    if (expanded !== wide || hadChat !== !!current.snapshot.chat) { expanded = wide; reposition() }
     clearTimeout(expiryTimer)
     if (current.expiresAt !== undefined) expiryTimer = setTimeout(refresh, Math.max(1, current.expiresAt - Date.now()))
     if (!hasContent()) {
@@ -224,11 +227,12 @@ export function createActivityCompanion(opts: CompanionOptions) {
   }
   ipcMain.handle('companion:open', (event, key: unknown) => {
     own(event)
+    if (draft) throw Error('Close the new chat first.')
     opened = target(key)
     activity.recent = opened
     refresh(); win?.setFocusable(true); win?.focus()
   })
-  ipcMain.handle('companion:back', event => { own(event); opened = undefined; refresh() })
+  ipcMain.handle('companion:back', event => { own(event); draft = undefined; opened = undefined; refresh() })
   ipcMain.handle('companion:dismiss', (event,key: unknown) => {
     own(event)
     const item = target(key)
@@ -242,7 +246,17 @@ export function createActivityCompanion(opts: CompanionOptions) {
     opts.open(item.conversationId)
   })
   ipcMain.handle('companion:send', async (event,key: unknown,text: unknown,nonce: unknown) => {
-    own(event); const item = target(key,true)
+    own(event)
+    if (draft && key === draft.chat.key) {
+      const pending = draft
+      const item = await pending.send(text,nonce)
+      if (draft !== pending) return
+      draft = undefined
+      activity.recent = opened = item
+      refresh()
+      return
+    }
+    const item = target(key,true)
     await opts.chat.send(item.key,item.botId,item.conversationId,text,nonce)
     refresh()
   })
@@ -251,11 +265,20 @@ export function createActivityCompanion(opts: CompanionOptions) {
     opts.chat.respond(item.key,item.botId,item.conversationId,id,text)
     refresh()
   })
-  ipcMain.handle('companion:new-chat', event => { own(event); refresh(); if (hasContent()) opts.open(null) })
+  ipcMain.handle('companion:new-chat', event => {
+    own(event)
+    refresh()
+    if (!win?.isVisible() || !hasContent()) return false
+    draft ??= opts.chat.newDraft()
+    if (!draft) return false
+    opened = undefined
+    refresh(); win.setFocusable(true); win.focus()
+    return true
+  })
   ipcMain.handle('companion:open-primary', event => {
     own(event)
     refresh()
-    if (!pinned || !win?.isVisible() || current.snapshot.items.length) return false
+    if (!pinned || !win?.isVisible() || draft || current.snapshot.items.length) return false
     const item = opts.chat.primaryTarget()
     if (!item) return false
     dismissed.delete(item.key)
@@ -266,7 +289,7 @@ export function createActivityCompanion(opts: CompanionOptions) {
   })
   ipcMain.handle('companion:hide', event => {
     own(event)
-    if (pinned && win?.isVisible() && !current.snapshot.items.length) opts.controls.setMode('off')
+    if (pinned && win?.isVisible() && !draft && !current.snapshot.items.length) opts.controls.setMode('off')
   })
   function displaysChanged() { drag=undefined; reposition(); visible() }
   screen.on('display-metrics-changed', displaysChanged)

@@ -44,6 +44,50 @@ describe('detached chat projection and actions', () => {
     expect(service.primaryTarget()).toBeUndefined()
     expect(store.conversations.findDm(fai.id)).toBeUndefined()
   })
+  it('keeps a fresh popup separate from the permanent chat and saves only on send', async () => {
+    const fai = h.bot('fai')
+    const service = companionChat({ ...h.services, runtime:h.runtime })
+    const original = service.primaryTarget()!
+    h.engine.script('fai', api => api.say('Received'))
+    await h.send(original.conversationId, 'Original message')
+    const before = h.transcript(original.conversationId)
+    const draft = service.newDraft()!
+    expect(draft.chat).toMatchObject({ draft: true, messages: [], title: 'fai' })
+    const nonce = 'b8f9e38c-a46c-49c2-83e8-fdeb3c12fe36'
+    await expect(draft.send(' ',nonce)).rejects.toThrow('valid message')
+    await expect(draft.send('Message','bad nonce')).rejects.toThrow('valid message')
+    expect(h.services.store.conversations.list()).toHaveLength(1)
+    const first = draft.send('Start fresh',nonce)
+    await expect(draft.send('Start fresh',nonce)).rejects.toThrow('unavailable')
+    const next = await first
+    await h.runtime.idle()
+    expect(next.conversationId).not.toBe(original.conversationId)
+    expect(service.primaryTarget()).toEqual(original)
+    expect(h.services.store.conversations.get(next.conversationId)).toMatchObject({
+      kind: 'group', botIds: [fai.id], title: 'fai · Chat 1'
+    })
+    expect(h.engine.turns.at(-1)).toMatchObject({ inGroup:true, newTexts:['Start fresh'] })
+    expect(h.transcript(next.conversationId)).toEqual(['you: Start fresh','fai: Received'])
+    await service.send(next.key,fai.id,next.conversationId,'Continue','e819073f-b9d9-4b46-bb31-3fd1b871fba8')
+    await h.runtime.idle()
+    expect(h.transcript(next.conversationId)).toHaveLength(4)
+    const another = await service.newDraft()!.send('New topic','cd5451c9-2c49-4229-91ef-b10f6ce19eda')
+    await h.runtime.idle()
+    expect(h.services.store.conversations.get(another.conversationId)?.title).toBe('fai · Chat 2')
+    expect(h.transcript(another.conversationId)).toEqual(['you: New topic','fai: Received'])
+    expect(h.transcript(original.conversationId)).toEqual(before)
+  })
+  it('blocks popup drafts when notifications are disabled, including after opening', async () => {
+    const service = companionChat({ ...h.services, runtime:h.runtime })
+    expect(service.newDraft()).toBeUndefined()
+    const fai = h.bot('fai')
+    const draft = service.newDraft()!
+    h.services.store.bots.update(fai.id,{notify:false})
+    expect(draft.allowed()).toBe(false)
+    expect(service.newDraft()).toBeUndefined()
+    await expect(draft.send('Stop','b8f9e38c-a46c-49c2-83e8-fdeb3c12fe36')).rejects.toThrow('unavailable')
+    expect(h.services.store.conversations.list()).toHaveLength(0)
+  })
   it('bounds the selected transcript and excludes project, tool, attachment and system content', () => {
     const {bot,dm,service,key,add} = setup()
     for (let i=0;i<22;i++) add('Message '+i)

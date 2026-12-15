@@ -259,10 +259,8 @@ function startServices(): Services {
     reply: notifier.reply,
     devUrl: app.isPackaged ? undefined : process.env['ELECTRON_RENDERER_URL'],
     open: id => {
-      if (id && !all.store.conversations.get(id)) return
-      const win = focusWindow()
-      if (id) win.webContents.send('nav:focus-conversation', { conversationId: id })
-      else win.webContents.send('nav:new-chat', {})
+      if (!all.store.conversations.get(id)) return
+      focusWindow().webContents.send('nav:focus-conversation', { conversationId: id })
     }
   })
   onBusEvent = (channel, payload) => {

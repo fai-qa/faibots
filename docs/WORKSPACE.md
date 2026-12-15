@@ -141,7 +141,9 @@ Choose **View → Show fai on desktop** or find the same control in **Settings �
 - **During activity** is the default. fai appears when a bot works or replies and stays available after the preview fades until you dismiss it.
 - **Off** hides the companion without stopping your bots or changing Windows notifications.
 
-During activity, click fai to read the compact conversation, reply or answer a pending question. **Open full chat** returns to the main workspace and **+** starts a new chat. Dismissing a reply in **Always** leaves the launcher available. To hide message text, turn off **Reply previews on the desktop** in **Settings → Background & routines**. The companion follows your app theme.
+Click **+** to start a fresh chat with fai inside the popup. The first message saves a separate conversation with only fai under **Groups**, leaving the original chat intact. Before sending, **Esc** or **×** cancels the draft without creating a chat.
+
+During activity, click fai to read the compact conversation, reply or answer a pending question. **Open full chat** returns to the main workspace. Dismissing a reply in **Always** leaves the launcher available. To hide message text, turn off **Reply previews on the desktop** in **Settings → Background & routines**. The companion follows your app theme.
 
 ![A completed reply beside the fai character on Windows](media/workspace-companion.png)
 

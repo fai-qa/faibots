@@ -131,10 +131,15 @@ async function desktop() {
           assert(!main.isVisible(),'Changing theme must not open the main chat')
         }
         await capture('fai-working')
-        await panel('document.querySelector(".add").click()')
-        await until(() => run('!!document.querySelector(\'section[aria-label="New chat"]\')'), 'new chat action')
         main.hide()
         await moveCompanion({overlay,main,area,panel,until,profile})
+        await panel('document.querySelector(".add").click()')
+        await until(() => panel(`document.activeElement.matches('[aria-label="New compact chat with fai"] textarea[aria-label="Message fai"]')`), 'plus during Dispatch opens a fresh fai draft')
+        assert(!main.isVisible() && overlay.isFocused(), 'starting a draft keeps the workspace hidden')
+        assert(await panel(`document.activeElement.value === '' && !document.querySelector('.mini-message, .full-chat')`))
+        await panel(`document.querySelector('[aria-label="Back to fai"]').click()`)
+        await until(() => panel(`!document.querySelector('.mini-chat') && !!document.querySelector('[aria-label^="Open Dispatch"]')`), 'Back returns to active Dispatch')
+        assert(!main.isVisible(), 'cancelling a draft keeps the workspace hidden')
         first.done()
         await until(() => panel('document.body.textContent.includes("Waiting for your answer")'), 'held question')
         assert(!(await panel('document.body.textContent')).includes(secretQuestion))
@@ -291,7 +296,7 @@ async function smoke() {
     assert.equal(db.prepare('select status from workflow_runs where name=?').get(quitWorkflow)?.status,'cancelled','Real app quit must settle the queued workflow')
     assert.equal(db.prepare("select json_extract(meta,'$.userQuestion.status') as status from entries where text=?").get(quitQuestion)?.status,'interrupted','Quit must release the held ordinary turn before closing the database')
   } finally { db.close() }
-  console.log(JSON.stringify({status:'passed',profile,window:'fai compact chat',checks:['no passive focus theft','private preload','Ready avatar opens focused compact fai with minimized or hidden workspace','Escape and Back return to Ready without a transcript','hidden main window','compact chat history, keyboard and questions','full-chat permission review','recent launcher and individual group dismissal','mute, preview and reset privacy','light, dark and system match the main chat','queued workflow and pending question settled on quit']}))
+  console.log(JSON.stringify({status:'passed',profile,window:'fai compact chat',checks:['no passive focus theft','private preload','Ready avatar opens focused compact fai with minimized or hidden workspace','Escape and Back return to Ready without a transcript','plus opens a compact draft from Ready and during activity, cancelling creates no chat','hidden main window','compact chat history, keyboard and questions','full-chat permission review','recent launcher and individual group dismissal','mute, preview and reset privacy','light, dark and system match the main chat','queued workflow and pending question settled on quit']}))
 }
 
 if (process.versions.electron) desktop().catch(error => { console.error(error); require('electron').app.exit(1) })

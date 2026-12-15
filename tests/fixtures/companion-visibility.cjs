@@ -50,18 +50,21 @@ async function checkVisibility({ main, popup, profile, restore, getTray }) {
   writeFileSync(join(profile, 'show-fai.png'), await captureRendered(view, 'Show fai settings'))
   writeFileSync(join(profile, 'fai-ready.png'), await captureRendered(launcher.webContents, 'Ready launcher'))
   const companion = launcher.webContents
-  const openReady = async () => {
+  const press = async selector => {
     const point = await panel(`(() => {
-      const r = document.querySelector('.activity .fai-avatar').getBoundingClientRect()
+      const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect()
       return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }
     })()`)
     companion.sendInputEvent({ type: 'mouseMove', ...point })
     companion.sendInputEvent({ type: 'mouseDown', ...point, button: 'left', clickCount: 1 })
     companion.sendInputEvent({ type: 'mouseUp', ...point, button: 'left', clickCount: 1 })
+  }
+  const openReady = async () => {
+    await press('.activity .fai-avatar')
     await until(() => launcher.isFocused() && panel(`document.activeElement.matches(
       '[aria-label="Compact chat with fai"] textarea[aria-label="Message fai"]'
     )`), 'clicking the Ready avatar focuses the compact fai composer')
-    assert(await panel('!!document.querySelector(".full-chat") && !!document.querySelector(\'[aria-label="New chat in full app"]\')'))
+    assert(await panel(`!!document.querySelector('.full-chat') && !!document.querySelector('[aria-label="New chat in popup"]:enabled')`))
   }
   const backToReady = async () => {
     await until(() => panel('document.querySelector(".status")?.textContent === "Ready" && !document.querySelector(".mini-chat")'), 'back to Ready')
@@ -78,10 +81,30 @@ async function checkVisibility({ main, popup, profile, restore, getTray }) {
   writeFileSync(join(profile, 'fai-ready-chat.png'), await captureRendered(companion, 'Ready compact fai chat'))
   await companion.insertText('A local draft for fai')
   await until(() => panel('document.activeElement.value === "A local draft for fai"'), 'typing in compact fai')
+  await until(() => panel('document.querySelector(".add").disabled'), 'plus protects an unfinished reply')
   companion.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' })
   companion.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' })
   await backToReady()
   assert(main.isMinimized(), 'typing and Escape leave the workspace minimized')
+  const threadIds = async () => (await invoke('conv:list')).map(chat => chat.id).sort()
+  const existing = await threadIds()
+  await until(() => panel('!document.querySelector(".add").disabled'), 'plus available after discarding draft')
+  await press('[aria-label="New chat in popup"]')
+  await until(() => launcher.isFocused() && panel(`document.activeElement.matches(
+    '[aria-label="New compact chat with fai"] textarea[aria-label="Message fai"]'
+  )`), 'plus focuses a new compact fai draft')
+  assert(main.isMinimized(), 'starting a draft leaves the workspace minimized')
+  assert(await panel(`document.activeElement.value === '' && !document.querySelector('.mini-message, .full-chat') &&
+    document.querySelector('[aria-label="New chat in popup"]').disabled`), 'blank draft has no history or full chat shortcut and disables plus')
+  writeFileSync(join(profile, 'fai-new-chat.png'), await captureRendered(companion, 'Fresh compact fai draft'))
+  await companion.insertText('Discard this new chat without sending')
+  await until(() => panel('document.activeElement.value === "Discard this new chat without sending"'), 'typing in a new compact draft')
+  assert.deepEqual(await threadIds(), existing, 'typing a draft creates no conversation')
+  companion.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' })
+  companion.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' })
+  await backToReady()
+  assert(main.isMinimized(), 'Escape cancels the draft without opening the workspace')
+  assert.deepEqual(await threadIds(), existing, 'cancelling a draft leaves no conversation behind')
   main.restore()
   await until(() => !main.isMinimized(), 'restore workspace before testing the hidden state')
   main.hide()

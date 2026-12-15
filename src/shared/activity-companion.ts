@@ -30,6 +30,7 @@ export interface CompanionMessage {
   question?: { id: string; options: string[]; status: 'pending' | 'answered' | 'dismissed' | 'interrupted' }
 }
 export interface CompanionChat {
+  draft?: true
   key: string
   title: string
   messages: CompanionMessage[]
@@ -45,7 +46,7 @@ export interface CompanionBridge {
   full(key: string): Promise<void>
   send(key: string, text: string, nonce: string): Promise<void>
   respond(key: string, questionId: string, text: string | null): Promise<void>
-  newChat(): Promise<void>
+  newChat(): Promise<boolean>
   openPrimary(): Promise<boolean>
   hide(): Promise<void>
 }

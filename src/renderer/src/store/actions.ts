@@ -99,7 +99,6 @@ function subscribeToEvents(): void {
   })
   on('providers:changed', () => void refreshProviders())
   on('nav:focus-conversation', ({ conversationId }) => navigate({ kind: 'conversation', id: conversationId }))
-  on('nav:new-chat', () => navigate({ kind: 'new-chat' }))
 }
 
 function bump(key: 'skills' | 'mcp'): void {
