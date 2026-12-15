@@ -137,7 +137,7 @@ The Windows companion shows fai and the current activity at the screen edge. Dra
 
 Choose **View → Show fai on desktop** or find the same control in **Settings → Background & routines**. You can also right-click the floating icon or use the faibots tray menu when enabled.
 
-- **Always** keeps fai at the screen edge while faibots runs, even when minimized. When fai says **Ready**, click the character to return to your workspace or **×** to turn it off.
+- **Always** keeps fai at the screen edge while faibots runs, even when minimized. When fai says **Ready**, click the character to open a compact chat with fai. Press **Esc** to collapse it or choose **Open full chat** to open the main window. Use **×** on the Ready launcher to turn it off.
 - **During activity** is the default. fai appears when a bot works or replies and stays available after the preview fades until you dismiss it.
 - **Off** hides the companion without stopping your bots or changing Windows notifications.
 

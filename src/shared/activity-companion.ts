@@ -46,6 +46,6 @@ export interface CompanionBridge {
   send(key: string, text: string, nonce: string): Promise<void>
   respond(key: string, questionId: string, text: string | null): Promise<void>
   newChat(): Promise<void>
-  showWorkspace(): Promise<void>
+  openPrimary(): Promise<boolean>
   hide(): Promise<void>
 }

@@ -23,8 +23,10 @@ async function checkVisibility({ main, popup, profile, restore, getTray }) {
     const panel = code => launcher.webContents.executeJavaScript(code)
     await until(() => panel('document.querySelector(".status")?.textContent === "Ready"'), 'idle fai')
     assert(!launcher.isFocused())
-    assert.deepEqual((await panel('window.faiCompanion.state()')).items, [])
-    assert(await panel('window.faiCompanion.open("idle").then(()=>false,()=>true)'), 'idle has no chat access')
+    const state = await panel('window.faiCompanion.state()')
+    assert.deepEqual(state.items, [])
+    assert.equal(state.chat, undefined, 'idle never includes a transcript')
+    assert(await panel('window.faiCompanion.open("idle").then(()=>false,()=>true)'), 'idle is not a valid chat key')
     return { launcher, panel }
   }
   if (restore) {
@@ -47,11 +49,49 @@ async function checkVisibility({ main, popup, profile, restore, getTray }) {
   const { launcher, panel } = await ready()
   writeFileSync(join(profile, 'show-fai.png'), await captureRendered(view, 'Show fai settings'))
   writeFileSync(join(profile, 'fai-ready.png'), await captureRendered(launcher.webContents, 'Ready launcher'))
+  const companion = launcher.webContents
+  const openReady = async () => {
+    const point = await panel(`(() => {
+      const r = document.querySelector('.activity .fai-avatar').getBoundingClientRect()
+      return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }
+    })()`)
+    companion.sendInputEvent({ type: 'mouseMove', ...point })
+    companion.sendInputEvent({ type: 'mouseDown', ...point, button: 'left', clickCount: 1 })
+    companion.sendInputEvent({ type: 'mouseUp', ...point, button: 'left', clickCount: 1 })
+    await until(() => launcher.isFocused() && panel(`document.activeElement.matches(
+      '[aria-label="Compact chat with fai"] textarea[aria-label="Message fai"]'
+    )`), 'clicking the Ready avatar focuses the compact fai composer')
+    assert(await panel('!!document.querySelector(".full-chat") && !!document.querySelector(\'[aria-label="New chat in full app"]\')'))
+  }
+  const backToReady = async () => {
+    await until(() => panel('document.querySelector(".status")?.textContent === "Ready" && !document.querySelector(".mini-chat")'), 'back to Ready')
+    const state = await panel('window.faiCompanion.state()')
+    assert.equal(state.chat, undefined, 'closing compact chat removes its transcript')
+    assert.deepEqual(state.items, [], 'opening fai alone does not create an activity preview')
+    assert.equal(launcher.getBounds().height, 144)
+  }
   main.minimize()
   await until(() => main.isMinimized(), 'main minimized')
   assert(launcher.isVisible())
-  await panel('document.querySelector(".activity").click()')
-  await until(() => main.isVisible() && !main.isMinimized(), 'idle click restores minimized window')
+  await openReady()
+  assert(main.isMinimized(), 'opening compact fai must leave the workspace minimized')
+  writeFileSync(join(profile, 'fai-ready-chat.png'), await captureRendered(companion, 'Ready compact fai chat'))
+  await companion.insertText('A local draft for fai')
+  await until(() => panel('document.activeElement.value === "A local draft for fai"'), 'typing in compact fai')
+  companion.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' })
+  companion.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' })
+  await backToReady()
+  assert(main.isMinimized(), 'typing and Escape leave the workspace minimized')
+  main.restore()
+  await until(() => !main.isMinimized(), 'restore workspace before testing the hidden state')
+  main.hide()
+  await openReady()
+  assert(!main.isVisible(), 'opening compact fai must leave the hidden workspace hidden')
+  await panel(`document.querySelector('[aria-label="Back to fai"]').click()`)
+  await backToReady()
+  assert(!main.isVisible())
+  main.show()
+  main.focus()
   await selected('Always') // No navigation away from the current page.
   await panel(`document.querySelector('[aria-label="Hide fai on desktop"]').click()`)
   await selected('Off')

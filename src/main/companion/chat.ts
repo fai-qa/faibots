@@ -2,6 +2,7 @@ import type { CompanionChat, CompanionMessage } from '@shared/activity-companion
 import { MAX_QUESTION_ANSWER } from '@shared/user-questions'
 import type { Services } from '../contracts'
 import { isProjectHistory } from '../agent/history'
+import { MAIN_BOT_NAME } from '../store/bots'
 
 const MAX_MESSAGES = 18
 const MAX_EXCERPT = 1600
@@ -44,6 +45,14 @@ export function companionChat(services: Pick<Services, 'store' | 'secrets' | 'ru
   }
   return {
     available, read,
+    primaryTarget() {
+      // Resolve the permanent fai DM only on a Ready click, never from the last active chat.
+      const bot = store.bots.list().find(b => b.isPrimary && b.name === MAIN_BOT_NAME)
+      if (!bot?.notify || !store.settings.get().notifications.enabled) return
+      const dm = services.runtime.openDm(bot.id)
+      if (dm.kind !== 'dm' || dm.botIds.length !== 1 || dm.botIds[0] !== bot.id) return
+      return { key: JSON.stringify([bot.id, dm.id]), botId: bot.id, conversationId: dm.id }
+    },
     hasEntries(conversationId: string) {
       return store.entries.page(conversationId,{ limit: 1 }).entries.length > 0
     },

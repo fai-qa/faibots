@@ -1,7 +1,7 @@
 // Real Windows companion, production main/preloads/renderer and loopback model in a disposable profile.
 const assert = require('node:assert/strict')
 const { useProfile, finishSmoke, runElectron } = require('./fixtures/windows-electron.cjs')
-const { mkdtempSync, readFileSync, writeFileSync } = require('node:fs')
+const { mkdtempSync, readFileSync, statSync, writeFileSync } = require('node:fs')
 const { tmpdir } = require('node:os')
 const { dirname, join, resolve } = require('node:path')
 const { setTimeout: delay } = require('node:timers/promises')
@@ -10,7 +10,8 @@ const { startFixture } = require('./fixtures/desktop-metrics-model.cjs')
 const { moveCompanion } = require('./fixtures/companion-dock.cjs')
 const { observeTray, checkVisibility } = require('./fixtures/companion-visibility.cjs')
 const { captureRendered } = require('./fixtures/windows-renderer.cjs')
-const root = resolve(__dirname, '..')
+const archive = process.env.FAIBOTS_SMOKE_ASAR
+const root = resolve(archive || join(__dirname, '..'))
 const result = 'Done. The weekly delivery summary is ready for your team.'
 const quitWorkflow = 'Queued workflow at quit'
 const quitQuestion = 'Which dispatch shift should I use before quitting?'
@@ -96,7 +97,7 @@ async function desktop() {
         assert.equal(bounds.x + bounds.width, area.x + area.width)
         assert(await panel('Math.abs(document.querySelector(".pill").getBoundingClientRect().right-innerWidth)<1'),'visible capsule is flush right')
         assert.equal(bounds.y, area.y + Math.floor((area.height - bounds.height)/2))
-        assert(await panel('!window.faibots && !window.require && Object.keys(window.faiCompanion).sort().join() === "back,dismiss,full,hide,move,newChat,open,respond,send,showWorkspace,state,subscribe"'))
+        assert(await panel('!window.faibots && !window.require && Object.keys(window.faiCompanion).sort().join() === "back,dismiss,full,hide,move,newChat,open,openPrimary,respond,send,state,subscribe"'))
         assert(await panel('!!document.querySelector(\'.fai-avatar[aria-label="fai"] .fai-avatar__vector\')'))
         assert(await panel('!!document.querySelector(\'[aria-label^="Open Dispatch"]\')'))
         assert(await run('window.faibots.invoke("companion:new-chat").then(()=>false,()=>true)'))
@@ -279,6 +280,7 @@ async function desktop() {
 }
 
 async function smoke() {
+  if (archive) assert(archive.endsWith('.asar') && statSync(archive).isFile(), 'Expected a packaged application archive')
   const profile = mkdtempSync(join(tmpdir(),'faibots-companion-smoke-'))
   for (const flags of [[], ['--verify-dock']]) {
     await runElectron(__filename, profile, [...flags, profile], { stage: flags.length ? 'restore' : 'initial', timeout: 95_000 })
@@ -289,7 +291,7 @@ async function smoke() {
     assert.equal(db.prepare('select status from workflow_runs where name=?').get(quitWorkflow)?.status,'cancelled','Real app quit must settle the queued workflow')
     assert.equal(db.prepare("select json_extract(meta,'$.userQuestion.status') as status from entries where text=?").get(quitQuestion)?.status,'interrupted','Quit must release the held ordinary turn before closing the database')
   } finally { db.close() }
-  console.log(JSON.stringify({status:'passed',profile,window:'fai compact chat',checks:['no passive focus theft','private preload','hidden main window','compact chat history, keyboard and questions','full-chat permission review','recent launcher and individual group dismissal','mute, preview and reset privacy','light, dark and system match the main chat','queued workflow and pending question settled on quit']}))
+  console.log(JSON.stringify({status:'passed',profile,window:'fai compact chat',checks:['no passive focus theft','private preload','Ready avatar opens focused compact fai with minimized or hidden workspace','Escape and Back return to Ready without a transcript','hidden main window','compact chat history, keyboard and questions','full-chat permission review','recent launcher and individual group dismissal','mute, preview and reset privacy','light, dark and system match the main chat','queued workflow and pending question settled on quit']}))
 }
 
 if (process.versions.electron) desktop().catch(error => { console.error(error); require('electron').app.exit(1) })

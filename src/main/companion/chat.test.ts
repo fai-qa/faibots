@@ -19,6 +19,31 @@ describe('detached chat projection and actions', () => {
     })
     return {bot,dm,service,key,add}
   }
+  it('opens only the permanent fai DM from Ready and reuses it after other chats', async () => {
+    const fai = h.bot('fai')
+    const service = companionChat({ ...h.services, runtime:h.runtime })
+    const target = service.primaryTarget()!
+    const dm = h.services.store.conversations.findDm(fai.id)!
+    expect(target).toEqual({key: JSON.stringify([fai.id,dm.id]), botId:fai.id, conversationId:dm.id})
+    h.runtime.openDm(h.bot('Specialist').id)
+    expect(service.primaryTarget()).toEqual(target)
+    expect(service.read(target.key,fai.id,dm.id)).toMatchObject({title:'fai',messages:[]})
+    expect(h.engine.turns).toHaveLength(0)
+    await service.send(target.key,fai.id,dm.id,'Hello fai','8c8f47c5-a499-4dd7-a3fc-49fab101abda')
+    expect(h.transcript(dm.id)[0]).toBe('you: Hello fai')
+  })
+  it('does not substitute a specialist or open a muted chat from Ready', () => {
+    const {service} = setup()
+    expect(service.primaryTarget()).toBeUndefined()
+    const fai = h.bot('fai', {isPrimary:true})
+    const {store} = h.services
+    store.bots.update(fai.id,{notify:false})
+    expect(service.primaryTarget()).toBeUndefined()
+    store.bots.update(fai.id,{notify:true})
+    store.settings.update({notifications:{...store.settings.get().notifications, enabled:false}})
+    expect(service.primaryTarget()).toBeUndefined()
+    expect(store.conversations.findDm(fai.id)).toBeUndefined()
+  })
   it('bounds the selected transcript and excludes project, tool, attachment and system content', () => {
     const {bot,dm,service,key,add} = setup()
     for (let i=0;i<22;i++) add('Message '+i)

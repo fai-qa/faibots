@@ -254,7 +254,6 @@ function startServices(): Services {
   const controls = companionControls(all.store.settings)
   if (process.platform === 'win32') companion = createActivityCompanion({
     controls,
-    showWorkspace: () => void focusWindow(),
     chat: companionChat(all),
     main: () => mainWindow, live: () => all.runtime.liveStates(), name: id => all.store.bots.get(id)?.name,
     reply: notifier.reply,

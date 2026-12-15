@@ -36,7 +36,7 @@ export function BackgroundSection() {
             <div>
               <div className="text-ui font-medium text-fg">{COMPANION_LABEL}</div>
               <p className="mt-0.5 text-[12.5px] text-fg-3" aria-live="polite">
-                {mode === 'always' ? 'Keep fai at the screen edge, even when faibots is minimized. Click fai to return to the app or open an active chat.'
+                {mode === 'always' ? 'Click fai to open a compact chat at the screen edge, even when faibots is minimized.'
                   : mode === 'auto' ? 'fai appears when a bot works or replies. Click to chat, or dismiss the reply when you’re done.'
                   : 'The floating icon is hidden. Your bots and desktop notifications keep their own settings.'}
               </p>

@@ -11,7 +11,6 @@ import type { CompanionChatService } from './chat'
 
 interface CompanionOptions {
   controls: CompanionControls
-  showWorkspace: () => void
   chat: CompanionChatService
   main: () => BrowserWindow | null
   live: () => BotLiveState[]
@@ -253,9 +252,17 @@ export function createActivityCompanion(opts: CompanionOptions) {
     refresh()
   })
   ipcMain.handle('companion:new-chat', event => { own(event); refresh(); if (hasContent()) opts.open(null) })
-  ipcMain.handle('companion:workspace', event => {
+  ipcMain.handle('companion:open-primary', event => {
     own(event)
-    if (pinned && win?.isVisible()) opts.showWorkspace()
+    refresh()
+    if (!pinned || !win?.isVisible() || current.snapshot.items.length) return false
+    const item = opts.chat.primaryTarget()
+    if (!item) return false
+    dismissed.delete(item.key)
+    // Leave activity.recent alone so closing an idle chat restores the Ready launcher.
+    opened = item
+    refresh(); win.setFocusable(true); win.focus()
+    return true
   })
   ipcMain.handle('companion:hide', event => {
     own(event)
@@ -320,7 +327,7 @@ export function createActivityCompanion(opts: CompanionOptions) {
     destroyWindow,
     dispose() {
       disposed = true; clearTimeout(timer); clearTimeout(expiryTimer); destroyWindow()
-      for (const name of ['state','move','open','back','dismiss','full','send','respond','new-chat','workspace','hide']) ipcMain.removeHandler('companion:'+name)
+      for (const name of ['state','move','open','back','dismiss','full','send','respond','new-chat','open-primary','hide']) ipcMain.removeHandler('companion:'+name)
       screen.removeListener('display-metrics-changed', displaysChanged)
       screen.removeListener('display-removed', displaysChanged)
       screen.removeListener('display-added', displaysChanged)

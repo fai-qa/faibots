@@ -17,6 +17,12 @@ function Companion() {
   const [snapshot, update] = useState<CompanionSnapshot>({ items: [] })
   useTheme(snapshot.theme ?? 'system')
   const [chosen, choose] = useState('')
+  const [blocked, setBlocked] = useState(false)
+  useEffect(() => {
+    if (!blocked) return
+    const timer = setTimeout(() => setBlocked(false), 4000)
+    return () => clearTimeout(timer)
+  }, [blocked])
   const launcher = useRef<HTMLButtonElement>(null)
   const drag = useDockDrag(api)
   const previouslyOpen = useRef(false)
@@ -33,12 +39,19 @@ function Companion() {
   }, [])
   const item = snapshot.items.find(i => i.key === (snapshot.chat?.key ?? chosen)) ?? snapshot.items[0]
   if ((!item && !snapshot.pinned) || !api) return null
-  const label = item ? phaseLabel[item.phase] : 'Ready'
-  const open = () => { void (snapshot.chat ? api.back() : item ? api.open(item.key) : api.showWorkspace()).catch(() => {}) }
+  const label = item ? phaseLabel[item.phase] : blocked ? 'Try again' : 'Ready'
+  const open = () => {
+    if (!item) {
+      void api.openPrimary().then(ok => setBlocked(!ok)).catch(() => setBlocked(true))
+      return
+    }
+    void (snapshot.chat ? api.back() : api.open(item.key)).catch(() => {})
+  }
   const advance = () => { if (item) choose(snapshot.items[(snapshot.items.indexOf(item) + 1) % snapshot.items.length]!.key) }
   const wide = snapshot.items.some(i => i.detail || i.phase === 'finished')
   const description = item?.detail ?? item?.preview ?? (item?.phase === 'finished' ? 'Reply ready' : label)
-  const action = snapshot.chat ? 'Back to fai launcher' : item ? `Open ${item.name}'s chat, ${label.toLowerCase()}` : 'Open faibots'
+  const action = snapshot.chat ? 'Back to fai launcher' : item ? `Open ${item.name}'s chat, ${label.toLowerCase()}`
+    : blocked ? 'Compact chat unavailable. Try again or check notifications for fai.' : 'Open compact chat with fai'
   const dismissLabel = snapshot.pinned ? 'Dismiss activity' : 'Dismiss companion'
   return <main aria-label="fai activity companion" data-edge={snapshot.dock?.side ?? 'right'} className={wide ? 'expanded' : undefined}>
     {snapshot.chat && <MiniChat key={snapshot.chat.key} chat={snapshot.chat} api={api} dismissLabel={dismissLabel}/>}
@@ -50,7 +63,7 @@ function Companion() {
     <button ref={launcher} className="activity" {...drag.handlers} onClick={e=>{if (!drag.ignoreClick(e.detail)) open()}}
       aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown Alt+Home"
       aria-description="Drag to move fai. Alt and arrow keys move it between edges or up and down. Alt and Home centers its height."
-      aria-expanded={item ? !!snapshot.chat : undefined} aria-label={action}
+      aria-expanded={!!snapshot.chat} aria-label={action}
       title={`${action}\nDrag or use Alt + arrows to move\nRight-click to change when fai appears`}>
       <FaiAvatar size={44} state={!item || item.phase === 'finished' || item.phase === 'recent' ? 'idle' : item.phase} title="fai" />
       <span className="identity">fai</span>
