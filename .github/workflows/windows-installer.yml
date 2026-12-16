@@ -167,6 +167,9 @@ jobs:
           - previous: '1.3.1'
             check-name: upgrade-from-1-3-1
             digest: 267b91a395f558c9873592d1e82815b6fe2933312ca9171e156ed6576563bcf8
+          - previous: '1.3.2'
+            check-name: upgrade-from-1-3-2
+            digest: a556c7087e32694f5f5e316c6f95b2da938ab7659b17724cc065a22c921976fc
     permissions:
       contents: read
       actions: read
