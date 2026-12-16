@@ -56,9 +56,18 @@ function combineDenials(entries: Entry[]): Entry[] {
     if (call?.status === 'denied' && decision?.kind === 'approval' && approval?.status === 'resolved' &&
         approval.decision === 'deny' && approval.toolName === call.toolName && approval.summary.trim() &&
         sameInput(approval.input, call.input)) {
-      rows.push({ ...entry, toolCall: { ...call, title: plainApprovalSummary(approval.summary) } })
-      i++
-    } else rows.push(entry)
+      // External engines can emit a batch of calls before any decisions arrive.
+      // There is no shared call ID on an approval. Never guess between duplicates.
+      const ambiguous = entries.some(other =>
+        (other !== entry && other.toolCall?.toolName === call.toolName && sameInput(other.toolCall.input, call.input)) ||
+        (other !== decision && other.approval?.toolName === call.toolName && sameInput(other.approval.input, call.input)))
+      if (!ambiguous) {
+        rows.push({ ...entry, toolCall: { ...call, title: plainApprovalSummary(approval.summary) } })
+        i++
+        continue
+      }
+    }
+    rows.push(entry)
   }
   return rows
 }

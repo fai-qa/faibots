@@ -482,6 +482,24 @@ describe('trail and approval are one unit', () => {
     } finally { await view.close() }
   })
 
+  it('keeps decisions separate when parallel calls have indistinguishable inputs', async () => {
+    const input = { command: 'npm test' }
+    const left = toolEntry('a', 'Testing the first change', 'shell', 'denied', input)
+    const right = toolEntry('b', 'Testing the second change', 'shell', 'denied', { ...input })
+    const denial = pendingApproval('one', 'Review the first change', input)
+    denial.approval = { ...denial.approval!, status: 'resolved', decision: 'deny' }
+    const second = pendingApproval('two', 'Review the second change', input)
+    second.approval = { ...second.approval!, status: 'resolved', decision: 'deny' }
+    const view = await mountTurn([left, right, denial, second], 'Test both changes')
+    try {
+      const titles = [...view.host.querySelectorAll('.ui-atrc__title')].map(node => node.textContent)
+      expect(titles).toEqual(['Testing the first change', 'Testing the second change'])
+      expect(view.host.textContent).toContain('Review the first change')
+      expect(view.host.textContent).toContain('Review the second change')
+      expect(view.host.textContent?.match(/Denied/g)).toHaveLength(2)
+    } finally { await view.close() }
+  })
+
   it('retains an unrelated decision beside an independently blocked call', async () => {
     const tool = toolEntry('tool', 'Running a command', 'shell', 'denied', { command: 'npm run', args: ['test', 'build'] })
     const other = pendingApproval('other', 'Run the build', { command: 'npm run', args: ['build', 'test'] })
