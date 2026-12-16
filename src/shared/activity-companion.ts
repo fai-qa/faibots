@@ -12,6 +12,8 @@ export interface CompanionItem {
 }
 export interface CompanionSnapshot {
   items: CompanionItem[]
+  /** A pinned launcher is never a chat target. */
+  pinned?: boolean
   dock?: CompanionDockView
   theme?: AppSettings['theme']
   chat?: CompanionChat
@@ -28,6 +30,7 @@ export interface CompanionMessage {
   question?: { id: string; options: string[]; status: 'pending' | 'answered' | 'dismissed' | 'interrupted' }
 }
 export interface CompanionChat {
+  draft?: true
   key: string
   title: string
   messages: CompanionMessage[]
@@ -43,5 +46,7 @@ export interface CompanionBridge {
   full(key: string): Promise<void>
   send(key: string, text: string, nonce: string): Promise<void>
   respond(key: string, questionId: string, text: string | null): Promise<void>
-  newChat(): Promise<void>
+  newChat(): Promise<boolean>
+  openPrimary(): Promise<boolean>
+  hide(): Promise<void>
 }

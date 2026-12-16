@@ -1,9 +1,10 @@
-// The runtime: who speaks when (ARCHITECTURE §5). Plain code decides, no model does:
+// See docs/ARCHITECTURE.md#routing. The runtime enforces participation and budgets.
+// Only the optional first-round router asks a model to suggest group recipients.
 //
 //   dm        every user message gives the bot one turn.
 //   group     every user message starts a cascade of rounds. Round 1: @mentioned bots must answer;
 //             @everyone/@all addresses all members; nobody addressed -> the group policy (open:
-//             everyone may answer or pass; mentions: the primary bot answers; router: a cheap
+//             everyone may answer or pass; mentions: the primary bot answers; router: a direct
 //             model call picks). Later rounds offer the bots' new posts to the other members
 //             (mentioned bots must answer; in open policy the rest may answer or pass). At most
 //             maxRounds rounds and maxBotPosts bot posts; the last round is "winding down";

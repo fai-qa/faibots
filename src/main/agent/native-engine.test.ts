@@ -226,6 +226,42 @@ describe('native engine', () => {
     expect(first.role === 'user' && first.content[0]).toMatchObject({ text: expect.stringContaining(adapter.summary) })
   })
 
+  it('passes the last 12 messages intact to the adapter after compacting a 48-message bilingual chat', async () => {
+    setup()
+    const bot = h.bot('Keeper')
+    const dm = h.runtime.openDm(bot.id)
+    modelInfo = { id: 'test-model', label: 'Test', supportsTools: true, contextWindow: 64_000 }
+    // Cross the real default 70% threshold while leaving the older 36 messages within the summary input cap.
+    const lines = Array.from({ length: 47 }, (_, i) => `[item-${i}] ${'لا ترسل المسودة. Draft only. '.repeat(120)}#${i}`)
+    for (const [i, text] of lines.entries()) {
+      h.services.store.entries.append({
+        conversationId: dm.id, kind: 'message',
+        author: i % 2 ? { kind: 'user' } : { kind: 'bot', botId: bot.id },
+        text, mentions: [], mentionsEveryone: false, attachments: [], isStreaming: false
+      })
+    }
+    const final = 'راجع الأرقام. Keep the draft private.'
+    adapter.push(say('Understood.'))
+    await h.send(dm.id, final)
+    expect(adapter.completes).toHaveLength(1)
+    expect(adapter.completes[0]!.prompt).toContain(lines[35])
+    expect(adapter.completes[0]!.prompt).not.toContain('[item-36]')
+    expect(h.services.store.botContext.get(dm.id, bot.id).summarizedUpToSeq).toBe(36)
+    const messages = adapter.specs[0]!.messages
+    const tail = [...lines.slice(36), final]
+    expect(messages).toHaveLength(1 + tail.length)
+    for (const [i, text] of tail.entries()) {
+      const message = messages[i + 1]!
+      if (i % 2) {
+        expect(message.role === 'user' && message.content[0]).toEqual({ type: 'text', text: '[Alex] ' + text })
+      } else {
+        expect(message).toEqual({ role: 'assistant', text })
+      }
+    }
+    // The compacted prompt is separate from the persistent transcript.
+    expect(entriesOf(dm.id).filter(e => e.kind === 'message').map(e => e.text)).toEqual([...lines, final, 'Understood.'])
+  })
+
   it('never advances past messages the summary did not include, and later compactions cover them', async () => {
     setup()
     const bot = h.bot('Keeper')

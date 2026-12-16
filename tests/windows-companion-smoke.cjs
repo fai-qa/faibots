@@ -1,15 +1,17 @@
 // Real Windows companion, production main/preloads/renderer and loopback model in a disposable profile.
 const assert = require('node:assert/strict')
 const { useProfile, finishSmoke, runElectron } = require('./fixtures/windows-electron.cjs')
-const { mkdtempSync, readFileSync, writeFileSync } = require('node:fs')
+const { mkdtempSync, readFileSync, statSync, writeFileSync } = require('node:fs')
 const { tmpdir } = require('node:os')
 const { dirname, join, resolve } = require('node:path')
 const { setTimeout: delay } = require('node:timers/promises')
 const { pathToFileURL } = require('node:url')
 const { startFixture } = require('./fixtures/desktop-metrics-model.cjs')
 const { moveCompanion } = require('./fixtures/companion-dock.cjs')
+const { observeTray, checkVisibility } = require('./fixtures/companion-visibility.cjs')
 const { captureRendered } = require('./fixtures/windows-renderer.cjs')
-const root = resolve(__dirname, '..')
+const archive = process.env.FAIBOTS_SMOKE_ASAR
+const root = resolve(archive || join(__dirname, '..'))
 const result = 'Done. The weekly delivery summary is ready for your team.'
 const quitWorkflow = 'Queued workflow at quit'
 const quitQuestion = 'Which dispatch shift should I use before quitting?'
@@ -26,12 +28,13 @@ async function until(check, label) {
 }
 
 async function desktop() {
-  const { app, BrowserWindow, nativeTheme, Notification, screen, shell } = require('electron')
+  const { app, BrowserWindow, nativeTheme, Notification, screen, shell, Tray } = require('electron')
   const profile = process.argv.at(-1)
   const restore = process.argv.includes('--verify-dock')
   assert.equal(dirname(resolve(profile)), resolve(tmpdir()))
   assert(profile.startsWith(join(tmpdir(), 'faibots-companion-smoke-')) && process.argv.includes('--user-data-dir=' + profile))
   useProfile(app, profile)
+  const getTray = observeTray(Tray)
   app.setAsDefaultProtocolClient = () => { throw Error('Unexpected protocol registration') }
   shell.openExternal = async () => { throw Error('Unexpected external action') }
   // Exercise the dispatch path even on runners with toasts disabled. Inspect
@@ -64,12 +67,9 @@ async function desktop() {
     view.once('did-finish-load', async () => {
       try {
         await until(() => run('Boolean(document.querySelector(\'textarea[aria-label="Message fai"]\'))'), 'initial chat')
+        await checkVisibility({ main, popup, profile, restore, getTray })
         await invoke('settings:update', { notifications: { enabled: true, sound: false } })
         const provider = await invoke('providers:save', {kind:'openai-compatible',label:'Local demo',baseUrl:url,defaultModelId:'local-measure',enabled:true})
-        if (restore) {
-          const settings=await invoke('settings:get')
-          await invoke('settings:update',{background:{...settings.background,activityCompanion:true}})
-        }
         const specialist = await invoke('bots:create', {name:restore?'Dock check':'Dispatch', model:{providerId:provider.id,modelId:'local-measure'}})
         const chat = await invoke('conv:open-dm', {botId:specialist.id})
         const send = nonce => invoke('conv:send', {conversationId:chat.id,text:'Prepare a delivery note for this week.',mentions:[],mentionsEveryone:false,attachmentPaths:[],clientNonce:nonce})
@@ -97,7 +97,7 @@ async function desktop() {
         assert.equal(bounds.x + bounds.width, area.x + area.width)
         assert(await panel('Math.abs(document.querySelector(".pill").getBoundingClientRect().right-innerWidth)<1'),'visible capsule is flush right')
         assert.equal(bounds.y, area.y + Math.floor((area.height - bounds.height)/2))
-        assert(await panel('!window.faibots && !window.require && Object.keys(window.faiCompanion).sort().join() === "back,dismiss,full,move,newChat,open,respond,send,state,subscribe"'))
+        assert(await panel('!window.faibots && !window.require && Object.keys(window.faiCompanion).sort().join() === "back,dismiss,full,hide,move,newChat,open,openPrimary,respond,send,state,subscribe"'))
         assert(await panel('!!document.querySelector(\'.fai-avatar[aria-label="fai"] .fai-avatar__vector\')'))
         assert(await panel('!!document.querySelector(\'[aria-label^="Open Dispatch"]\')'))
         assert(await run('window.faibots.invoke("companion:new-chat").then(()=>false,()=>true)'))
@@ -131,10 +131,15 @@ async function desktop() {
           assert(!main.isVisible(),'Changing theme must not open the main chat')
         }
         await capture('fai-working')
-        await panel('document.querySelector(".add").click()')
-        await until(() => run('!!document.querySelector(\'section[aria-label="New chat"]\')'), 'new chat action')
         main.hide()
         await moveCompanion({overlay,main,area,panel,until,profile})
+        await panel('document.querySelector(".add").click()')
+        await until(() => panel(`document.activeElement.matches('[aria-label="New compact chat with fai"] textarea[aria-label="Message fai"]')`), 'plus during Dispatch opens a fresh fai draft')
+        assert(!main.isVisible() && overlay.isFocused(), 'starting a draft keeps the workspace hidden')
+        assert(await panel(`document.activeElement.value === '' && !document.querySelector('.mini-message, .full-chat')`))
+        await panel(`document.querySelector('[aria-label="Back to fai"]').click()`)
+        await until(() => panel(`!document.querySelector('.mini-chat') && !!document.querySelector('[aria-label^="Open Dispatch"]')`), 'Back returns to active Dispatch')
+        assert(!main.isVisible(), 'cancelling a draft keeps the workspace hidden')
         first.done()
         await until(() => panel('document.body.textContent.includes("Waiting for your answer")'), 'held question')
         assert(!(await panel('document.body.textContent')).includes(secretQuestion))
@@ -232,7 +237,16 @@ async function desktop() {
         await until(()=>panel('document.querySelector(".excerpt")?.textContent === '+JSON.stringify(oldReceipt)),'new reply preview before reset')
         await panel('document.querySelector(".activity").click()')
         await until(()=>panel('document.querySelector(".mini-log")?.textContent.includes('+JSON.stringify(oldReceipt)+')'),'open transcript before reset')
+        await invoke('settings:update',{background:{companionPinned:true}})
+        for (let i=0;i<5;i++) await panel('window.faiCompanion.move({type:"up"})')
+        await until(async()=> (await panel('window.faiCompanion.state()')).items[0]?.phase === 'recent', 'compact chat after expiry')
         await invoke('conv:reset',{conversationId:chat.id})
+        await until(()=>panel('document.querySelector(".status")?.textContent === "Ready" && !document.querySelector(".mini-chat")'),'pinned launcher after reset')
+        assert.equal(overlay.getBounds().height,144)
+        assert(await panel('document.querySelector(".pill").getBoundingClientRect().top >= 0 && !document.body.textContent.includes('+JSON.stringify(oldReceipt)+')'))
+        for (let i=0;i<4;i++) await panel('window.faiCompanion.move({type:"down"})')
+        writeFileSync(join(profile,'dock-smoke.json'),JSON.stringify(overlay.getBounds()))
+        await invoke('settings:update',{background:{companionPinned:false}})
         await until(()=>!popup() && panel('!document.body.textContent.includes('+JSON.stringify(oldReceipt)+')'),'cleared transcript disappears immediately')
         assert.deepEqual(await panel('window.faiCompanion.state()'),{items:[]},'Reset clears the cached reply preview and its launcher')
         const returns = await invoke('bots:create',{name:'Returns',model:{providerId:provider.id,modelId:'local-measure'}})
@@ -255,6 +269,7 @@ async function desktop() {
         const queued = await invoke('workflows:start',{id:workflow.id,revision:workflow.revision,input:''})
         await until(async()=> (await invoke('conv:entries',{conversationId:chat.id})).entries.some(e=>e.trigger?.runId===queued.id),'workflow queued behind held ordinary turn')
         assert.equal(count,9,'The queued workflow must not reach the model')
+        await invoke('settings:update',{background:{activityCompanion:true,companionPinned:true,keepRunning:true}})
         server.close()
         finishSmoke(app)
       } catch (error) {
@@ -270,6 +285,7 @@ async function desktop() {
 }
 
 async function smoke() {
+  if (archive) assert(archive.endsWith('.asar') && statSync(archive).isFile(), 'Expected a packaged application archive')
   const profile = mkdtempSync(join(tmpdir(),'faibots-companion-smoke-'))
   for (const flags of [[], ['--verify-dock']]) {
     await runElectron(__filename, profile, [...flags, profile], { stage: flags.length ? 'restore' : 'initial', timeout: 95_000 })
@@ -280,7 +296,7 @@ async function smoke() {
     assert.equal(db.prepare('select status from workflow_runs where name=?').get(quitWorkflow)?.status,'cancelled','Real app quit must settle the queued workflow')
     assert.equal(db.prepare("select json_extract(meta,'$.userQuestion.status') as status from entries where text=?").get(quitQuestion)?.status,'interrupted','Quit must release the held ordinary turn before closing the database')
   } finally { db.close() }
-  console.log(JSON.stringify({status:'passed',profile,window:'fai compact chat',checks:['no passive focus theft','private preload','hidden main window','compact chat history, keyboard and questions','full-chat permission review','recent launcher and individual group dismissal','mute, preview and reset privacy','light, dark and system match the main chat','queued workflow and pending question settled on quit']}))
+  console.log(JSON.stringify({status:'passed',profile,window:'fai compact chat',checks:['no passive focus theft','private preload','Ready avatar opens focused compact fai with minimized or hidden workspace','Escape and Back return to Ready without a transcript','plus opens a compact draft from Ready and during activity, cancelling creates no chat','hidden main window','compact chat history, keyboard and questions','full-chat permission review','recent launcher and individual group dismissal','mute, preview and reset privacy','light, dark and system match the main chat','queued workflow and pending question settled on quit']}))
 }
 
 if (process.versions.electron) desktop().catch(error => { console.error(error); require('electron').app.exit(1) })

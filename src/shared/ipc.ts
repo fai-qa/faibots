@@ -304,7 +304,6 @@ export interface EventMap {
   'settings:changed': { settings: AppSettings }
   /** User clicked an OS notification; focus this conversation. */
   'nav:focus-conversation': { conversationId: Id }
-  'nav:new-chat': Record<string, never>
 }
 
 export type InvokeChannel = keyof InvokeMap
@@ -352,7 +351,7 @@ export const EVENT_CHANNELS = [
   'app:ready', 'conv:entry', 'conv:delta', 'conv:changed', 'conv:deleted', 'bot:state', 'turn:replied',
   'bots:changed', 'skills:changed', 'plugins:changed', 'memory:changed', 'mcp:changed', 'routines:changed', 'journey:changed',
   'providers:changed', 'settings:changed',
-  'nav:focus-conversation', 'nav:new-chat'
+  'nav:focus-conversation'
 ] as const satisfies readonly EventChannel[]
 
 // Compile-time check that the runtime lists cover every declared channel.

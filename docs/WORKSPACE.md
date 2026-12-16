@@ -135,7 +135,15 @@ A bot can ask a question while it works. Pick an option or write your own answer
 
 The Windows companion shows fai and the current activity at the screen edge. Drag the character to either edge at a comfortable height. With fai focused, use **Alt+Left/Right** to switch edges, **Alt+Up/Down** to move vertically, or **Alt+Home** to center its height. Its dock position is saved.
 
-Click fai to read the compact conversation, reply or answer a pending question. **Open full chat** returns to the main workspace and **+** starts a new chat. After a reply preview fades, fai stays available until you dismiss it. In **Settings → Background & routines**, switch **Reply previews on the desktop** or **Desktop activity companion** on or off. The companion follows your app theme.
+Choose **View → Show fai on desktop** or find the same control in **Settings → Background & routines**. You can also right-click the floating icon or use the faibots tray menu when enabled.
+
+- **Always** keeps fai at the screen edge while faibots runs, even when minimized. When fai says **Ready**, click the character to open a compact chat with fai. Press **Esc** to collapse it or choose **Open full chat** to open the main window. Use **×** on the Ready launcher to turn it off.
+- **During activity** is the default. fai appears when a bot works or replies and stays available after the preview fades until you dismiss it.
+- **Off** hides the companion without stopping your bots or changing Windows notifications.
+
+Click **+** to start a fresh chat with fai inside the popup. The first message saves a separate conversation with only fai under **Groups**, leaving the original chat intact. Before sending, **Esc** or **×** cancels the draft without creating a chat.
+
+During activity, click fai to read the compact conversation, reply or answer a pending question. **Open full chat** returns to the main workspace. Dismissing a reply in **Always** leaves the launcher available. To hide message text, turn off **Reply previews on the desktop** in **Settings → Background & routines**. The companion follows your app theme.
 
 ![A completed reply beside the fai character on Windows](media/workspace-companion.png)
 

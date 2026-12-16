@@ -1,6 +1,7 @@
 import { Menu, nativeTheme, type BrowserWindow, type MenuItemConstructorOptions } from 'electron'
 import type { AppSettings } from '@shared/domain'
 import { windowMenus, type WindowCommand, type WindowMenu } from '@shared/window-menu'
+import { companionMenu, syncCompanionMenu, type CompanionControls } from './companion-menu'
 
 export function titleBarColors(theme: AppSettings['theme']) {
   const dark = theme === 'dark' || (theme === 'system' && nativeTheme.shouldUseDarkColors)
@@ -14,7 +15,8 @@ export function titleBarColors(theme: AppSettings['theme']) {
 export function installWindowsTitleBar(
   win: BrowserWindow,
   theme: () => AppSettings['theme'],
-  quit: () => void
+  quit: () => void,
+  controls: CompanionControls
 ) {
   const send = (command: WindowCommand) => win.webContents.send('titlebar:command', command)
   const separator: MenuItemConstructorOptions = { type: 'separator' }
@@ -54,6 +56,7 @@ export function installWindowsTitleBar(
         registerAccelerator: false,
         click: () => send('commands')
       },
+      companionMenu(controls),
       separator,
       { role: 'reload' },
       { role: 'forceReload' },
@@ -105,6 +108,7 @@ export function installWindowsTitleBar(
 
     const submenu = menu.getMenuItemById(group)?.submenu
     if (!submenu) return
+    if (group === 'View') syncCompanionMenu(submenu, controls.getMode())
 
     const maximize = menu.getMenuItemById('maximize')
     if (maximize) maximize.label = win.isMaximized() ? 'Restore' : 'Maximize'

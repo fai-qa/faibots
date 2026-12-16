@@ -75,7 +75,7 @@ node scripts/check-windows-icons.mjs dist/win-unpacked/faibots.exe "dist/faibots
 
 `electron-builder.yml` defines the unsigned, per-user NSIS installer at `dist/faibots-Setup-<version>.exe`. It also produces `dist/win-unpacked`, the application used by the portable assembler. `--publish never` prevents the build command from uploading a release.
 
-The `afterPack` hook adds distribution notices. The installer workflow runs `scripts/windows-notices.cjs` against the resulting installer and checks that Authenticode reports `NotSigned`. It tests spelling, document creation and other workflows against the packaged app. Separate Windows jobs exercise a clean installation and upgrades from 1.0.0, 1.1.0, 1.2.0, 1.3.0 and 1.3.1 using the same installer. Check every job before staging a release.
+The `afterPack` hook adds distribution notices. The installer workflow runs `scripts/windows-notices.cjs` against the resulting installer and checks that Authenticode reports `NotSigned`. It tests spelling, document creation and other workflows against the packaged app. Separate Windows jobs exercise a clean installation and upgrades from 1.0.0, 1.1.0, 1.2.0, 1.3.0, 1.3.1 and 1.3.2 using the same installer. Check every job before staging a release.
 
 The installer workflow and portable assembler also scan the packaged tree, including ASAR payloads and unpacked binaries, for personal profile paths and common credential formats. Failures report paths and rule names without printing matched secret values. The only credential-shaped dependency fixture exception is pinned to its exact path and file hash. This is a release safeguard, not proof against every possible secret format; never copy user-data or provider sign-in directories into build inputs.
 

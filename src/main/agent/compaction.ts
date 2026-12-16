@@ -1,7 +1,8 @@
-// Context management for native engines (ARCHITECTURE §6): estimate the prompt size as
+// Context management for native engines (docs/ARCHITECTURE.md#history): estimate the prompt size as
 // characters / 3.5; once it passes `compactAt` of the model's context window, the bot summarises
 // the older messages with its own model into BotContextState.summary and keeps the newest 12
-// message entries verbatim. External engines (Claude Code, Codex) manage their own context.
+// message entries verbatim. On an initial context-length error the native engine can retry
+// once keeping six. External engines (Claude Code, Codex) manage their own context.
 //
 // This is "simple compaction": the next request starts from the summary plus the kept messages
 // and replays nothing else, so no thinking block from before the summary is ever sent again.

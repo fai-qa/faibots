@@ -1,5 +1,5 @@
 // One turn at a time per (conversation, bot): later requests wait in line, then run and see the
-// newest messages (ARCHITECTURE §5.2 point 5).
+// newest messages (docs/ARCHITECTURE.md#group-turns).
 
 export class SerialQueues {
   private readonly tails = new Map<string, Promise<unknown>>()

@@ -6,6 +6,10 @@ const sourceName = 'workshop-r1.md'
 const sourceText = '# Pilot brief, revision 1\nPilot ceiling is QAR 12,000. Sponsor approval is pending.\n'
 const question = 'What ceiling does the selected pilot brief give and who approved it?'
 const directAnswer = 'The ceiling is QAR 12,000. Sponsor approval is pending. Source: workshop-r1.md, revision 1.'
+const probes = {
+  cold: { question: 'Add 112 and 125.', answer: 'The total is 237.' },
+  warm: { question: 'Add 118 and 122.', answer: 'The total is 240.' }
+}
 const firstDraft = '# Pilot proposal\n\nScope: a workshop pilot.\nBudget: QAR 12,000.\nSource: workshop-r1.md, revision 1.'
 const fixedDraft = firstDraft + '\nAssumption: sponsor approval is pending.'
 const textOf = (message) =>
@@ -19,6 +23,9 @@ function startFixture(customReply) {
     const userIndex = messages.findLastIndex((m) => m.role === 'user')
     const prompt = textOf(messages[userIndex])
     const tool = messages.slice(userIndex + 1).findLast((m) => m.role === 'tool')
+    for (const probe of Object.values(probes)) {
+      if (prompt.includes(probe.question)) return probe.answer
+    }
     if (prompt.includes(question)) {
       if (!tool) {
         const path = /\[Attached file: workshop-r1\.md .*? at ([^\]]+)\]/.exec(prompt)?.[1]
@@ -118,4 +125,4 @@ function startFixture(customReply) {
       .listen(0, '127.0.0.1', () => resolve({ server, url: 'http://127.0.0.1:' + server.address().port + '/v1' }))
   )
 }
-module.exports = { startFixture, sourceName, sourceText, question, directAnswer, fixedDraft }
+module.exports = { startFixture, probes, sourceName, sourceText, question, directAnswer, fixedDraft }

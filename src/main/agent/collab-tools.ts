@@ -1,4 +1,4 @@
-// The collaboration tools (ARCHITECTURE §5.3, §7): send_to_agent, list_bots, create_bot and
+// The collaboration tools (docs/ARCHITECTURE.md#handoffs and #tools): send_to_agent, list_bots, create_bot and
 // pass_turn. They are registered into the shared ToolRegistry, so permissions and approval cards
 // work as for any tool (create_bot asks first by default).
 
