@@ -1,2 +1,6 @@
 # Preserve verified built pages and model-output bytes on Windows.
 *.html -text
+# Keep SHA-256 integrity checks valid in Windows previews.
+assets/site-*.js text eol=lf
+assets/workspace-*.txt text eol=lf
+THIRD_PARTY_NOTICES.txt text eol=lf
