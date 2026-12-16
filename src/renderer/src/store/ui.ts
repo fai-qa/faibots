@@ -87,7 +87,7 @@ export const useUi = create<UiState>()(() => ({
   route: { kind: 'home' },
   back: [],
   forward: [],
-  detailsOpen: persisted.detailsOpen ?? true,
+  detailsOpen: persisted.detailsOpen ?? false,
   detailsTab: 'profile',
   detailsBotId: null,
   lastSettingsSection: persisted.lastSettingsSection && persisted.lastSettingsSection !== 'usage' && settingsSections.includes(persisted.lastSettingsSection) ? persisted.lastSettingsSection : 'general',

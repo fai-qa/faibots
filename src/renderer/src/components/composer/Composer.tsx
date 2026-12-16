@@ -41,9 +41,11 @@ interface ComposerProps {
   conversationId?: Id
   disabled?: boolean
   autoFocus?: boolean
+  /** The empty chat already has a setup button. Sending still requires a configured model. */
+  setupInWelcome?: boolean
 }
 
-export function Composer({ draftKey, placeholder, members, allowEveryone, busy, onSend, onStop, onShare, conversationId, disabled, autoFocus = true }: ComposerProps) {
+export function Composer({ draftKey, placeholder, members, allowEveryone, busy, onSend, onStop, onShare, conversationId, disabled, autoFocus = true, setupInWelcome }: ComposerProps) {
   const draft = useUi((s) => s.drafts[draftKey]) ?? EMPTY
   const providers = useData((s) => s.providers)
   const directBot = !allowEveryone && members.length === 1 ? members[0] : undefined
@@ -132,7 +134,7 @@ export function Composer({ draftKey, placeholder, members, allowEveryone, busy, 
 
   return (
     <div className="mx-auto w-full max-w-[820px] px-5 pb-4">
-      {setup && directBot && (
+      {setup && directBot && !setupInWelcome && (
         <div className="mb-2">
           <ModelSetupPrompt key={directBot.id} bot={directBot} issue={setup} />
         </div>

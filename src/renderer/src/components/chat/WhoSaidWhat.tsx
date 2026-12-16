@@ -4,7 +4,7 @@
 import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import type { Bot, BotPhase, Conversation, Entry } from '@shared/domain'
 import { findBotByRef } from '../../lib/bots'
-import { approvalQuestion, visibleToolLabel } from '../../lib/tools'
+import { approvalOutcome, approvalQuestion, plainApprovalSummary, visibleToolLabel } from '../../lib/tools'
 import { useData } from '../../store/data'
 import { BotAvatar } from '../avatar/BotAvatar'
 import { AgentGraph, type GraphCall, type GraphNode, type GraphNodeStatus } from 'agent-graph-clean'
@@ -66,7 +66,13 @@ export function overviewLines(entries: Entry[], bots: Map<string, Bot>, target: 
       continue
     }
     if (entry.kind === 'approval' && entry.approval) {
-      lines.push(line(approvalQuestion(botName ?? 'This bot', entry.approval.toolName)))
+      const approval = entry.approval
+      if (approval.status === 'pending') {
+        lines.push(line(approvalQuestion(botName ?? 'This bot', approval.toolName)))
+      } else {
+        const outcome = approvalOutcome(approval)
+        if (!outcome.allowed) lines.push(line([outcome.label, plainApprovalSummary(approval.summary)].filter(Boolean).join(' · ')))
+      }
     }
   }
   return lines

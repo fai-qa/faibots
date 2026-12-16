@@ -1,4 +1,3 @@
-import { ArrowUpRight, ChartColumn, ChartNoAxesCombined, Gauge } from 'lucide-react'
 import type { StarterKind } from './chart-editor'
 
 function Sample({ kind }: { kind: StarterKind }) {
@@ -21,21 +20,21 @@ function Sample({ kind }: { kind: StarterKind }) {
 }
 
 const templates = [
-  { kind:'comparison', title:'Compare two series', icon:ChartColumn },
-  { kind:'trend', title:'Track a trend', icon:ChartNoAxesCombined },
-  { kind:'number', title:'Measure a target', icon:Gauge }
+  { kind: 'comparison', title: 'Compare series' },
+  { kind: 'trend', title: 'Track a trend' },
+  { kind: 'number', title: 'Measure a target' }
 ] as const
 
 export function DashboardStarter({ pick }: { pick: (kind: StarterKind) => void }) {
-  return <section aria-label="Chart templates" className="rounded-card border border-line bg-sunken px-4 py-4 @md:px-5">
-    <div className="mb-3"><h2 className="text-[18px] font-semibold tracking-tight">Start with a chart</h2>
-      <p className="mt-1 text-[12.5px] text-fg-2">Preview an example, then replace its figures with your own.</p></div>
-    <div className="grid grid-cols-1 gap-2 @sm:grid-cols-3">
-      {templates.map(({kind,title,icon:Icon}) => <button type="button" key={kind} onClick={() => pick(kind)}
-        className="group flex min-w-0 flex-row items-center gap-4 rounded-lg border border-line bg-pane px-3 py-2 text-left hover:border-focus @sm:flex-col @sm:items-stretch @sm:gap-1">
+  return <section aria-label="Chart templates">
+    <h2 className="text-[18px] font-semibold tracking-tight">Start with a chart</h2>
+    <p className="mt-1 text-[12.5px] text-fg-2">Choose an example, then replace the sample figures with your own.</p>
+    <div className="mt-3 grid grid-cols-1 gap-3 @sm:grid-cols-3">
+      {templates.map(({ kind, title }) => <button type="button" key={kind} aria-label={title} onClick={() => pick(kind)}
+        className="flex min-w-0 items-center gap-4 rounded-lg border border-line px-2 py-3 text-ui font-medium hover:border-focus hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent @sm:flex-col @sm:gap-2">
         <span className="block w-24 shrink-0 @sm:w-full"><Sample kind={kind} /></span>
-        <span className="flex flex-1 items-center gap-1.5 text-[12px] font-medium"><Icon size={13} aria-hidden /><span>{title}</span>
-          <ArrowUpRight aria-hidden size={13} className="ml-auto text-fg-3 group-hover:text-accent-fg" /></span></button>)}
+        <span>{title}</span>
+      </button>)}
     </div>
   </section>
 }

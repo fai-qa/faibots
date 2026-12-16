@@ -38,16 +38,9 @@ function facts(call: ToolCallInfo): TrailSubstep[] {
 function runningWord(call: ToolCallInfo, activity?: string): string {
   const plain = visibleToolLabel(call.toolName, call.title)
   // The waiting badge already says "Needs you". A second phrase would sit on the same row.
-  if (!activity || /needs your input/i.test(activity)) return plain
+  if (!activity || /needs your input|waiting for your approval/i.test(activity)) return plain
   if (activity.includes(call.toolName) || activity.includes('mcp__')) return plain
   return activity
-}
-
-function approvalState(approval: NonNullable<Entry['approval']>): TrailStepState {
-  if (approval.status === 'pending') return 'waiting'
-  if (approval.status === 'expired') return 'failed'
-  if (approval.decision === 'deny' || approval.decision === 'never') return 'declined'
-  return 'done'
 }
 
 /** A running call pairs with at most one pending approval, and only when they are the same request. */
@@ -86,9 +79,8 @@ export function runningApprovalPairs(entries: Entry[]): RunningApprovalPair[] {
 }
 
 /**
- * Steps for one turn. Each tool call is one row. A running call that paired
- * with an approval is the waiting row. A pending approval with no running call
- * is a question under the trail, not a second "Running a command" row.
+ * Only tool calls count as work. A pending decision pauses its matching row.
+ * Permission alone says nothing about whether the action actually succeeded.
  */
 export function trailSteps(entries: Entry[], botName: string, activity?: string): TrailStep[] {
   const pending = entries.filter((entry) => entry.approval?.status === 'pending' && entry.approval)
@@ -107,7 +99,7 @@ export function trailSteps(entries: Entry[], botName: string, activity?: string)
     const elapsed = entry.updatedAt - entry.createdAt
     steps.push({
       id: call.callId || entry.id,
-      title: visibleToolLabel(call.toolName, call.title),
+      title: waiting ? 'Waiting for approval' : visibleToolLabel(call.toolName, call.title),
       state,
       substeps: waiting ? [] : facts(call),
       ...(waiting ? { gate: true, ask: approvalQuestion(botName, call.toolName) } : {}),
@@ -116,17 +108,6 @@ export function trailSteps(entries: Entry[], botName: string, activity?: string)
     })
   }
 
-  for (const entry of entries) {
-    const approval = entry.approval
-    if (!approval || approval.status === 'pending' || used.has(approval.approvalId)) continue
-    const state = approvalState(approval)
-    steps.push({
-      id: approval.approvalId,
-      title: visibleToolLabel(approval.toolName),
-      state,
-      ...(state === 'waiting' ? { gate: true, ask: approvalQuestion(botName, approval.toolName) } : {})
-    })
-  }
   return steps
 }
 

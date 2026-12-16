@@ -4,18 +4,26 @@ import { invoke } from '../../lib/bridge'
 import { useAsync } from '../../lib/hooks'
 import { useData } from '../../store/data'
 
+const routeNames: Record<TurnContextReceipt['route'], string> = {
+  dm: 'Direct message',
+  group: 'Group chat',
+  exchange: 'Bot exchange',
+  project: 'Project session'
+}
+
 function Receipt({ turn }: { turn: TurnContextReceipt }) {
   const bot = useData((s) => s.botMap.get(turn.botId))
   const provider = useData((s) => s.providers.find((p) => p.id === turn.providerId))
   return (
     <article className="selectable space-y-1 break-words border-t border-line-soft py-2">
       <p>
-        {bot?.name ?? 'Bot'} Â· {turn.route} Â· {new Date(turn.createdAt).toLocaleString()}
+        {bot?.name ?? 'Bot'} · {routeNames[turn.route]}
+        <time className="block text-fg-3">{new Date(turn.createdAt).toLocaleString()}</time>
       </p>
       <p>
         Engine {turn.engine}
-        {turn.providerId && <> Â· Provider {provider?.kind ?? turn.providerId}</>}
-        {turn.modelId && <> Â· Model {turn.modelId}</>}
+        {turn.providerId && <> · Provider {provider?.kind ?? turn.providerId}</>}
+        {turn.modelId && <> · Model {turn.modelId}</>}
       </p>
       <details>
         <summary>Turn identity</summary>
@@ -31,9 +39,9 @@ function Receipt({ turn }: { turn: TurnContextReceipt }) {
         <summary>Offered tools ({turn.tools.length})</summary>
         {turn.tools.map((tool) => (
           <p key={tool.exposedAs}>
-            <code>{tool.exposedAs}</code> Â· {tool.permission}
-            {tool.workspaceException && tool.permission === 'ask' && ' Â· allowed inside the workspace'}
-            {tool.hostApproval === 'cli-default' && ' Â· subject to CLI approval policy'}
+            <code>{tool.exposedAs}</code> · {tool.permission}
+            {tool.workspaceException && tool.permission === 'ask' && ' · allowed inside the workspace'}
+            {tool.hostApproval === 'cli-default' && ' · subject to CLI approval policy'}
           </p>
         ))}
       </details>
@@ -43,16 +51,16 @@ function Receipt({ turn }: { turn: TurnContextReceipt }) {
           <p key={i} className="break-all">
             {source.kind === 'withheld' ? (
               source.reason === 'verification-limit' ? (
-                'Withheld Â· file or page verification limit reached.'
+                'Withheld · file or page verification limit reached.'
               ) : (
-                'Withheld Â· no current access or verified revision.'
+                'Withheld · no current access or verified revision.'
               )
             ) : (
               <>
                 {source.kind === 'project'
-                  ? `Library item ${source.itemId} Â· revision ${source.revision}`
+                  ? `Library item ${source.itemId} · revision ${source.revision}`
                   : `Attachment ${source.attachmentId}`}{' '}
-                Â· SHA-256 {source.sha256}
+                · SHA-256 {source.sha256}
               </>
             )}
           </p>
@@ -76,7 +84,7 @@ function Page({
 }) {
   const result = useAsync(() => invoke('context:turns', { scope, before }), [before])
   if (result.error) return <p role="alert">{result.error}</p>
-  if (result.loading || !result.data) return <p>Checking local recordsâ€¦</p>
+  if (result.loading || !result.data) return <p>Checking local records…</p>
   return (
     <>
       {result.data.turns.length === 0 && (

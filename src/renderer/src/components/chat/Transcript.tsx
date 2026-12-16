@@ -5,6 +5,7 @@ import type { Author, Conversation, Entry } from '@shared/domain'
 import { useData } from '../../store/data'
 import { loadEntries, loadOlder } from '../../store/actions'
 import { dayLabel, sameDay, visibleMessage } from '../../lib/format'
+import { approvalOutcome } from '../../lib/tools'
 import { Spinner } from '../ui/Badge'
 import { AuthorRun } from './AuthorRun'
 import { EventLine } from './EventLine'
@@ -18,6 +19,29 @@ type Block =
   | { type: 'run'; key: string; author: Author; entries: Entry[] }
 
 const RUN_GAP_MS = 10 * 60_000
+
+/** In a direct chat the single prompt just above the bot already gives the context.
+ * Keep the link visible across topic changes, handoffs and gaps in history. */
+function runContext(conv: Conversation, blocks: Block[], index: number, run: Extract<Block, { type: 'run' }>) {
+  if (run.author.kind !== 'bot') return {}
+  const previous = blocks[index - 1]
+  const context = { prompt: userPromptBefore(blocks, index) }
+  if (conv.kind !== 'dm' || run.author.botId !== conv.botIds[0]) return context
+  if (previous?.type !== 'run' || previous.author.kind !== 'user' || previous.entries.length !== 1) return context
+  const prompt = previous.entries[0]
+  if (!prompt || prompt.kind !== 'message' || prompt.meta?.team) return context
+  const replies = new Set<string>()
+  for (const entry of run.entries) {
+    const call = entry.toolCall
+    if (entry.createdAt - prompt.createdAt >= RUN_GAP_MS || call?.exchangeConversationId ||
+        call?.toolName === 'send_to_agent' || call?.toolName === 'assign_to_agent' ||
+        (entry.kind === 'message' && entry.replyToId !== prompt.id)) {
+      return { ...context, directReplies: replies }
+    }
+    if (entry.kind === 'message') replies.add(entry.id)
+  }
+  return { prompt: 'Progress', directReplies: replies }
+}
 
 const authorKey = (a: Author) => (a.kind === 'bot' ? `bot:${a.botId}` : a.kind)
 
@@ -42,6 +66,8 @@ function buildBlocks(entries: Entry[], summaries: ReadonlyMap<string, ExchangeSu
   let run: Extract<Block, { type: 'run' }> | null = null
   let prev: Entry | undefined
   for (const e of entries) {
+    // Keep the saved decision, but don't start a new day or author block for a mirrored grant.
+    if (e.kind === 'approval' && approvalOutcome(e.approval).allowed) continue
     if (!prev || !sameDay(prev.createdAt, e.createdAt)) {
       blocks.push({ type: 'day', key: `day-${e.id}`, label: dayLabel(e.createdAt) })
       run = null
@@ -190,7 +216,8 @@ export function Transcript({ conv, scrollRef, empty }: { conv: Conversation; scr
                 ) : b.type === 'event' ? (
                   <EventLine key={b.key} entry={b.entry} />
                 ) : (
-                  <AuthorRun key={b.key} author={b.author} entries={b.entries} conv={conv} prompt={b.author.kind === 'bot' ? userPromptBefore(blocks, index) : undefined} />
+                  <AuthorRun key={b.key} author={b.author} entries={b.entries} conv={conv}
+                    {...runContext(conv, blocks, index, b)} />
                 )
               )}
             </>

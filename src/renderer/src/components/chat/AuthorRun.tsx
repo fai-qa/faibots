@@ -5,6 +5,7 @@ import clsx from 'clsx'
 import type { Author, Conversation, Entry } from '@shared/domain'
 import { useData } from '../../store/data'
 import { openBot } from '../../store/actions'
+import { plainApprovalSummary } from '../../lib/tools'
 import { formatTime } from '../../lib/format'
 import { BotAvatar } from '../avatar/BotAvatar'
 import { ApprovalCard } from './ApprovalCard'
@@ -14,7 +15,9 @@ import { ChatTrail, showAsTrail } from './ChatTrail'
 import { MessageBubble } from './MessageBubble'
 import { ToolCallRow } from './ToolCallRow'
 
-function EntryView({ entry, conv, first, colored }: { entry: Entry; conv: Conversation; first: boolean; colored?: string }) {
+function EntryView({ entry, conv, first, colored, hideReplyQuote }: {
+  entry: Entry; conv: Conversation; first: boolean; colored?: string; hideReplyQuote?: boolean
+}) {
   if (entry.meta?.userQuestion) return <UserQuestionCard entry={entry} />
   switch (entry.kind) {
     case 'tool-call':
@@ -22,11 +25,57 @@ function EntryView({ entry, conv, first, colored }: { entry: Entry; conv: Conver
     case 'approval':
       return <ApprovalCard entry={entry} conversationBotIds={conv.botIds} />
     default:
-      return <MessageBubble entry={entry} conv={conv} first={first} colored={colored} />
+      return <MessageBubble entry={entry} conv={conv} first={first} colored={colored} hideReplyQuote={hideReplyQuote} />
   }
 }
 
-export function AuthorRun({ author, entries, conv, prompt }: { author: Author; entries: Entry[]; conv: Conversation; prompt?: string }) {
+// The host may reorder object keys when preparing a request for review. Arrays
+// remain ordered. If the input is too deeply nested, fall back to separate rows.
+function sameInput(left: unknown, right: unknown, depth = 0): boolean {
+  if (left === right) return true
+  if (depth >= 64 || !left || !right || typeof left !== 'object' || typeof right !== 'object') return false
+  if (Array.isArray(left) || Array.isArray(right)) {
+    return Array.isArray(left) && Array.isArray(right) && left.length === right.length &&
+      left.every((value, i) => sameInput(value, right[i], depth + 1))
+  }
+  const keys = Object.keys(left)
+  return keys.length === Object.keys(right).length && keys.every(key => Object.hasOwn(right, key) &&
+    sameInput((left as Record<string, unknown>)[key], (right as Record<string, unknown>)[key], depth + 1))
+}
+
+/** Give each denied call its matching request title for display only. A missing,
+ * expired or unrelated decision keeps its own row, including in longer trails. */
+function combineDenials(entries: Entry[]): Entry[] {
+  if (!entries.some(entry => entry.toolCall?.status === 'denied')) return entries
+  const rows: Entry[] = []
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i]!
+    const call = entry.toolCall
+    const decision = entries[i + 1]
+    const approval = decision?.approval
+    if (call?.status === 'denied' && decision?.kind === 'approval' && approval?.status === 'resolved' &&
+        approval.decision === 'deny' && approval.toolName === call.toolName && approval.summary.trim() &&
+        sameInput(approval.input, call.input)) {
+      // External engines can emit a batch of calls before any decisions arrive.
+      // There is no shared call ID on an approval. Never guess between duplicates.
+      const ambiguous = entries.some(other =>
+        (other !== entry && other.toolCall?.toolName === call.toolName && sameInput(other.toolCall.input, call.input)) ||
+        (other !== decision && other.approval?.toolName === call.toolName && sameInput(other.approval.input, call.input)))
+      if (!ambiguous) {
+        rows.push({ ...entry, toolCall: { ...call, title: plainApprovalSummary(approval.summary) } })
+        i++
+        continue
+      }
+    }
+    rows.push(entry)
+  }
+  return rows
+}
+
+export function AuthorRun({ author, entries: original, conv, prompt, directReplies }: {
+  author: Author; entries: Entry[]; conv: Conversation; prompt?: string; directReplies?: ReadonlySet<string>
+}) {
+  const entries = combineDenials(original)
   const bot = useData((s) => (author.kind === 'bot' ? s.botMap.get(author.botId) : undefined))
   const live = useData((s) => (author.kind === 'bot' ? s.live[`${conv.id}:${author.botId}`] : undefined))
   const botColorInChat = useData((s) => s.settings?.botColorInChat ?? false)
@@ -96,7 +145,7 @@ export function AuthorRun({ author, entries, conv, prompt }: { author: Author; e
           if (covered.has(e.id)) return null
           return (
             <div key={e.id} className="w-full">
-              <EntryView entry={e} conv={conv} first={i === 0} />
+              <EntryView entry={e} conv={conv} first={i === 0} hideReplyQuote={directReplies?.has(e.id)} />
             </div>
           )
         })}

@@ -93,11 +93,13 @@ export function MessageBubble({
   entry,
   conv,
   first,
+  hideReplyQuote,
   colored
 }: {
   entry: Entry
   conv: Conversation
   first: boolean
+  hideReplyQuote?: boolean
   /** Fill the user bubble with the bot colour (Appearance > Accent). */
   colored?: string
 }) {
@@ -132,7 +134,7 @@ export function MessageBubble({
 
   return (
     <div id={`entry-${entry.id}`} className={clsx('group/msg relative flex flex-col', team && 'min-w-0 max-w-full', isUser ? 'items-end' : 'items-start')}>
-      <ReplyQuote entry={entry} />
+      {entry.replyToId && !hideReplyQuote && <ReplyQuote entry={entry} />}
       <div
         title={formatFull(entry.createdAt)}
         data-entry-text

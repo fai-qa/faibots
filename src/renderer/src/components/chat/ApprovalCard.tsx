@@ -1,7 +1,6 @@
 // Approval in chat: Allow once and Deny. Standing allow and never rules stay in the bot's Tools tab.
 
-import clsx from 'clsx'
-import { Ban, Check, ChevronDown, ChevronRight, Clock } from 'lucide-react'
+import { Ban, ChevronDown, ChevronRight, Clock } from 'lucide-react'
 import { useState } from 'react'
 import type { ApprovalDecision, Entry } from '@shared/domain'
 import { activePermissionPreset, PERMISSION_PRESET_LABELS } from '@shared/permission-presets'
@@ -28,10 +27,11 @@ export function ApprovalCard({ entry, conversationBotIds }: { entry: Entry; conv
 
   if (approval.status !== 'pending') {
     const result = approvalOutcome(approval)
-    const Icon = approval.status === 'expired' ? Clock : result.allowed ? Check : Ban
+    if (result.allowed) return null
+    const Icon = approval.status === 'expired' ? Clock : Ban
     return (
       <div className="flex max-w-[min(100%,620px)] items-center gap-2 rounded-[10px] border border-line-soft px-2.5 py-1.5 text-[12.5px]">
-        <Icon size={14} className={clsx('shrink-0', result.allowed ? 'text-success-fg' : 'text-fg-3')} />
+        <Icon size={14} className="shrink-0 text-fg-3" />
         <span className="shrink-0 font-medium text-fg-2">{result.label}</span>
         <span className="min-w-0 flex-1 truncate text-fg-3" title={approval.summary}>{plainPreview(approval.summary, 200)}</span>
       </div>
@@ -39,17 +39,22 @@ export function ApprovalCard({ entry, conversationBotIds }: { entry: Entry; conv
   }
 
   const decide = async (decision: 'allow_once' | 'deny') => {
+    if (busy) return
     setBusy(decision)
-    await resolveApproval(approval.approvalId, decision)
-    setBusy(null)
+    try {
+      await resolveApproval(approval.approvalId, decision)
+    } finally {
+      setBusy(null)
+    }
   }
 
   return (
-    <div role="group" aria-label="Review an action" className="w-full max-w-[min(100%,620px)]">
+    <div role="group" aria-label="Review an action" aria-busy={!!busy} className="w-full max-w-[min(100%,620px)]">
       <UiApprovalCard
+        status="pending"
         title={approvalQuestion(name, approval.toolName)}
         description={plainApprovalSummary(approval.summary)}
-        label={visibleToolLabel(approval.toolName, approval.toolLabel)}
+        label={approval.toolLabel && visibleToolLabel(approval.toolName, approval.toolLabel)}
         approveLabel="Allow once"
         denyLabel="Deny"
         allowAlways={false}

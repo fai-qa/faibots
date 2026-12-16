@@ -66,6 +66,8 @@ function Marketplace({ entry }: { entry?: Entry }) {
   const filtered = !!selected || filter !== 'All'
   const searching = !!query.trim() || filtered
   const showCount = searching || group !== 'All' && group !== 'Plugins & apps'
+  const incomplete = failures.length > 0
+  const count = matches.length + (matches.length === 1 ? ' result' : ' results')
   const combined = group === 'Apps' || group === 'Plugins' || group === 'Plugins & apps'
   const changeGroup = (scope: Scope) => {
     setGroup(scope)
@@ -199,10 +201,10 @@ function Marketplace({ entry }: { entry?: Entry }) {
         <button type="button" className="underline" onClick={failure.retry}>Retry</button>
       </p>)}
       <div className={showCount ? 'mb-4 flex flex-wrap items-center justify-between gap-2 text-xs text-fg-3' : 'sr-only'}>
-        <span role="status">{loading ? 'Checking this workspace…' : matches.length + (matches.length === 1 ? ' result' : ' results')}</span>
+        <span role="status">{loading ? 'Checking this workspace…' : incomplete ? 'Results may be incomplete.' : count}</span>
         {showCount && <button type="button" className="font-medium text-fg-2 hover:underline" onClick={reset}>Clear filters</button>}
       </div>
-      {!loading && !matches.length && <div className="space-y-2 py-9 text-center text-ui text-fg-2">
+      {!loading && !incomplete && !matches.length && <div className="space-y-2 py-9 text-center text-ui text-fg-2">
         <h2 className="font-semibold text-fg">No matches in this view</h2>
         <p>Try a shorter task or clear the filters to search across the workspace.</p>
         <Button size="sm" onClick={reset}>Search everything</Button>
