@@ -5,6 +5,7 @@ import type { Author, Conversation, Entry } from '@shared/domain'
 import { useData } from '../../store/data'
 import { loadEntries, loadOlder } from '../../store/actions'
 import { dayLabel, sameDay, visibleMessage } from '../../lib/format'
+import { approvalOutcome } from '../../lib/tools'
 import { Spinner } from '../ui/Badge'
 import { AuthorRun } from './AuthorRun'
 import { EventLine } from './EventLine'
@@ -42,6 +43,8 @@ function buildBlocks(entries: Entry[], summaries: ReadonlyMap<string, ExchangeSu
   let run: Extract<Block, { type: 'run' }> | null = null
   let prev: Entry | undefined
   for (const e of entries) {
+    // Keep the saved decision, but don't start a new day or author block for a mirrored grant.
+    if (e.kind === 'approval' && approvalOutcome(e.approval).allowed) continue
     if (!prev || !sameDay(prev.createdAt, e.createdAt)) {
       blocks.push({ type: 'day', key: `day-${e.id}`, label: dayLabel(e.createdAt) })
       run = null

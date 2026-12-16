@@ -26,15 +26,27 @@ async function verifyDashboardAgent({ route, click, fill, contains, evaluate, in
   assert((await evaluate("document.querySelector('textarea[aria-label=\"Message fai\"]')?.value ?? ''")).includes(prompt))
   await click('Send message')
   await contains('Allow once')
+  await contains('Waiting for approval')
   assert(!(await invoke('dashboard:list')).some(card => card.title === title), 'A pending tool approval cannot publish a chart')
   await click('Allow once')
   await contains(reply)
+  // Saving needs one decision. The subsequent read already has permission.
+  // Both calls belong in the trail, while the decision stays in the stored history.
+  const chat = await invoke('conv:open-dm', { botId: bot.id })
+  const { entries } = await invoke('conv:entries', { conversationId: chat.id })
+  const calls = entries.filter(e => e.toolCall).map(e => e.toolCall)
+  assert.deepEqual(calls.map(c => c.toolName), ['save_dashboard_card', 'list_dashboard_cards'])
+  assert(calls.every(c => c.status === 'done'))
+  assert.deepEqual(entries.filter(e => e.approval).map(e => e.approval.decision), ['allow_once'])
+  assert.deepEqual(await evaluate("[...document.querySelectorAll('.trail-unit .ui-atrc__title')].map(el => el.textContent)"),
+    calls.map(c => c.title), 'Only actual tool calls count as steps')
+  assert.equal(await evaluate("document.querySelectorAll('[data-trail-approval]').length"), 0)
+  assert.doesNotMatch(await evaluate('document.body.innerText'), /Allowed once|Allow once|Waiting for approval/)
   await route('Dashboard')
   await contains(title)
   const cards = (await invoke('dashboard:list')).filter(card => card.title === title)
   assert.equal(cards.length, 1)
   const [card] = cards
-  const chat = await invoke('conv:open-dm', { botId: bot.id })
   assert.deepEqual(card.content, content)
   const inspector = 'document.querySelector(\'[aria-label="Inspect northstar weekly deliveries values"]\')'
   await evaluate(`${inspector}.focus(); ${inspector}.dispatchEvent(new KeyboardEvent('keydown',{key:'End',bubbles:true}))`)

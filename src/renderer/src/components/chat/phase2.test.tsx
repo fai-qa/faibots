@@ -113,11 +113,33 @@ describe('approval card', () => {
     expect(html).toContain('Allow once')
     expect(html).toContain('Deny')
     expect(html).toContain('npm test')
-    expect(html).toContain('Running a command')
+    expect(html).not.toContain('Running a command')
     expect(html).not.toContain('type="checkbox"')
     expect(html).not.toContain('Never allow')
     expect(html).not.toContain('>shell<')
     expect(html).not.toContain('exact command shown here')
+  })
+
+  it.each(['allow_once', 'always'] as const)('stops asking about a granted action in chat and the overview (%s)', (decision) => {
+    const request = approvalEntry({ command: 'npm test' })
+    expect(overviewLines([request], bots, 'Team')[0]?.text).toMatch(/^Allow /)
+    request.approval = { ...request.approval!, status: 'resolved', decision }
+    expect(overviewLines([request], bots, 'Team')).toEqual([])
+    expect(renderToStaticMarkup(<ApprovalCard entry={request} conversationBotIds={['b-fai']} />)).toBe('')
+  })
+
+  it.each([
+    ['resolved', 'deny', 'Denied'],
+    ['resolved', 'never', 'Never allowed'],
+    ['expired', undefined, 'Approval expired']
+  ] as const)('shows the outcome of a %s request (%s) without asking again', (status, decision, label) => {
+    const request = approvalEntry({ command: 'npm test' })
+    request.approval = { ...request.approval!, status, decision }
+    const html = renderToStaticMarkup(<ApprovalCard entry={request} conversationBotIds={['b-fai']} />)
+    expect(html).toContain(label)
+    expect(html).not.toContain('Allow once')
+    expect(overviewLines([request], bots, 'Team')[0]?.text).toContain(label)
+    expect(overviewLines([request], bots, 'Team')[0]?.text).not.toMatch(/^Allow /)
   })
 
   it('says when the request has no command', () => {
@@ -167,6 +189,10 @@ describe('approval card', () => {
       allow?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     })
     expect(resolveApproval).toHaveBeenCalledWith('ap-1', 'allow_once')
+    // A failed save can return from the action without an updated entry.
+    // Only the host's decision may retire the question.
+    expect(host.querySelector('.ui-apc__deny')).not.toBeNull()
+    expect(host.textContent).toContain('Allow once')
     await act(async () => {
       view.render(<ApprovalCard key="deny" entry={approvalEntry({ command: 'npm test' })} conversationBotIds={['b-fai']} />)
     })

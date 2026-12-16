@@ -374,7 +374,7 @@ describe('trail and approval are one unit', () => {
     const running = toolEntry('call-shell', 'Running a command', 'shell', 'running', { command: 'npm test', cwd: 'C:\\work' }, 4_000)
     const command = pendingApproval('ap-real', 'Run `npm test` in `C:\\work`', { command: 'npm test', cwd: 'C:\\work' }, 5_000)
     const steps = trailSteps([saved, messaged, empty, running, command], 'fai', 'Needs your input')
-    expect(steps.map((step) => step.title)).toEqual(['Saved to memory', 'Messaged Iris', 'Running a command'])
+    expect(steps.map((step) => step.title)).toEqual(['Saved to memory', 'Messaged Iris', 'Waiting for approval'])
     expect(steps.filter((step) => step.state === 'waiting')).toHaveLength(1)
     expect(steps.filter((step) => step.state === 'done').map((step) => step.title)).toEqual(['Saved to memory', 'Messaged Iris'])
     const view = await mountTurn([saved, messaged, empty, running, command], prompt)
@@ -386,7 +386,7 @@ describe('trail and approval are one unit', () => {
     expect([...(unit?.querySelectorAll('.ui-atrc__title') ?? [])].map((node) => node.textContent)).toEqual([
       'Saved to memory',
       'Messaged Iris',
-      'Running a command'
+      'Waiting for approval'
     ])
     const waiting = [...(unit?.querySelectorAll('.ui-atrc__badge') ?? [])].filter((node) => node.textContent?.includes('Needs you'))
     expect(waiting).toHaveLength(1)
@@ -402,12 +402,47 @@ describe('trail and approval are one unit', () => {
     expect(questions[1]?.textContent).not.toContain('This request has no command.')
     expect(view.host.querySelector('.ui-tclc')).toBeNull()
     expect(unit?.textContent).not.toContain('Needs your input')
+    expect(unit?.textContent).not.toContain('Running a command')
     const css = readFileSync(resolve(root, 'src/renderer/src/index.css'), 'utf8')
     expect(css).toMatch(/\.trail-unit\s*\{[^}]*box-shadow/)
     expect(css).toMatch(/\.trail-unit \.ui-atrc\s*\{[^}]*box-shadow:\s*none/)
     expect(css).toMatch(/\.trail-unit \.ui-apc__card\s*\{[^}]*box-shadow:\s*none/)
     expect(css).toMatch(/\.trail-unit \.ui-apc\[data-actions="card"\] \.ui-apc__card\s*\{[^}]*box-shadow:\s*none/)
     expect(css).toMatch(/\.trail-unit \.ui-apc\[data-actions="card"\] \.ui-apc__label\s*\{[^}]*padding-left:\s*60px/)
+    await view.close()
+  })
+
+  it.each(['allow_once', 'always'] as const)('shows only the process after %s, even when the tool fails', async (decision) => {
+    const request = pendingApproval('grant', 'Review the test command.', { command: 'npm test' })
+    request.approval = { ...request.approval!, status: 'resolved', decision }
+    const tool = toolEntry('test', 'Running a command', 'shell', 'running', { command: 'npm test' })
+    const saved = toolEntry('note', 'Saved to memory', 'update_memory', 'done')
+    const active = await mountTurn([tool, request], 'Run the tests')
+    expect(active.host.querySelector('.ui-tclc')).not.toBeNull()
+    expect(active.host.textContent).not.toMatch(/allowed|review the test command|needs you/i)
+    await active.close()
+
+    const failed = { ...tool, toolCall: { ...tool.toolCall!, status: 'error' as const } }
+    const entries = [saved, failed, request]
+    expect(trailSteps(entries, 'fai').map(step => step.state)).toEqual(['done', 'failed'])
+    const finished = await mountTurn(entries, 'Run the tests')
+    expect(finished.host.querySelectorAll('.ui-atrc__title')).toHaveLength(2)
+    expect(finished.host.textContent).not.toMatch(/allowed|review the test command|needs you/i)
+    expect(request.approval.decision).toBe(decision)
+    await finished.close()
+  })
+
+  it('keeps an independent pending request visible when another request was allowed', async () => {
+    const allowed = pendingApproval('first', 'Previous request', { command: 'npm test' })
+    allowed.approval = { ...allowed.approval!, status: 'resolved', decision: 'allow_once' }
+    const second = pendingApproval('second', 'New request', { command: 'npm test' })
+    const tool = toolEntry('test', 'Running a command', 'shell', 'running', { command: 'npm test' })
+    const view = await mountTurn([allowed, tool, second], 'Run again')
+    expect(view.host.querySelectorAll('[data-trail-approval]')).toHaveLength(1)
+    expect(view.host.querySelector('[data-trail-approval]')?.getAttribute('data-approval')).toBe('second')
+    expect(view.host.textContent).toContain('New request')
+    expect(view.host.textContent).not.toContain('Previous request')
+    expect(view.host.querySelectorAll('.ui-atrc__title')).toHaveLength(1)
     await view.close()
   })
 
@@ -444,12 +479,13 @@ describe('trail and approval are one unit', () => {
     const running = toolEntry('shell', 'Running a command', 'shell', 'running', { command: 'npm test' }, 3_000)
     const approval = pendingApproval('ap', 'Run the test suite before we ship.', { command: 'npm test' }, 4_000)
     const steps = trailSteps([saved, messaged, running, approval], 'fai', 'Needs your input')
-    expect(steps.map((step) => step.title)).toEqual(['Saved to memory', 'Messaged Iris', 'Running a command'])
+    expect(steps.map((step) => step.title)).toEqual(['Saved to memory', 'Messaged Iris', 'Waiting for approval'])
     expect(steps.filter((step) => step.state === 'waiting')).toHaveLength(1)
     const html = renderToStaticMarkup(<ChatTrail bot={fai} entries={[saved, messaged, running, approval]} title="Great. Run the test suite before we ship." activity="Needs your input" />)
     expect(html).toContain('Saved to memory')
     expect(html).toContain('Messaged Iris')
-    expect(html).toContain('Running a command')
+    expect(html).toContain('Waiting for approval')
+    expect(html).not.toContain('Running a command')
     expect(html).toContain('Needs you')
     expect(html).not.toContain('Needs your input')
   })
