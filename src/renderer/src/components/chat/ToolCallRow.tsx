@@ -3,29 +3,32 @@
 // replaces the ordinary "N messages with …" control.
 
 import clsx from 'clsx'
-import { CircleX, MessagesSquare } from 'lucide-react'
+import { useState } from 'react'
+import { Ban, ChevronDown, CircleStop, CircleX, MessagesSquare } from 'lucide-react'
 import type { Entry, ToolCallInfo } from '@shared/domain'
 import { useData } from '../../store/data'
 import { findBotByRef } from '../../lib/bots'
-import { toolIcon, visibleToolLabel } from '../../lib/tools'
+import { plainApprovalSummary, prettyJson, toolIcon, visibleToolLabel } from '../../lib/tools'
 import { BotAvatar } from '../avatar/BotAvatar'
 import { Spinner } from '../ui/Badge'
 import { HtmlArtifactCard } from './HtmlArtifactCard'
+import { CopyButton } from './Markdown'
 import { ToolCallCard, type ToolCallStatus } from '../ui/tool-call-card-clean'
 
 function cardOf(call: ToolCallInfo): { status: ToolCallStatus; summary: string; error?: string } {
   const label = visibleToolLabel(call.toolName, call.title)
   if (call.status === 'running') return { status: 'running', summary: label }
   if (call.status === 'done') return { status: 'success', summary: label }
-  if (call.status === 'denied') return { status: 'error', summary: `${label}. Denied`, error: 'Denied' }
-  if (call.status === 'cancelled') return { status: 'error', summary: `${label}. Stopped`, error: 'Stopped' }
   return { status: 'error', summary: label, error: call.resultText?.trim() || 'The tool call failed.' }
 }
 
-export function ToolCallRow({ entry }: { entry: Entry }) {
+export function ToolCallRow({ entry, declinedRequest }: { entry: Entry; declinedRequest?: string }) {
   const call = entry.toolCall
   if (!call) return null
   if (call.htmlPreview && call.status === 'done') return <HtmlArtifactCard artifact={call.htmlPreview} />
+  if (call.status === 'denied' || call.status === 'cancelled') {
+    return <StoppedCall call={call} request={declinedRequest} />
+  }
   if (call.toolName === 'send_to_agent') return <ExchangeCard entry={entry} call={call} />
 
   const Icon = toolIcon(call.toolName)
@@ -48,6 +51,31 @@ export function ToolCallRow({ entry }: { entry: Entry }) {
       />
     </div>
   )
+}
+
+/** A decision or a stop isn't an execution error. Keep the request available on demand. */
+function StoppedCall({ call, request }: { call: ToolCallInfo; request?: string }) {
+  const [open, setOpen] = useState(false)
+  const denied = call.status === 'denied'
+  const Icon = denied ? Ban : CircleStop
+  const title = request ? plainApprovalSummary(request) : visibleToolLabel(call.toolName, call.title)
+  return <div className="w-full max-w-[min(100%,620px)] text-[12.5px] text-fg-2">
+    <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}
+      className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left hover:bg-hover">
+      <Icon size={14} className="shrink-0" aria-hidden />
+      <span role="status" className="font-medium">{denied ? 'Denied' : 'Stopped'}</span>
+      <span dir="auto" className="min-w-0 flex-1 truncate text-fg-3" title={title}>{title}</span>
+      <ChevronDown size={14} className={clsx('shrink-0', open && 'rotate-180')} aria-hidden />
+    </button>
+    {open && <div className="space-y-2 rounded-md bg-sunken p-3">
+      {[['Request', prettyJson(call.input)], ['Result', call.resultText]].map(([label, text]) => text && (
+        <div key={label}>
+          <div className="flex items-center justify-between">{label}<CopyButton getText={() => text} label={'Copy ' + label} /></div>
+          <pre className="selectable max-h-56 overflow-auto whitespace-pre-wrap break-words font-mono text-[11.5px]" dir="auto">{text}</pre>
+        </div>
+      ))}
+    </div>}
+  </div>
 }
 
 function ExchangeCard({ entry, call }: { entry: Entry; call: ToolCallInfo }) {
@@ -80,8 +108,6 @@ function ExchangeCard({ entry, call }: { entry: Entry; call: ToolCallInfo }) {
             <CircleX size={13} />
             Failed
           </span>
-        ) : call.status === 'cancelled' || call.status === 'denied' ? (
-          <span className="text-2xs text-fg-4">{call.status === 'denied' ? 'Denied' : 'Stopped'}</span>
         ) : null}
       </div>
       {typeof input.message === 'string' && <p className="mt-1.5 line-clamp-2 text-[12.5px] text-fg-2">{input.message}</p>}

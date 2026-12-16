@@ -28,6 +28,33 @@ function EntryView({ entry, conv, first, colored, hideReplyQuote }: {
   }
 }
 
+// The host may reorder object keys when preparing a request for review. Arrays
+// remain ordered. If the input is too deeply nested, fall back to separate rows.
+function sameInput(left: unknown, right: unknown, depth = 0): boolean {
+  if (left === right) return true
+  if (depth >= 64 || !left || !right || typeof left !== 'object' || typeof right !== 'object') return false
+  if (Array.isArray(left) || Array.isArray(right)) {
+    return Array.isArray(left) && Array.isArray(right) && left.length === right.length &&
+      left.every((value, i) => sameInput(value, right[i], depth + 1))
+  }
+  const keys = Object.keys(left)
+  return keys.length === Object.keys(right).length && keys.every(key => Object.hasOwn(right, key) &&
+    sameInput((left as Record<string, unknown>)[key], (right as Record<string, unknown>)[key], depth + 1))
+}
+
+/** Combine the explicit denial only for a lone call immediately followed by the same request. */
+function declinedPair(entries: Entry[]) {
+  const index = entries.findIndex(e => e.toolCall?.status === 'denied')
+  const call = entries[index]?.toolCall
+  if (!call) return
+  const decision = entries[index + 1]
+  const approval = decision?.approval
+  if (!decision || approval?.status !== 'resolved' || approval.decision !== 'deny' ||
+      approval.toolName !== call.toolName || !approval.summary.trim() ||
+      !sameInput(approval.input, call.input)) return
+  return { index, decisionId: decision.id, summary: approval.summary }
+}
+
 export function AuthorRun({ author, entries, conv, prompt, directReplies }: {
   author: Author; entries: Entry[]; conv: Conversation; prompt?: string; directReplies?: ReadonlySet<string>
 }) {
@@ -52,6 +79,7 @@ export function AuthorRun({ author, entries, conv, prompt, directReplies }: {
   const name = bot?.name ?? 'Deleted bot'
   const pending = entries.filter((entry) => entry.approval?.status === 'pending')
   const asTrail = !!bot && (pending.length > 0 || showAsTrail(entries))
+  const declined = !asTrail && declinedPair(entries)
   const covered = new Set(
     asTrail
       ? entries.flatMap((entry) =>
@@ -97,10 +125,12 @@ export function AuthorRun({ author, entries, conv, prompt, directReplies }: {
           </div>
         )}
         {entries.map((e, i) => {
-          if (covered.has(e.id)) return null
+          if (covered.has(e.id) || (declined && declined.decisionId === e.id)) return null
           return (
             <div key={e.id} className="w-full">
-              <EntryView entry={e} conv={conv} first={i === 0} hideReplyQuote={directReplies?.has(e.id)} />
+              {declined && declined.index === i
+                ? <ToolCallRow entry={e} declinedRequest={declined.summary} />
+                : <EntryView entry={e} conv={conv} first={i === 0} hideReplyQuote={directReplies?.has(e.id)} />}
             </div>
           )
         })}

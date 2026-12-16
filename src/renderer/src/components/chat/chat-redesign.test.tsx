@@ -423,6 +423,46 @@ describe('trail and approval are one unit', () => {
     }
   }
 
+  it('keeps a declined request in a single closed row with its details available', async () => {
+    const input = { command: 'npm test', flags: [{ name: 'unit', enabled: true }] }
+    const tool = toolEntry('tool', 'Running a command', 'shell', 'denied', input)
+    const decision = pendingApproval('request', 'Run `npm test`', { flags: [{ enabled: true, name: 'unit' }], command: input.command })
+    decision.approval = { ...decision.approval!, status: 'resolved', decision: 'deny' }
+    const view = await mountTurn([tool, decision], 'Check this project')
+    try {
+      const button = view.host.querySelector('[aria-expanded]')!
+      expect(view.host.querySelector('pre')).toBeNull()
+      expect(button.textContent).toContain('Run npm test')
+      expect(button.textContent).toContain('Denied')
+      expect(button.getAttribute('aria-expanded')).toBe('false')
+      expect(view.host.textContent).not.toMatch(/failed|allow once/i)
+      expect(view.host.textContent?.match(/Denied/g)).toHaveLength(1)
+      await act(async () => { button.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
+      expect(button.getAttribute('aria-expanded')).toBe('true')
+      expect(view.host.querySelector('pre')?.textContent).toContain('command')
+    } finally { await view.close() }
+  })
+
+  it('retains an unrelated decision beside an independently blocked call', async () => {
+    const tool = toolEntry('tool', 'Running a command', 'shell', 'denied', { command: 'npm run', args: ['test', 'build'] })
+    const other = pendingApproval('other', 'Run the build', { command: 'npm run', args: ['build', 'test'] })
+    other.approval = { ...other.approval!, status: 'resolved', decision: 'deny' }
+    const view = await mountTurn([tool, other], 'Check this project')
+    try {
+      expect(view.host.querySelector('[aria-expanded]')?.textContent).not.toContain('Run the build')
+      expect(view.host.textContent).toContain('Run the build')
+      expect(view.host.textContent).not.toMatch(/failed/i)
+    } finally { await view.close() }
+  })
+
+  it.each([['cancelled', 'Stopped'], ['error', 'Failed']] as const)('describes a %s call accurately', (state, label) => {
+    const tool = toolEntry('tool', 'Reading a file', 'read_file', state)
+    const html = renderToStaticMarkup(<ToolCallRow entry={tool} />)
+    expect(html).toContain('>' + label + '<')
+    if (state === 'cancelled') expect(html).not.toMatch(/>Failed<|failed: Stopped/)
+    else expect(html).toContain('The tool call failed.')
+  })
+
   it('labels partial work and later questions without resurfacing a prior draft or internal IDs', () => {
     const step = toolEntry('step', 'Task review', 'review_work', 'done')
     const receipt = { id: 'hidden-id', state: 'review', objective: 'البوابة', revision: 2, partial: true, result: 'Earlier draft' }
