@@ -366,6 +366,21 @@ describe('reply context in the transcript', () => {
     expect(reply.replyToId).toBe(first.id)
   })
 
+  it('does not repeat a single prompt in the progress heading, even while asking for permission', async () => {
+    const waiting = toolEntry('run', 'Running a command', 'shell', 'running', { command: 'npm test' })
+    const approval = pendingApproval('ask', 'Run npm test', { command: 'npm test' })
+    const pending = await transcript([first, waiting, approval])
+    expect(pending.split(first.text)).toHaveLength(2)
+    expect(pending).toContain('Waiting for approval')
+    const read = toolEntry('list', 'Checking the dashboard', 'list_dashboard_cards', 'done')
+    const done = await transcript([first, saved, read, reply])
+    expect(done.split(first.text)).toHaveLength(2)
+    expect(done).toContain('Progress')
+    expect(done).toContain('Checking the dashboard')
+    const group: Conversation = { ...dm, kind: 'group', botIds: [fai.id, iris.id] }
+    expect((await transcript([first, saved, read], group)).split(first.text)).toHaveLength(3)
+  })
+
   it('keeps the original context for older questions, queued messages and missing history', async () => {
     expect(await transcript([first, next, reply])).toContain('Replying to You: Chart for Doha')
     expect(await transcript([first, next, { ...reply, replyToId: next.id }])).toContain('Replying to You: Chart for Lusail')

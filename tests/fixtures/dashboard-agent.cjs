@@ -27,6 +27,8 @@ async function verifyDashboardAgent({ route, click, fill, contains, evaluate, in
   await click('Send message')
   await contains('Allow once')
   await contains('Waiting for approval')
+  const progressHeading = "document.querySelector('.trail-unit .ui-atrc__task')?.textContent"
+  assert.equal(await evaluate(progressHeading), 'Progress', 'A pending request should not repeat the prompt')
   assert(!(await invoke('dashboard:list')).some(card => card.title === title), 'A pending tool approval cannot publish a chart')
   await click('Allow once')
   await contains(reply)
@@ -45,6 +47,7 @@ async function verifyDashboardAgent({ route, click, fill, contains, evaluate, in
   assert.deepEqual(entries.filter(e => e.approval).map(e => e.approval.decision), ['allow_once'])
   assert.deepEqual(await evaluate("[...document.querySelectorAll('.trail-unit .ui-atrc__title')].map(el => el.textContent)"),
     calls.map(c => c.title), 'Only actual tool calls count as steps')
+  assert.equal(await evaluate(progressHeading), 'Progress', 'A finished trail should not repeat the prompt')
   assert.equal(await evaluate("document.querySelectorAll('[data-trail-approval]').length"), 0)
   assert.doesNotMatch(await evaluate('document.body.innerText'), /Allowed once|Allow once|Waiting for approval/)
   await route('Dashboard')
