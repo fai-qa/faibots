@@ -4,12 +4,12 @@ import type { Bot, Conversation } from '@shared/domain'
 import { availabilityIssue, botInactive } from '@shared/bot-availability'
 import { confirmBotAvailability } from '../details/BotAvailability'
 import { liveFor, useData } from '../../store/data'
-import { navigate, openDetails, useUi } from '../../store/ui'
+import { navigate, openDetails, openSettings, useUi } from '../../store/ui'
 import { loadEntries, markRead, sendMessage, stopConversation } from '../../store/actions'
 import { conversationTitle, mainBotRole, membersOf } from '../../lib/bots'
 import { joinNames, modKey, plural } from '../../lib/format'
 import { BotAvatar, GroupAvatar } from '../avatar/BotAvatar'
-import { IconButton } from '../ui/Button'
+import { Button, IconButton } from '../ui/Button'
 import { Composer } from '../composer/Composer'
 import { FindBar } from './FindBar'
 import { PresenceLine } from './PresenceLine'
@@ -25,6 +25,7 @@ import { ChatModelPicker } from '../details/BotModelChooser'
 export function ChatView({ conv }: { conv: Conversation }) {
   const botMap = useData((s) => s.botMap)
   const loaded = useData((s) => !!s.entries[conv.id])
+  const firstVisit = useData((s) => s.entries[conv.id]?.length === 0 && s.providers.length === 0)
   const busy = useData((s) => liveFor(s.live, conv.id).length > 0)
   const findOpen = useUi((s) => s.findOpen)
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -57,13 +58,23 @@ export function ChatView({ conv }: { conv: Conversation }) {
     conv.kind === 'dm' ? `Message ${members[0]?.name ?? 'bot'}` : conv.kind === 'group' ? 'Message group' : ''
 
   const directBot = conv.kind === 'dm' ? members[0] : undefined
+  const setupInWelcome = firstVisit && !!directBot?.isPrimary && !inactive && !busy
   const defaultGreeting = directBot?.isPrimary ? mainBotRole : 'Say hello, or ask for something specific.'
   const empty =
     conv.kind === 'dm' && members[0] ? (
       <div className="flex flex-col items-center text-center">
         <BotAvatar bot={members[0]} size={members[0].isPrimary ? 120 : 64} state={members[0].isPrimary ? 'idle' : undefined} />
         <div className={`bot-${members[0].avatar.color} mt-3 text-[15px] font-semibold text-bot-fg`}>{members[0].name}</div>
-        <p className="mt-1 max-w-[320px] text-[12.5px] text-fg-3">{members[0].description || (members[0].model.providerId ? defaultGreeting : 'Set up a model to start chatting.')}</p>
+        {setupInWelcome ? (
+          <>
+            <p className="mt-2 max-w-[300px] text-ui leading-relaxed text-fg-2">
+              Connect an account or use a model running on this computer to start chatting.
+            </p>
+            <Button variant="primary" className="mt-4" onClick={() => openSettings('providers')}>Set up a model</Button>
+          </>
+        ) : (
+          <p className="mt-1 max-w-[320px] text-[12.5px] text-fg-3">{members[0].description || defaultGreeting}</p>
+        )}
       </div>
     ) : conv.kind === 'group' ? (
       <div className="flex flex-col items-center text-center">
@@ -83,7 +94,7 @@ export function ChatView({ conv }: { conv: Conversation }) {
 
   return (
     <section className="flex h-full min-w-0 flex-1 flex-col bg-pane" aria-label={conversationTitle(conv, botMap)}>
-      <ChatHeader conv={conv} onShare={() => setSharing(true)} onWho={conv.kind === 'group' ? () => setOverview(true) : undefined} />
+      <ChatHeader conv={conv} setupInWelcome={setupInWelcome} onShare={() => setSharing(true)} onWho={conv.kind === 'group' ? () => setOverview(true) : undefined} />
       {sharing && <ShareConversation conv={conv} preferred={sharing === true ? undefined : sharing} onClose={() => setSharing(false)} />}
       {conv.kind === 'dm' && members[0]?.isPrimary && <WorkBriefPanel key={conv.id} conversationId={conv.id} />}
       {!isMockBridge() && conv.kind === 'dm' && members[0] && !members[0].isPrimary && <SpecialistHandoff key={conv.id} conversationId={conv.id}/>}
@@ -117,6 +128,7 @@ export function ChatView({ conv }: { conv: Conversation }) {
       {!readOnly && !overview && !inactive && (
         <Composer
           draftKey={conv.id}
+          setupInWelcome={setupInWelcome}
           conversationId={conv.id}
           placeholder={placeholder}
           members={members}
@@ -139,7 +151,9 @@ export function dmHeaderRole(bot: Pick<Bot, 'label' | 'isPrimary'>): string | un
   return label
 }
 
-function ChatHeader({ conv, onWho, onShare }: { conv: Conversation; onWho?: () => void; onShare: () => void }) {
+function ChatHeader({ conv, onWho, onShare, setupInWelcome }: {
+  conv: Conversation; onWho?: () => void; onShare: () => void; setupInWelcome: boolean
+}) {
   const botMap = useData((s) => s.botMap)
   const live = useData((s) => conv.kind === 'dm' ? s.live[`${conv.id}:${conv.botIds[0]}`] : undefined)
   const detailsOpen = useUi((s) => s.detailsOpen)
@@ -169,7 +183,7 @@ function ChatHeader({ conv, onWho, onShare }: { conv: Conversation; onWho?: () =
           )}
         </div>
       </div>
-      {conv.kind !== 'exchange' && <ChatModelPicker key={conv.id} members={members} group={conv.kind === 'group'} />}
+      {conv.kind !== 'exchange' && !setupInWelcome && <ChatModelPicker key={conv.id} members={members} group={conv.kind === 'group'} />}
       {onWho && (
         <button type="button" onClick={onWho} className="rounded-md px-2 py-1 text-[13px] text-fg-3 hover:bg-hover hover:text-fg">
           Who said what

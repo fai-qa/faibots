@@ -13,6 +13,7 @@ const { calendarReply, verifyCalendar } = require('./fixtures/calendar-once.cjs'
 const { questionTurn, verifyQuestions } = require('./fixtures/user-question.cjs')
 
 const { renderer, until, captureRendered } = require('./fixtures/windows-renderer.cjs')
+const { checkWelcome, checkWorkspaceLinks } = require('./fixtures/workspace-first-visit.cjs')
 
 const root = resolve(__dirname, '..')
 const packagedAsar = process.env.FAIBOTS_SMOKE_ASAR && resolve(process.env.FAIBOTS_SMOKE_ASAR)
@@ -39,6 +40,7 @@ async function exercise(view, profile, origin) {
   assert(await evaluate('typeof window.faibots?.invoke === "function"'), 'The production sandboxed preload must expose its IPC bridge; a demo renderer cannot qualify the release.')
   const [bot] = (await invoke('bots:list')).filter(b => b.isPrimary)
   assert(bot)
+  if (!workflowsOnly) await checkWelcome({ ...renderer(view), screenshot, until })
   await invoke('settings:update', { userName: 'Alex Morgan' })
   const provider = await invoke('providers:save', { kind: 'openai-compatible', label: 'Workspace fixture', baseUrl: origin,
     defaultModelId: 'local-measure', enabled: true })
@@ -54,6 +56,9 @@ async function exercise(view, profile, origin) {
     return receipt
   }
 
+  await until(() => evaluate(`Boolean(document.querySelector('button[aria-label^="Choose model for fai"]'))`), 'configured model picker')
+  assert.doesNotMatch(await evaluate('document.body.innerText'), /Set up a model/)
+  await checkWorkspaceLinks({ ...renderer(view), screenshot, until })
   await require('./fixtures/provider-settings.cjs').verifySettingsPage({ ...renderer(view), screenshot, until })
   await route('Analytics')
   await contains('No model activity in this period')

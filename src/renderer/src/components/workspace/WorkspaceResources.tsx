@@ -1,30 +1,45 @@
-import { ArrowUpRight, BookOpen } from 'lucide-react'
+import { ArrowUpRight } from 'lucide-react'
 import { openSettings, navigate, type WorkspacePage } from '../../store/ui'
 import { Button } from '../ui/Button'
 import { WorkspacePageFrame } from './WorkspacePageFrame'
 
-const guides: Array<{ page: WorkspacePage; name: string; guide: string }> = [
-  { page: 'dashboard', name: 'Build a dashboard', guide: 'Compare series, inspect exact chart values, or keep a KPI in sight. Open a bot-created card’s source to ask for a revision.' },
-  { page: 'workflows', name: 'Run a workflow', guide: 'Choose a template or build steps for your bots. Supply an input, follow each result and respond when a step needs your approval.' },
-  { page: 'tasks', name: 'Find a conversation', guide: 'Search threads, check unread work or open the task activity view to follow a handoff.' },
-  { page: 'schedules', name: 'Plan recurring work', guide: 'Choose the bot that will own a routine, set its prompt and cadence, then review its planned dates and recorded runs.' },
-  { page: 'analytics', name: 'Understand usage', guide: 'Filter by bot and time period to see turns, errors and the token counts your providers report.' },
-  { page: 'marketplace', name: 'Add a bot, app or skill', guide: 'Search by task, then review a bot, app, bundle, skill or workflow. In chat, use @ to choose a specialist, $ for assigned skills and / for commands.' }
+const topics: { title: string; guides: { page: WorkspacePage; name: string; guide: string }[] }[] = [
+  { title: 'Work with bots', guides: [
+    { page: 'marketplace', name: 'Add a bot, app or skill', guide: 'Find a tool for your task and review its access before connecting it.' },
+    { page: 'tasks', name: 'Find a conversation', guide: 'Search threads, catch up on unread replies or follow a handoff between bots.' },
+    { page: 'workflows', name: 'Run a workflow', guide: 'Start from a template, give the bots a task and review any steps that need your approval.' }
+  ] },
+  { title: 'Plan and review work', guides: [
+    { page: 'schedules', name: 'Plan recurring work', guide: 'Pick a bot, set the timing and check when the routine last ran.' },
+    { page: 'dashboard', name: 'Build a dashboard', guide: 'Compare figures, track a trend or ask a bot to revise a chart it made.' },
+    { page: 'analytics', name: 'Understand usage', guide: 'Filter by bot and date to see turns, errors and token counts reported by your providers.' }
+  ] }
 ]
 
 export function HelpView() {
   return <WorkspacePageFrame title="Help">
-    <h2 className="text-xl font-semibold tracking-tight">Using your workspace</h2>
-    <div className="grid gap-3 md:grid-cols-2">{guides.map(g => <button type="button" key={g.page}
-      onClick={() => navigate({ kind: g.page })} className="rounded-xl border border-line-soft p-4 text-left hover:bg-hover">
-      <span className="flex items-center justify-between gap-3 font-semibold">{g.name}<ArrowUpRight size={16} /></span>
-      <span className="mt-2 block text-ui leading-relaxed text-fg-3">{g.guide}</span>
-    </button>)}</div>
-    <Button onClick={() => openSettings('providers')}>Codex and model accounts</Button>
-    <p className="max-w-2xl text-ui text-fg-3">When a bot asks for input, choose an option or write your own answer in the chat. Open the fai desktop companion to return to the conversation behind an action or result.</p>
-    <div className="flex flex-wrap gap-4 text-ui text-fg-2">
-      <a className="inline-flex items-center gap-1.5 underline" target="_blank" rel="noreferrer" href="https://github.com/fai-qa/faibots/releases/latest"><BookOpen size={14} /> Release notes and downloads</a>
-      <a className="underline" target="_blank" rel="noreferrer" href="https://github.com/fai-qa/faibots/issues">Report a problem</a>
+    <div className="@container mx-auto max-w-[860px] space-y-7">
+      {topics.map(({ title, guides }) => <section key={title} aria-label={title}>
+        <h2 className="mb-2 text-[17px] font-semibold tracking-tight">{title}</h2>
+        <ul className="divide-y divide-line-soft">
+          {guides.map(({ page, name, guide }) => <li key={page}>
+            <button type="button" aria-label={name} aria-describedby={`guide-${page}`}
+              onClick={() => navigate({ kind: page })}
+              className="-mx-2 grid w-[calc(100%+1rem)] gap-1 rounded-md px-2 py-3 text-left text-ui hover:bg-hover focus-visible:outline-2 focus-visible:outline-accent @lg:grid-cols-[12rem_1fr] @lg:gap-5">
+              <span className="font-medium text-accent-fg">{name}</span>
+              <span id={`guide-${page}`} className="leading-relaxed text-fg-2">{guide}</span>
+            </button>
+          </li>)}
+        </ul>
+      </section>)}
+      <section className="space-y-3">
+        <h2 className="text-[17px] font-semibold tracking-tight">Accounts and support</h2>
+        <Button size="sm" onClick={() => openSettings('providers')}>Codex and model accounts</Button>
+        <div className="flex flex-wrap gap-x-5 gap-y-2 text-ui text-fg-2">
+          <a className="inline-flex items-center gap-1 underline underline-offset-2" target="_blank" rel="noreferrer" href="https://github.com/fai-qa/faibots/releases/latest">Release notes and downloads <ArrowUpRight aria-hidden size={14} /></a>
+          <a className="inline-flex items-center gap-1 underline underline-offset-2" target="_blank" rel="noreferrer" href="https://github.com/fai-qa/faibots/issues">Report a problem <ArrowUpRight aria-hidden size={14} /></a>
+        </div>
+      </section>
     </div>
   </WorkspacePageFrame>
 }
