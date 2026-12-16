@@ -1,4 +1,4 @@
-// @mention parsing for conversations (ARCHITECTURE §5.2).
+// @mention parsing for conversations (docs/ARCHITECTURE.md#group-turns).
 //
 // Each member answers to four kinds of handle, case-insensitive: its @handle, its full name,
 // its name without spaces, and the first word of its name. "@everyone" and "@all" address every

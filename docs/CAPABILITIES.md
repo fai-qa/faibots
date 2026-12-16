@@ -1,5 +1,7 @@
 # Capability guide
 
+See [how a message becomes a reply](ARCHITECTURE.md) for tool permissions, group routing, delegation budgets and context management.
+
 Open the workspace sidebar for Dashboard, Workflows, Threads, Schedule, Analytics, Library, Marketplace and Help. Use **All modules** to find an unpinned page. [Workspace walkthrough](WORKSPACE.md)
 
 Open a bot’s details to find **Profile**, **Skills**, **Review**, **Activity** and **Meetings**. Find plugin bundles under **Settings → Skills & plugins** and screen capture in the message composer.

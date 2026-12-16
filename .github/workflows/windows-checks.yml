@@ -26,6 +26,8 @@ jobs:
       - run: node --test scripts/check-release-content.test.mjs
       - run: node --test scripts/check-packaged-credentials.test.mjs
       - run: node scripts/check-release-content.mjs
+      - name: Verify offline speech benchmark scoring
+        run: python -B scripts/test_benchmark_voice.py
       - run: npm run typecheck
       # Database recovery tests share the hosted Windows disk. Run one test file at a time.
       - run: npm test -- --maxWorkers=1
@@ -53,6 +55,10 @@ jobs:
         run: |
           node tests/windows-desktop-smoke.cjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      # Check that the measurement path and task outcomes still work. Runner speed is variable.
+      - name: Verify reply, file approval and reviewed draft measurements
+        timeout-minutes: 5
+        run: node tests/windows-completed-task-metrics.cjs 1
       - name: Check delegation across forced restarts
         timeout-minutes: 5
         shell: pwsh

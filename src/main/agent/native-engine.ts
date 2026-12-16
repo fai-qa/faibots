@@ -1,4 +1,4 @@
-// The native TurnEngine: FaiBots's own tool loop over a ModelAdapter (Claude API, OpenAI, Gemini,
+// The native TurnEngine: the faibots tool loop over a ModelAdapter (Claude API, OpenAI, Gemini,
 // xAI, OpenAI-compatible). Each step streams one model response; tool calls go through the
 // ToolRegistry (permissions, approval cards), and their results go back as one batch. At most 25
 // steps per turn. Before the first step the history is compacted when it is too long.

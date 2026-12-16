@@ -1,6 +1,7 @@
 // Build faibots, then run: node tests/windows-completed-task-metrics.cjs [1..20 samples]
 // FAIBOTS_SMOKE_ELECTRON may identify an existing local Electron executable.
-// A sample is a fresh process and profile. It completes the same scenario twice in that process.
+// Optional FAIBOTS_SMOKE_ASAR and FAIBOTS_METRICS_BASELINE compare two archive payloads.
+// A sample starts a fresh process and profile for each scenario and completes it twice.
 const assert = require('node:assert/strict')
 const { execFileSync } = require('node:child_process')
 const { createHash } = require('node:crypto')
@@ -13,6 +14,7 @@ const { pathToFileURL } = require('node:url')
 const { useProfile, finishSmoke, runElectron, electronExecutable } = require('./fixtures/windows-electron.cjs')
 const {
   startFixture,
+  probes,
   sourceName,
   sourceText,
   question,
@@ -166,7 +168,35 @@ async function keyboardAndDisplay(window) {
   }
 }
 
-async function measureInDesktop(profile, scenario, baseUrl) {
+// In one renderer clock, from the send invocation to the expected text in a laid-out
+// chat bubble. The fixture emits one text delta. This is not a remote-model token timer.
+async function firstReply(conversationId, { question, answer }) {
+  const present = () => Array.from(document.querySelectorAll('main [data-entry-text]')).some(
+    node => node.getClientRects().length && node.innerText.trim() === answer
+  )
+  if (present()) throw new Error('Probe answer already present')
+  let observer, timer
+  const text = new Promise((resolve, reject) => {
+    observer = new MutationObserver(() => {
+      if (present()) resolve(performance.now())
+    })
+    observer.observe(document.querySelector('main'), { subtree: true, childList: true, characterData: true })
+    timer = setTimeout(() => reject(new Error('No reply text in chat')), 30000)
+  })
+  try {
+    const start = performance.now()
+    const [observed] = await Promise.all([text, window.faibots.invoke('conv:send', {
+      conversationId, text: question, clientNonce: crypto.randomUUID(),
+      attachmentPaths: [], mentions: [], mentionsEveryone: false
+    })])
+    return observed - start
+  } finally {
+    observer.disconnect()
+    clearTimeout(timer)
+  }
+}
+
+async function measureInDesktop(profile, scenario, appRoot, baseUrl) {
   const { app } = require('electron')
   const start = performance.now()
   useProfile(app, profile)
@@ -183,7 +213,10 @@ async function measureInDesktop(profile, scenario, baseUrl) {
       let db
       try {
         const readyUi = () =>
-          view.executeJavaScript('Boolean(document.querySelector(\'main textarea[aria-label="Message fai"]\'))')
+          view.executeJavaScript(`(() => {
+            const composer = document.querySelector('main textarea[aria-label="Message fai"]')
+            return Boolean(composer?.getClientRects().length && !composer.disabled && !composer.readOnly)
+          })()`)
         await until(readyUi, 'fai composer')
         const startup = startupFamily()
         startup.elapsedMs = round(performance.now() - start)
@@ -217,7 +250,17 @@ async function measureInDesktop(profile, scenario, baseUrl) {
           const assignmentsBefore = db.prepare('select count(*) n from delegations').get().n
           const endResource = processFamily(app)
           let evidence
-          if (scenario === 'C01') {
+          if (scenario === 'C00') {
+            const probe = probes[temperature]
+            const ms = await view.executeJavaScript(
+              '(' + firstReply.toString() + ')(' + JSON.stringify(dm.id) + ',' + JSON.stringify(probe) + ')'
+            )
+            assert(Number.isFinite(ms) && ms > 0)
+            await until(() => turnMark() > before, 'completed reply probe')
+            const { entries } = await invoke('conv:entries', { conversationId: dm.id })
+            assert(entries.some(e => e.author.botId === chief.id && e.text === probe.answer && !e.isStreaming))
+            evidence = { answer: probe.answer, firstTextMs: round(ms) }
+          } else if (scenario === 'C01') {
             const previous = (await invoke('conv:entries', { conversationId: dm.id })).entries.at(-1)?.seq ?? 0
             await invoke('conv:send', {
               conversationId: dm.id,
@@ -244,6 +287,7 @@ async function measureInDesktop(profile, scenario, baseUrl) {
             await until(() => turnMark() > before, 'completed direct turn')
             const newAssignments = db.prepare('select count(*) n from delegations').get().n - assignmentsBefore
             assert.equal(newAssignments, 0)
+            assert.equal(approvals, 1, 'Expected a fresh approval for the attached file')
             evidence = { answer: directAnswer, sourceSha256: source.sha256, newAssignments, approvals }
           } else {
             const first = await invoke('projects:start-mission', { projectId })
@@ -301,7 +345,9 @@ async function measureInDesktop(profile, scenario, baseUrl) {
         }
         writeFileSync(
           join(profile, 'completed-task.json'),
-          JSON.stringify({ startup, keyboard, runs, electron: process.versions.electron })
+          JSON.stringify({ startup, keyboard, runs, electron: process.versions.electron,
+            appVersion: JSON.parse(readFileSync(join(appRoot, 'package.json'), 'utf8')).version,
+            mainBundleSha256: hash(readFileSync(join(appRoot, 'out/main/index.js'))) })
         )
         finishSmoke(app)
       } catch (error) {
@@ -312,7 +358,7 @@ async function measureInDesktop(profile, scenario, baseUrl) {
       }
     })
   })
-  await import(pathToFileURL(join(root, 'out', 'main', 'index.js')).href)
+  await import(pathToFileURL(join(appRoot, 'out', 'main', 'index.js')).href)
 }
 
 async function run() {
@@ -323,8 +369,15 @@ async function run() {
   assert(Number.isInteger(count) && count >= 1 && count <= 20, 'Use 1 to 20 independent profile pairs')
   const electron = electronExecutable()
   const reportRoot = mkdtempSync(join(tmpdir(), 'faibots-metrics-'))
+  const candidate = process.env.FAIBOTS_SMOKE_ASAR ? resolve(process.env.FAIBOTS_SMOKE_ASAR) : root
+  const baseline = process.env.FAIBOTS_METRICS_BASELINE && resolve(process.env.FAIBOTS_METRICS_BASELINE)
+  if (baseline) assert(candidate !== root && candidate !== baseline, 'Compare two separate packaged apps')
+  const builds = [{ id: 'candidate', path: candidate }]
+  if (baseline) builds.push({ id: 'baseline', path: baseline })
   const report = {
-    revision: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim(),
+    harnessSha256: hash(readFileSync(__filename)),
+    fixtureSha256: hash(readFileSync(join(__dirname, 'fixtures/desktop-metrics-model.cjs'))),
+    harnessRevision: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim(),
     desktopIsolation: process.env.FAIBOTS_QA_HIDDEN_DESKTOP ? 'Separate Win32 desktop' : 'Current desktop',
     windowsBuild: release(),
     measuredAt: new Date().toISOString(),
@@ -333,29 +386,39 @@ async function run() {
     logicalProcessors: cpus().length,
     systemMemoryGiB: round(totalmem() / 1024 ** 3),
     electronExecutableSha256: hash(readFileSync(electron)),
-    mainBundleSha256: hash(readFileSync(join(root, 'out', 'main', 'index.js'))),
+    archives: Object.fromEntries(builds.map(b => [b.id, b.path === root ? null : hash(readFileSync(b.path))])),
     provider: 'Deterministic loopback fixture; tokenizer and account price unavailable.',
     method:
-      'First and second completed task in a fresh process. Setup excluded from task time. Startup separately measured from Electron test entry to usable composer. CPU is summed cumulative Electron-process time; peak is maximum sampled concurrent working set, including shared pages. The external fixture is excluded. Between-sample short-lived processes and higher peaks may be missed.',
+      'First and second completed task in a fresh process. Setup excluded from task time. Startup measured from fixture entry after imports to detection of the composer. CPU is summed cumulative Electron-process time; peak is maximum sampled concurrent working set, including shared pages. The external fixture is excluded. Between-sample short-lived processes and higher peaks may be missed.',
+    firstText: 'C00 only. Renderer send invocation to the first laid-out message containing the one-delta answer.',
     profiles: []
   }
   const { server, url } = await startFixture()
   try {
     for (let i = 0; i < count; i++) {
-      for (const scenario of ['C01', 'C15']) {
-        const profile = mkdtempSync(join(reportRoot, scenario + '-'))
-        mkdirSync(join(profile, 'workspaces'))
-        await runElectron(__filename, profile, [profile, scenario, url], { stage: scenario, timeout: 75_000 })
-        const result = JSON.parse(readFileSync(join(profile, 'completed-task.json'), 'utf8'))
-        report.profiles.push({ sample: i + 1, scenario, ...result })
+      for (const scenario of ['C00', 'C01', 'C15']) {
+        for (const build of i % 2 ? [...builds].reverse() : builds) {
+          const profile = mkdtempSync(join(reportRoot, scenario + '-'))
+          mkdirSync(join(profile, 'workspaces'))
+          // Electron on Windows requires a URL argument to come last.
+          await runElectron(__filename, profile, [profile, scenario, build.path, url], { stage: scenario, timeout: 75_000 })
+          const result = JSON.parse(readFileSync(join(profile, 'completed-task.json'), 'utf8'))
+          report.profiles.push({ sample: i + 1, scenario, build: build.id, ...result })
+        }
       }
+    }
+    for (const build of builds) {
+      const results = report.profiles.filter(p => p.build === build.id)
+      assert.equal(results.length, count * 3)
+      assert.equal(new Set(results.map(p => p.mainBundleSha256)).size, 1, 'Main bundle changed during the run')
+      assert.equal(new Set(results.map(p => p.appVersion)).size, 1, 'Version changed during the run')
     }
     if (enforceLimits) {
       const failures = []
       for (const profile of report.profiles) {
         if (!(profile.startup.peakFamilyWorkingSetMiB > 0 && profile.startup.peakFamilyWorkingSetMiB < 750)) failures.push(`Startup used ${profile.startup.peakFamilyWorkingSetMiB} MiB`)
         for (const task of profile.runs) {
-          const limit = task.scenario === 'C01' ? 2000 : 5000
+          const limit = task.scenario === 'C15' ? 5000 : 2000
           if (!(task.elapsedMs > 0 && task.elapsedMs <= limit && task.peakFamilyWorkingSetMiB > 0 && task.peakFamilyWorkingSetMiB < 750))
             failures.push(`${task.scenario} ${task.temperature}: ${task.elapsedMs} ms, ${task.peakFamilyWorkingSetMiB} MiB`)
         }
@@ -372,7 +435,7 @@ async function run() {
   }
 }
 
-const action = process.versions.electron ? measureInDesktop(...process.argv.slice(-3)) : run()
+const action = process.versions.electron ? measureInDesktop(...process.argv.slice(-4)) : run()
 action.catch((error) => {
   console.error(error)
   process.exitCode = 1

@@ -1,4 +1,4 @@
-// System prompt assembly (ARCHITECTURE §6.1). The prompt has two parts so prompt caching works:
+// System prompt assembly (docs/ARCHITECTURE.md#system-prompt). The prompt has two parts so prompt caching works:
 // `stable` (rules, identity and soul, where the bot is, coordinator role, skills, connectors)
 // changes rarely; `volatile` (memory, date) changes often and comes after the cache breakpoint.
 // Per-turn facts (were you addressed, is the room winding down) are not here: they go into a

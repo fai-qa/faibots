@@ -1,4 +1,4 @@
-// The "router" group policy: one cheap model call (on settings.defaultModel) picks which members
+// The "router" group policy: one direct model call (on settings.defaultModel) picks which members
 // should answer a message nobody @mentioned. Any failure returns undefined so the caller can
 // explain that routing is unavailable without automatically broadening the recipients.
 
