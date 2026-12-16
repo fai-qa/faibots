@@ -10,7 +10,14 @@ faibots is a Windows x64 desktop app for working with a team of specialist bots.
 
 The demo shows a fictional launch in 1.3.0. Build a workflow on the canvas, add an approval and test a saved step with sample input. [Try it with a short delivery brief](docs/WORKSPACE.md#try-it-with-a-short-brief)
 
-## What's new in 1.3.3
+## What's new in 1.3.4
+
+- **Follow the work in chat.** When a tool needs your permission, you still get a request. After you allow it, the chat shows the work in progress. Expand a declined request to see the details.
+- **Read a direct answer without the repeated question.** A reply to your last message usually stands on its own. Quotes still help you follow group conversations, handoffs and replies to earlier messages.
+- **Set up your first chat.** Open fai and choose **Set up a model** to connect an account or choose a local model. The details panel stays out of the way on a fresh profile. Existing preferences are preserved.
+- **Find a starting point.** Help groups related tasks together. Dashboard previews show sample charts before you add one. If part of Marketplace fails to load, you can retry it and keep browsing the rest.
+
+## Also available since 1.3.3
 
 - **Reach fai without leaving your work.** Choose **View → Show fai on desktop → Always**. Click fai when it says **Ready** to open a compact chat, even with the main window minimized. **During activity** remains the default. Choose **Off** to hide it.
 - **Start a separate conversation.** Choose **+** in the popup. Sending the first message saves a new chat with only fai under **Groups**. Press **Esc** before sending to cancel without creating a chat. [Desktop controls and privacy](docs/WORKSPACE.md)
@@ -54,10 +61,10 @@ The app runs on Windows x64. Open the [latest release](https://github.com/fai-qa
 - **Install or update.** Quit faibots from the tray and run the Setup executable. You can upgrade the installed app in place. Keep your existing workspace.
 - **Portable.** Extract the entire ZIP and run `Open faibots.cmd`. Keep the `app` folder beside it. The portable app uses a separate workspace.
 
-These downloads are unsigned. Windows may show a warning. Use the official GitHub release and compare your file with its [SHA-256 checksums](https://github.com/fai-qa/faibots/releases/latest/download/SHA256SUMS.txt) before opening it. For example, run the following in PowerShell in the folder containing the 1.3.3 installer.
+These downloads are unsigned. Windows may show a warning. Use the official GitHub release and compare your file with its [SHA-256 checksums](https://github.com/fai-qa/faibots/releases/latest/download/SHA256SUMS.txt) before opening it. For example, run the following in PowerShell in the folder containing the 1.3.4 installer.
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath .\faibots-Setup-1.3.3.exe
+Get-FileHash -Algorithm SHA256 -LiteralPath .\faibots-Setup-1.3.4.exe
 ```
 
 [Installation help](https://fai-qa.github.io/faibots/#docs/getting-started) · [Website](https://fai-qa.github.io/faibots/)
