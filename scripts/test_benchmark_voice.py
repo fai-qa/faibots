@@ -1,4 +1,5 @@
 """Offline unit tests. Run python -B scripts/test_benchmark_voice.py."""
+import hashlib
 import struct
 import unittest
 from pathlib import Path
@@ -31,6 +32,29 @@ class VoiceBenchmark(unittest.TestCase):
         self.assertEqual(result["empty"], 1)
         self.assertEqual(result["audioSeconds"], 21)
 
+    def test_only_known_incomplete_arabic_input_is_replaced_before_scoring(self):
+        bad = "4248701110553593570.wav"
+        names = [bad, "clip-two.wav", "clip-one.wav"]
+        rows = [["id", name, "", "reference", "", "9000"] for name in names]
+        order = sorted(names, key=lambda n: hashlib.sha256(n.encode()).digest())
+        self.assertEqual(order[0], bad)
+        expected = ["test/" + n for n in order[1:]]
+        self.assertEqual(list(bench.select_recordings(rows, "ar_eg", 2)), expected)
+        self.assertEqual(list(bench.select_recordings(rows[::-1], "ar_eg", 2)), expected)
+        self.assertEqual(list(bench.select_recordings(rows, "en_us", 2)), ["test/" + n for n in order[:2]])
+        with self.assertRaisesRegex(ValueError, "Insufficient"):
+            bench.select_recordings(rows, "ar_eg", 3)
+        with self.assertRaisesRegex(ValueError, "Insufficient"):
+            bench.select_recordings([rows[-1], rows[-1]], "ar_eg", 2)
+
+    def test_both_languages_are_checked_before_starting_the_helper(self):
+        with patch.object(bench, "clips", side_effect=[[], ValueError("invalid WAV")]) as clips, \
+                patch.object(bench, "invoke") as helper:
+            with self.assertRaisesRegex(ValueError, "invalid WAV"):
+                bench.measure(Path("samples"), Path("runtime"), 40)
+        self.assertEqual([call.args[1] for call in clips.call_args_list], ["en_us", "ar_eg"])
+        helper.assert_not_called()
+
     def test_audio_conversion_and_rejection(self):
         audio = (b"RIFF" + struct.pack("<I", 70) + b"WAVEfmt " +
                  struct.pack("<IHHIIHHH", 18, 3, 1, 16000, 64000, 4, 32, 0) +
@@ -38,8 +62,14 @@ class VoiceBenchmark(unittest.TestCase):
         self.assertEqual(bench.pcm16(audio, 5), struct.pack("<5h", -32768, -16384, 0, 16384, 32767))
         with self.assertRaises(ValueError):
             bench.pcm16(audio, 6)
-        with self.assertRaises(ValueError):
-            bench.pcm16(audio[:-1], 5)
+        for invalid in (audio[:-1], audio + b"extra", b"RIFF", b""):
+            with self.assertRaises(ValueError):
+                bench.pcm16(invalid, 5)
+        for offset in (4, 16, 22, 24, 38, 42, 46, 54):
+            damaged = bytearray(audio)
+            damaged[offset] ^= 1
+            with self.subTest(offset=offset), self.assertRaises(ValueError):
+                bench.pcm16(damaged, 5)
 
     def test_no_fetch_or_replacement_without_consent(self):
         with TemporaryDirectory() as tmp, patch("urllib.request.urlopen") as fetch:

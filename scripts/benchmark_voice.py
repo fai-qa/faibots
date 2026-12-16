@@ -25,6 +25,11 @@ from array import array
 ROOT = Path(__file__).resolve().parents[1]
 DATASET = "70bb2e84b976b7e960aa89f1c648e09c59f894dd"
 MODELS = "5359861c739e955e79d9a303bcbc70fb988958b1"
+# The pinned Arabic archive contains one incomplete WAV (rank 24 by filename hash).
+# Exclude only this known source defect before sampling. All other errors are fatal.
+EXCLUDED_FROM_POOL = {
+    "ar_eg": {"4248701110553593570.wav": "Truncated WAV: 147456 bytes, expected 151550"}
+}
 FILES = {
     "ar_eg.tsv": ("data/ar_eg/test.tsv", "af9b9aa3f99c39f90e7f8417f10f2f45a7f783441c6a27abfc2c1bededed4af1"),
     "en_us.tsv": ("data/en_us/test.tsv", "74c046239374deeb60fa63f258f907388093a32bcaa3140965f70ef05c79f7ca"),
@@ -82,10 +87,12 @@ def distance(reference, observed):
 
 def pcm16(wav, frames):
     # The pinned FLEURS WAVs store 16 kHz mono float32 samples, with a fact chunk.
-    if not (wav.startswith(b"RIFF") and wav[8:16] == b"WAVEfmt " and
-            struct.unpack_from("<HHIIHH", wav, 20) == (3, 1, 16000, 64000, 4, 32) and
-            wav[38:42] == b"fact" and wav[50:54] == b"data" and
-            struct.unpack_from("<I", wav, 54)[0] == len(wav) - 58 == 4 * frames):
+    if not (len(wav) == 58 + 4 * frames and len(wav) >= 58 and
+            wav[:4] == b"RIFF" and struct.unpack_from("<I", wav, 4)[0] == len(wav) - 8 and
+            wav[8:16] == b"WAVEfmt " and
+            struct.unpack_from("<IHHIIHHH", wav, 16) == (18, 3, 1, 16000, 64000, 4, 32, 0) and
+            wav[38:42] == b"fact" and struct.unpack_from("<II", wav, 42) == (4, frames) and
+            wav[50:54] == b"data" and struct.unpack_from("<I", wav, 54)[0] == 4 * frames):
         raise ValueError("Unexpected FLEURS recording format")
     samples = array("h", (max(-32768, min(32767, round(x * 32768)))
                           for (x,) in struct.iter_unpack("<f", memoryview(wav)[58:])))
@@ -94,20 +101,28 @@ def pcm16(wav, frames):
     return samples.tobytes()
 
 
+def select_recordings(rows, language, count):
+    excluded = EXCLUDED_FROM_POOL.get(language, {})
+    eligible = [row for row in rows if row[1] not in excluded]
+    eligible.sort(key=lambda row: hashlib.sha256(row[1].encode()).digest())
+    selected = {"test/" + row[1]: (words(row[3]), int(row[5])) for row in eligible[:count]}
+    if len(selected) != count:
+        raise ValueError("Insufficient distinct recordings")
+    return selected
+
+
 def clips(cache, language, count):
     rows = (cache / (language + ".tsv")).read_text(encoding="utf-8").splitlines()
-    rows = [row.split("\t") for row in rows]
-    rows.sort(key=lambda row: hashlib.sha256(row[1].encode()).digest())
-    selected = {"test/" + row[1]: (words(row[3]), int(row[5])) for row in rows[:count]}
+    selected = select_recordings([row.split("\t") for row in rows], language, count)
     audio = {}
     with tarfile.open(cache / (language + ".tar.gz"), "r|gz") as archive:
         for entry in archive:
             if entry.name in selected and entry.isfile():
                 reference, frames = selected[entry.name]
-                if not reference or not 8000 <= frames <= 480000:
+                if entry.name in audio or not reference or not 8000 <= frames <= 480000:
                     raise ValueError("Invalid test example")
                 audio[entry.name] = pcm16(archive.extractfile(entry).read(), frames)
-    if len(selected) != count or audio.keys() != selected.keys():
+    if audio.keys() != selected.keys():
         raise ValueError("Missing test example")
     return [(name, ref, audio[name]) for name, (ref, _) in selected.items()]
 
@@ -131,15 +146,17 @@ def summarize(samples):
 
 
 def measure(cache, runtime, count):
+    # Check both languages before starting even one timed model invocation.
+    groups = {language: clips(cache, language, count) for language in ("en_us", "ar_eg")}
     baseline = runtime / "faibots-whisper.exe"
     helper = runtime / "faibots-whisper-avx2.exe" if invoke(baseline, ["--cpu"])[0]["avx2"] else baseline
     result = dict(dataset=DATASET, models=MODELS, helper=helper.name, sha256=digest(helper),
                   harness=digest(Path(__file__)), processor=os.getenv("PROCESSOR_IDENTIFIER"), os=platform.version(),
                   method="Fixed language. Time includes process start, model load and decoding. Excludes capture, download and hash verification.",
-                  results={})
-    for language in ("en_us", "ar_eg"):
+                  excludedFromPool=EXCLUDED_FROM_POOL, results={})
+    for language, recordings in groups.items():
         runs = {"base": [], "small": []}
-        for i, (name, reference, audio) in enumerate(clips(cache, language, count)):
+        for i, (name, reference, audio) in enumerate(recordings):
             # Alternate the order to avoid always giving one model the first run.
             for model in (list(runs) if i % 2 == 0 else list(reversed(runs))):
                 data, ms = invoke(helper, [cache / f"ggml-{model}.bin", language[:2]], audio)
