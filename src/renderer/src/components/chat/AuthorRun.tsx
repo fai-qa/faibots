@@ -14,7 +14,9 @@ import { ChatTrail, showAsTrail } from './ChatTrail'
 import { MessageBubble } from './MessageBubble'
 import { ToolCallRow } from './ToolCallRow'
 
-function EntryView({ entry, conv, first, colored }: { entry: Entry; conv: Conversation; first: boolean; colored?: string }) {
+function EntryView({ entry, conv, first, colored, hideReplyQuote }: {
+  entry: Entry; conv: Conversation; first: boolean; colored?: string; hideReplyQuote?: boolean
+}) {
   if (entry.meta?.userQuestion) return <UserQuestionCard entry={entry} />
   switch (entry.kind) {
     case 'tool-call':
@@ -22,11 +24,13 @@ function EntryView({ entry, conv, first, colored }: { entry: Entry; conv: Conver
     case 'approval':
       return <ApprovalCard entry={entry} conversationBotIds={conv.botIds} />
     default:
-      return <MessageBubble entry={entry} conv={conv} first={first} colored={colored} />
+      return <MessageBubble entry={entry} conv={conv} first={first} colored={colored} hideReplyQuote={hideReplyQuote} />
   }
 }
 
-export function AuthorRun({ author, entries, conv, prompt }: { author: Author; entries: Entry[]; conv: Conversation; prompt?: string }) {
+export function AuthorRun({ author, entries, conv, prompt, directReplies }: {
+  author: Author; entries: Entry[]; conv: Conversation; prompt?: string; directReplies?: ReadonlySet<string>
+}) {
   const bot = useData((s) => (author.kind === 'bot' ? s.botMap.get(author.botId) : undefined))
   const live = useData((s) => (author.kind === 'bot' ? s.live[`${conv.id}:${author.botId}`] : undefined))
   const botColorInChat = useData((s) => s.settings?.botColorInChat ?? false)
@@ -96,7 +100,7 @@ export function AuthorRun({ author, entries, conv, prompt }: { author: Author; e
           if (covered.has(e.id)) return null
           return (
             <div key={e.id} className="w-full">
-              <EntryView entry={e} conv={conv} first={i === 0} />
+              <EntryView entry={e} conv={conv} first={i === 0} hideReplyQuote={directReplies?.has(e.id)} />
             </div>
           )
         })}

@@ -34,6 +34,11 @@ async function verifyDashboardAgent({ route, click, fill, contains, evaluate, in
   // Both calls belong in the trail, while the decision stays in the stored history.
   const chat = await invoke('conv:open-dm', { botId: bot.id })
   const { entries } = await invoke('conv:entries', { conversationId: chat.id })
+  const answer = entries.find(e => e.author.kind === 'bot' && e.text === reply)
+  assert(entries.some(e => e.author.kind === 'user' && e.id === answer?.replyToId && e.text.includes(prompt)),
+    'A direct reply retains its link in history')
+  assert.equal(await evaluate("document.querySelectorAll('[aria-label=\"Jump to replied message\"]').length"), 0,
+    'The immediately preceding direct prompt is already visible')
   const calls = entries.filter(e => e.toolCall).map(e => e.toolCall)
   assert.deepEqual(calls.map(c => c.toolName), ['save_dashboard_card', 'list_dashboard_cards'])
   assert(calls.every(c => c.status === 'done'))

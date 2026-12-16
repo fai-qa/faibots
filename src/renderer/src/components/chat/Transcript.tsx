@@ -20,6 +20,24 @@ type Block =
 
 const RUN_GAP_MS = 10 * 60_000
 
+/** In a direct chat the single prompt just above the bot already gives the context.
+ * Keep the link visible across topic changes, handoffs and gaps in history. */
+function directReplies(conv: Conversation, previous: Block | undefined, run: Extract<Block, { type: 'run' }>) {
+  if (conv.kind !== 'dm' || run.author.kind !== 'bot' || run.author.botId !== conv.botIds[0]) return
+  if (previous?.type !== 'run' || previous.author.kind !== 'user' || previous.entries.length !== 1) return
+  const prompt = previous.entries[0]
+  if (!prompt || prompt.kind !== 'message' || prompt.meta?.team) return
+  const replies = new Set<string>()
+  for (const entry of run.entries) {
+    const call = entry.toolCall
+    if (call?.exchangeConversationId || call?.toolName === 'send_to_agent' || call?.toolName === 'assign_to_agent') break
+    if (entry.kind !== 'message') continue
+    if (entry.replyToId !== prompt.id || entry.createdAt - prompt.createdAt >= RUN_GAP_MS) break
+    replies.add(entry.id)
+  }
+  return replies
+}
+
 const authorKey = (a: Author) => (a.kind === 'bot' ? `bot:${a.botId}` : a.kind)
 
 function isEventLike(e: Entry): boolean {
@@ -193,7 +211,9 @@ export function Transcript({ conv, scrollRef, empty }: { conv: Conversation; scr
                 ) : b.type === 'event' ? (
                   <EventLine key={b.key} entry={b.entry} />
                 ) : (
-                  <AuthorRun key={b.key} author={b.author} entries={b.entries} conv={conv} prompt={b.author.kind === 'bot' ? userPromptBefore(blocks, index) : undefined} />
+                  <AuthorRun key={b.key} author={b.author} entries={b.entries} conv={conv}
+                    prompt={b.author.kind === 'bot' ? userPromptBefore(blocks, index) : undefined}
+                    directReplies={directReplies(conv, blocks[index - 1], b)} />
                 )
               )}
             </>

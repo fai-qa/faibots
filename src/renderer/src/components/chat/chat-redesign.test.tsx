@@ -5,7 +5,7 @@ import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { act } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { Bot, Conversation, Entry, ToolCallInfo } from '@shared/domain'
 import type { ExchangeMessage, ExchangeSummary } from '@shared/exchange-activity'
 import { Composer } from '../composer/Composer'
@@ -18,6 +18,8 @@ import { eventLineText, EventLine } from './EventLine'
 import { RelayRow } from './ExchangeActivity'
 import { installTestDom } from './test-dom'
 import { ToolCallRow } from './ToolCallRow'
+import { Transcript } from './Transcript'
+import * as exchangeActivity from './useExchangeActivity'
 
 const root = resolve(fileURLToPath(new URL('.', import.meta.url)), '../../../../..')
 const RAW_TOOL = /update_memory|send_to_agent|pass_turn|mcp__|claude-opus-5-5|gpt-5/
@@ -327,6 +329,75 @@ function pendingApproval(id: string, summary: string, input: unknown, at = 2_000
     approval: { approvalId: id, toolName: 'shell', summary, input, status: 'pending' }
   })
 }
+
+describe('reply context in the transcript', () => {
+  const first = entry({ id: 'doha', kind: 'message', author: { kind: 'user' }, text: 'Chart for Doha' })
+  const next = { ...first, id: 'lusail', text: 'Chart for Lusail' }
+  const reply = entry({
+    id: 'result', kind: 'message', author: { kind: 'bot', botId: fai.id },
+    text: 'Your chart is ready.', replyToId: first.id, createdAt: 3_000
+  })
+  const saved = toolEntry('save', 'Saving a dashboard card', 'save_dashboard_card', 'done')
+
+  async function transcript(entries: Entry[], conv = dm) {
+    installTestDom()
+    useData.setState({
+      bots: [fai, iris], botMap: bots, live: {}, entries: { [conv.id]: entries },
+      settings: { botColorInChat: false } as never
+    })
+    const { createRoot } = await import('react-dom/client')
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const root = createRoot(host)
+    try {
+      await act(async () => root.render(<Transcript conv={conv} scrollRef={{ current: null }} empty={null} />))
+      return host.textContent
+    } finally {
+      await act(async () => root.unmount())
+      document.body.removeChild(host)
+    }
+  }
+
+  it('omits obvious direct quotes before and after a tool, including streaming text', async () => {
+    const text = await transcript([first, reply, next, saved, { ...reply, id: 'second', replyToId: next.id, isStreaming: true }])
+    expect(text).not.toContain('Replying to')
+    expect(text).toContain('Saving a dashboard card')
+    expect(text).toContain('Your chart is ready.')
+    expect(reply.replyToId).toBe(first.id)
+  })
+
+  it('keeps the original context for older questions, queued messages and missing history', async () => {
+    expect(await transcript([first, next, reply])).toContain('Replying to You: Chart for Doha')
+    expect(await transcript([first, next, { ...reply, replyToId: next.id }])).toContain('Replying to You: Chart for Lusail')
+    expect(await transcript([reply])).toContain('Replying to an earlier message')
+  })
+
+  it('quotes only the late answer when the same bot switches back to an older topic', async () => {
+    const current = { ...reply, id: 'current', replyToId: next.id }
+    const late = { ...reply, id: 'late', text: 'An update on Doha.' }
+    const text = await transcript([first, reply, next, saved, current, late])
+    expect(text).toContain('Replying to You: Chart for Doha')
+    expect(text).not.toContain('Replying to You: Chart for Lusail')
+  })
+
+  it('keeps group, specialist and explicit user replies identifiable', async () => {
+    const group: Conversation = { ...dm, kind: 'group', botIds: [fai.id, iris.id] }
+    expect(await transcript([first, reply], group)).toContain('Replying to You: Chart for Doha')
+    expect(await transcript([first, { ...reply, author: { kind: 'bot', botId: iris.id } }])).toContain('Replying to You')
+    expect(await transcript([first, { ...reply, createdAt: first.createdAt + 3_600_000 }])).toContain('Replying to You')
+    expect(await transcript([first, reply, { ...next, replyToId: reply.id }])).toContain('Replying to fai: Your chart is ready.')
+  })
+
+  it('preserves context during a handoff before the exchange summary arrives', async () => {
+    const pending = vi.spyOn(exchangeActivity, 'useExchangeSummaries').mockReturnValue(new Map())
+    try {
+      const handoff = toolEntry('handoff', 'Messaging Iris', 'send_to_agent', 'done', { to: '@iris' })
+      expect(await transcript([first, handoff, reply])).toContain('Replying to You: Chart for Doha')
+    } finally {
+      pending.mockRestore()
+    }
+  })
+})
 
 describe('trail and approval are one unit', () => {
   async function mountTurn(entries: Entry[], prompt: string) {
