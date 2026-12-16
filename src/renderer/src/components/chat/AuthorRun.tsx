@@ -5,6 +5,7 @@ import clsx from 'clsx'
 import type { Author, Conversation, Entry } from '@shared/domain'
 import { useData } from '../../store/data'
 import { openBot } from '../../store/actions'
+import { plainApprovalSummary } from '../../lib/tools'
 import { formatTime } from '../../lib/format'
 import { BotAvatar } from '../avatar/BotAvatar'
 import { ApprovalCard } from './ApprovalCard'
@@ -42,22 +43,30 @@ function sameInput(left: unknown, right: unknown, depth = 0): boolean {
     sameInput((left as Record<string, unknown>)[key], (right as Record<string, unknown>)[key], depth + 1))
 }
 
-/** Combine the explicit denial only for a lone call immediately followed by the same request. */
-function declinedPair(entries: Entry[]) {
-  const index = entries.findIndex(e => e.toolCall?.status === 'denied')
-  const call = entries[index]?.toolCall
-  if (!call) return
-  const decision = entries[index + 1]
-  const approval = decision?.approval
-  if (!decision || approval?.status !== 'resolved' || approval.decision !== 'deny' ||
-      approval.toolName !== call.toolName || !approval.summary.trim() ||
-      !sameInput(approval.input, call.input)) return
-  return { index, decisionId: decision.id, summary: approval.summary }
+/** Give each denied call its matching request title for display only. A missing,
+ * expired or unrelated decision keeps its own row, including in longer trails. */
+function combineDenials(entries: Entry[]): Entry[] {
+  if (!entries.some(entry => entry.toolCall?.status === 'denied')) return entries
+  const rows: Entry[] = []
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i]!
+    const call = entry.toolCall
+    const decision = entries[i + 1]
+    const approval = decision?.approval
+    if (call?.status === 'denied' && decision?.kind === 'approval' && approval?.status === 'resolved' &&
+        approval.decision === 'deny' && approval.toolName === call.toolName && approval.summary.trim() &&
+        sameInput(approval.input, call.input)) {
+      rows.push({ ...entry, toolCall: { ...call, title: plainApprovalSummary(approval.summary) } })
+      i++
+    } else rows.push(entry)
+  }
+  return rows
 }
 
-export function AuthorRun({ author, entries, conv, prompt, directReplies }: {
+export function AuthorRun({ author, entries: original, conv, prompt, directReplies }: {
   author: Author; entries: Entry[]; conv: Conversation; prompt?: string; directReplies?: ReadonlySet<string>
 }) {
+  const entries = combineDenials(original)
   const bot = useData((s) => (author.kind === 'bot' ? s.botMap.get(author.botId) : undefined))
   const live = useData((s) => (author.kind === 'bot' ? s.live[`${conv.id}:${author.botId}`] : undefined))
   const botColorInChat = useData((s) => s.settings?.botColorInChat ?? false)
@@ -79,7 +88,6 @@ export function AuthorRun({ author, entries, conv, prompt, directReplies }: {
   const name = bot?.name ?? 'Deleted bot'
   const pending = entries.filter((entry) => entry.approval?.status === 'pending')
   const asTrail = !!bot && (pending.length > 0 || showAsTrail(entries))
-  const declined = !asTrail && declinedPair(entries)
   const covered = new Set(
     asTrail
       ? entries.flatMap((entry) =>
@@ -125,12 +133,10 @@ export function AuthorRun({ author, entries, conv, prompt, directReplies }: {
           </div>
         )}
         {entries.map((e, i) => {
-          if (covered.has(e.id) || (declined && declined.decisionId === e.id)) return null
+          if (covered.has(e.id)) return null
           return (
             <div key={e.id} className="w-full">
-              {declined && declined.index === i
-                ? <ToolCallRow entry={e} declinedRequest={declined.summary} />
-                : <EntryView entry={e} conv={conv} first={i === 0} hideReplyQuote={directReplies?.has(e.id)} />}
+              <EntryView entry={e} conv={conv} first={i === 0} hideReplyQuote={directReplies?.has(e.id)} />
             </div>
           )
         })}

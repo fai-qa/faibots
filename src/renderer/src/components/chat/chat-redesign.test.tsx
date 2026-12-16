@@ -458,6 +458,30 @@ describe('trail and approval are one unit', () => {
     } finally { await view.close() }
   })
 
+  it('shows each matching denial only once in a multi-step task and retains independent decisions', async () => {
+    const stopped = (id: string, command: string) => {
+      const tool = toolEntry(id, 'Running a command', 'shell', 'denied', { command })
+      const request = pendingApproval('deny-' + id, 'Run ' + command, { command })
+      request.approval = { ...request.approval!, status: 'resolved', decision: 'deny' }
+      return [tool, request] as const
+    }
+    const first = stopped('check', 'npm test')
+    const second = stopped('build', 'npm run build')
+    const expired = pendingApproval('expired', 'Read the checklist', {})
+    expired.approval = { ...expired.approval!, status: 'expired' }
+    const unrelated = stopped('other', 'npm run lint')[1]
+    const view = await mountTurn([...first, ...second, expired, unrelated], 'Check the project')
+    try {
+      const titles = [...view.host.querySelectorAll('.ui-atrc__title')].map(node => node.textContent)
+      expect(titles).toEqual(['Run npm test', 'Run npm run build'])
+      expect(view.host.textContent?.match(/Denied/g)).toHaveLength(1)
+      expect(view.host.textContent).toContain('Run npm run lint')
+      expect(view.host.textContent).toContain('Approval expired')
+      expect(view.host.textContent).toContain('Read the checklist')
+      expect(first[0].toolCall?.title).toBe('Running a command')
+    } finally { await view.close() }
+  })
+
   it('retains an unrelated decision beside an independently blocked call', async () => {
     const tool = toolEntry('tool', 'Running a command', 'shell', 'denied', { command: 'npm run', args: ['test', 'build'] })
     const other = pendingApproval('other', 'Run the build', { command: 'npm run', args: ['build', 'test'] })

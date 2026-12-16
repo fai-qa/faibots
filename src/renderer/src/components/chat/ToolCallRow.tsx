@@ -8,7 +8,7 @@ import { Ban, ChevronDown, CircleStop, CircleX, MessagesSquare } from 'lucide-re
 import type { Entry, ToolCallInfo } from '@shared/domain'
 import { useData } from '../../store/data'
 import { findBotByRef } from '../../lib/bots'
-import { plainApprovalSummary, prettyJson, toolIcon, visibleToolLabel } from '../../lib/tools'
+import { prettyJson, toolIcon, visibleToolLabel } from '../../lib/tools'
 import { BotAvatar } from '../avatar/BotAvatar'
 import { Spinner } from '../ui/Badge'
 import { HtmlArtifactCard } from './HtmlArtifactCard'
@@ -22,12 +22,12 @@ function cardOf(call: ToolCallInfo): { status: ToolCallStatus; summary: string; 
   return { status: 'error', summary: label, error: call.resultText?.trim() || 'The tool call failed.' }
 }
 
-export function ToolCallRow({ entry, declinedRequest }: { entry: Entry; declinedRequest?: string }) {
+export function ToolCallRow({ entry }: { entry: Entry }) {
   const call = entry.toolCall
   if (!call) return null
   if (call.htmlPreview && call.status === 'done') return <HtmlArtifactCard artifact={call.htmlPreview} />
   if (call.status === 'denied' || call.status === 'cancelled') {
-    return <StoppedCall call={call} request={declinedRequest} />
+    return <StoppedCall call={call} />
   }
   if (call.toolName === 'send_to_agent') return <ExchangeCard entry={entry} call={call} />
 
@@ -54,11 +54,11 @@ export function ToolCallRow({ entry, declinedRequest }: { entry: Entry; declined
 }
 
 /** A decision or a stop isn't an execution error. Keep the request available on demand. */
-function StoppedCall({ call, request }: { call: ToolCallInfo; request?: string }) {
+function StoppedCall({ call }: { call: ToolCallInfo }) {
   const [open, setOpen] = useState(false)
   const denied = call.status === 'denied'
   const Icon = denied ? Ban : CircleStop
-  const title = request ? plainApprovalSummary(request) : visibleToolLabel(call.toolName, call.title)
+  const title = visibleToolLabel(call.toolName, call.title)
   return <div className="w-full max-w-[min(100%,620px)] text-[12.5px] text-fg-2">
     <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}
       className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left hover:bg-hover">
