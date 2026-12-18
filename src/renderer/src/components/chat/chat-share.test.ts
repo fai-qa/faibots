@@ -165,6 +165,75 @@ describe('reviewable chat shares', () => {
     }
   })
 
+  it('masks every word of an unquoted credential and leaves the surrounding text', () => {
+    const cases: [string, string][] = [
+      ['password = FIRST_ONLY SECOND_ONLY', 'password = [credential removed]'],
+      ['password: FIRST_ONLY SECOND_ONLY', 'password: [credential removed]'],
+      ['password =\nFIRST_ONLY SECOND_ONLY', 'password =\n[credential removed]'],
+      ['api_key =\nFIRST_ONLY SECOND_ONLY', 'api_key =\n[credential removed]'],
+      ['client secret: FIRST_ONLY SECOND_ONLY THIRD_ONLY', 'client secret: [credential removed]'],
+      ['Plan workshop. password = FIRST_ONLY SECOND_ONLY, then review.', 'Plan workshop. password = [credential removed], then review.'],
+      ['password = FIRST_ONLY SECOND_ONLY before the review.', 'password = [credential removed] before the review.'],
+      ['password = FIRST_ONLY SECOND_ONLY; keep the note', 'password = [credential removed]; keep the note'],
+      ['password = "FIRST_ONLY SECOND_ONLY"', 'password = [credential removed]'],
+      ['password = FIRST_ONLY SECOND_ONLY | Keep', 'password = [credential removed] | Keep'],
+      ['password =\nFIRST_ONLY SECOND_ONLY | Keep', 'password =\n[credential removed] | Keep'],
+      ['password = FIRST_ONLY SECOND_ONLY\nReview the plan.', 'password = [credential removed]\nReview the plan.'],
+      ['| password =\nFIRST_ONLY SECOND_ONLY', '| password =\n[credential removed]'],
+      ['| City | password = FIRST_ONLY SECOND_ONLY | 12 |', '| City | password = [credential removed] | 12 |'],
+      ['| Password | FIRST_ONLY SECOND_ONLY | Doha |', '| Password | [credential removed] | Doha |'],
+      ['| password =\nFIRST_ONLY SECOND_ONLY | Keep |', '| password =\n[credential removed] | Keep |'],
+      ['password = FIRST_ONLY api_key = SECOND_ONLY', 'password = [credential removed] api_key = [credential removed]']
+    ]
+    for (const [text, expected] of cases) {
+      const masked = maskShareCredentials(text)
+      expect(masked, text).toBe(expected)
+      expect(maskShareCredentials(masked), text).toBe(masked)
+    }
+    const messages = [{ id: 'selected', seq: 1, speaker: 'fai', text: 'password = FIRST_ONLY SECOND_ONLY' }]
+    for (const draft of [shareMarkdown('Review', messages), summaryPrompt(messages)]) {
+      expect(draft).not.toContain('FIRST_ONLY')
+      expect(draft).not.toContain('SECOND_ONLY')
+      expect(draft).toContain('password = [credential removed]')
+    }
+  })
+
+  it('masks Arabic credential labels in lines, wrapped values and table cells', () => {
+    const labels = ['كلمة المرور', 'مفتاح API', 'مفتاح الواجهة', 'الرمز السري', 'رمز الدخول', 'كلمة السر', 'توكن', 'رمز الوصول']
+    for (const label of labels) {
+      const cases: [string, string][] = [
+        [`${label} = FIRST_ONLY`, `${label} = [credential removed]`],
+        [`${label} = FIRST_ONLY SECOND_ONLY`, `${label} = [credential removed]`],
+        [`${label}: FIRST_ONLY SECOND_ONLY`, `${label}: [credential removed]`],
+        [`${label} =\nFIRST_ONLY`, `${label} =\n[credential removed]`],
+        [`${label} =\nFIRST_ONLY SECOND_ONLY`, `${label} =\n[credential removed]`],
+        [`${label} =\nFIRST_ONLY SECOND_ONLY | Keep`, `${label} =\n[credential removed] | Keep`],
+        [`| ${label} | FIRST_ONLY SECOND_ONLY | Keep |`, `| ${label} | [credential removed] | Keep |`],
+        [`| ${label} =\nFIRST_ONLY SECOND_ONLY | Keep |`, `| ${label} =\n[credential removed] | Keep |`],
+        [`| Field | ${label} | Count |\n| --- | --- | --- |\n| Doha | FIRST_ONLY SECOND_ONLY | 4 |`,
+          `| Field | ${label} | Count |\n| --- | --- | --- |\n| Doha | [credential removed] | 4 |`],
+        [`**${label}**: FIRST_ONLY SECOND_ONLY`, `**${label}**: [credential removed]`]
+      ]
+      for (const [text, expected] of cases) {
+        const masked = maskShareCredentials(text)
+        expect(masked, text).toBe(expected)
+        expect(maskShareCredentials(masked), text).toBe(masked)
+        expect(masked).not.toContain('FIRST_ONLY')
+        expect(masked).not.toContain('SECOND_ONLY')
+      }
+    }
+    const marked = 'كَلِمَةُ المرور = FIRST_ONLY'
+    expect(maskShareCredentials(marked)).toBe('كَلِمَةُ المرور = [credential removed]')
+    expect(maskShareCredentials('الخطة جاهزة. كلمة السر ليست في هذه الجملة.')).toBe('الخطة جاهزة. كلمة السر ليست في هذه الجملة.')
+    expect(maskShareCredentials('أرسل التوكن بعد الاجتماع.')).toBe('أرسل التوكن بعد الاجتماع.')
+    const messages = [{ id: 'selected', seq: 1, speaker: 'fai', text: 'كلمة المرور =\nFIRST_ONLY SECOND_ONLY' }]
+    for (const draft of [shareMarkdown('Review', messages), summaryPrompt(messages)]) {
+      expect(draft).not.toContain('FIRST_ONLY')
+      expect(draft).not.toContain('SECOND_ONLY')
+      expect(draft).toContain('كلمة المرور =\n[credential removed]')
+    }
+  })
+
   it('keeps short credential rows private and preserves the next column and following section', () => {
     const input = ['Password|Count', '---|---', 'FIRST_ONLY', 'password|15', '- | -', 'SECOND_ONLY|23', '# Notes', 'Review pending']
     expect(maskShareCredentials(input.join('\n'))).toBe([
