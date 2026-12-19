@@ -173,4 +173,4 @@ Scheduled runs require faibots to be running. Configure tray behavior in **Setti
 
 ## Download
 
-The Windows x64 installer and portable ZIP are available with SHA-256 checksums. The Windows installer is unsigned. [Download faibots](https://github.com/fai-qa/faibots/releases/latest)
+The Windows x64 installer and portable ZIP are available with SHA-256 checksums. The Windows installer is unsigned. The fai.qa-owned code and documentation are available under the [Apache License, Version 2.0](../LICENSE). [Download faibots](https://github.com/fai-qa/faibots/releases/latest)
