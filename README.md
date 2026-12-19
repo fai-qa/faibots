@@ -1,14 +1,57 @@
+<p align="center">
+  <img alt="faibots: Your AI team. One conversation. With fai, the floating open-frame companion." src="docs/media/faibots-fai-hero.svg" width="100%">
+</p>
+
 # faibots
 
 Your AI team. One conversation.
 
 faibots is a Windows x64 desktop app for working with a team of specialist bots. Connect a model you already use, or start offline with a document, spreadsheet, presentation or chart.
 
+[Website](https://fai-qa.github.io/faibots/) · [Docs](https://fai-qa.github.io/faibots/#docs) · [Marketplace](https://fai-qa.github.io/faibots/#marketplace) · [Releases](https://github.com/fai-qa/faibots/releases)
+
+<p align="center">
+  <a href="https://github.com/fai-qa/faibots/actions/workflows/windows-checks.yml"><img alt="Windows checks" src="https://github.com/fai-qa/faibots/actions/workflows/windows-checks.yml/badge.svg"></a>
+  <a href="LICENSE"><img alt="Apache-2.0 license" src="https://img.shields.io/badge/license-Apache--2.0-2868F0?labelColor=222222"></a>
+  <a href="https://github.com/fai-qa/faibots/releases/latest"><img alt="latest stable release" src="https://img.shields.io/github/v/release/fai-qa/faibots?color=2868F0&labelColor=222222"></a>
+  <img alt="platform: Windows" src="https://img.shields.io/badge/platform-Windows-2868F0?labelColor=222222">
+</p>
+
 [![faibots 1.3.0 demo showing the Dashboard and a connected product launch workflow](docs/media/faibots-dashboard-workflows-v1-3.gif)](https://fai-qa.github.io/faibots/assets/proof/faibots-dashboard-workflows-v1-3.mp4)
 
 [Download faibots for Windows](https://github.com/fai-qa/faibots/releases/latest) · [Watch the workflow demo](https://fai-qa.github.io/faibots/assets/proof/faibots-dashboard-workflows-v1-3.mp4) · [Try the delivery example](docs/client-kit/README.md)
 
-The demo shows a fictional launch in 1.3.0. Build a workflow on the canvas, add an approval and test a saved step with sample input. [Try it with a short delivery brief](docs/WORKSPACE.md#try-it-with-a-short-brief)
+This GIF shows faibots 1.3.0. The launch in it is fictional. Build a workflow on the canvas, add an approval and test a saved step with sample input. [Try it with a short delivery brief](docs/WORKSPACE.md#try-it-with-a-short-brief)
+
+Your chosen model receives your messages and the context included with them. When a bot calls a connected service, that service receives the data used in the action. [Connection permissions and data](docs/CONNECTIONS.md#your-credentials-and-data)
+
+## What you can do
+
+| Start with a goal | Work toward a useful result |
+| --- | --- |
+| **Build a small team** | **Separate roles in one conversation.** Give a developer, researcher, reviewer or QA engineer its own role and model. Chat directly or bring bots into a group. [Add or import a bot](docs/CAPABILITIES.md#share-or-import-a-bot) |
+| **Let fai coordinate** | **Review the plan before work starts.** Review proposed specialists and follow their assignments. Pin a live task board on the Dashboard to answer questions or accept finished work. [When a bot needs your input](docs/WORKSPACE.md#when-a-bot-needs-your-input) |
+| **Open the output** | **See the page before you save it.** Build a self-contained webpage, interactive app or visual report. Interact with it inside faibots, inspect the code and save the HTML. [Preview a page](docs/CAPABILITIES.md#preview-a-page-or-visual-report) |
+| **Keep project context** | **Keep sources and reviewed pages together.** Organize selected sources in a Library and save reviewed results as Pages in the project's Space. [Library and reports](docs/WORKSPACE.md#import-data-and-publish-a-report) |
+| **Choose access** | **Approve the sensitive step.** Connect MCP tools, set permissions and review actions that require approval. [Permission modes](docs/WORKSPACE.md#choose-a-permission-mode) |
+| **Bring your work apps** | **Use an account you already have.** Connect supported apps directly through MCP, use Composio where offered, or add your team’s own server. [Connection guide](docs/CONNECTIONS.md) |
+| **Automate a handoff** | **Repeat a reviewed sequence.** Arrange bot tasks, decisions and app actions on the workflow canvas. Use a manual start or receive an event from another local app. [How to connect steps](docs/WORKSPACE.md#reuse-a-workflow) |
+| **Share a useful answer** | **Copy only the text you reviewed.** Ask for a summary, select completed messages, edit the text and copy or save Markdown. Nothing is published automatically. [Summary and share](#keep-the-conversation-manageable) |
+| **Reuse what works** | **Run a saved task again.** Add reviewed marketplace bots, keep instructions as skills and run repeat tasks as routines. Scheduled routines need the app to stay open. [Routines](docs/CAPABILITIES.md#retry-a-routine-task) |
+| **Review a delivery or team report** | **Check the figures, then publish.** Chart a local CSV, check the figures and publish a fixed report to your Library. [Try the weekly delivery example](docs/client-kit/README.md) |
+| **Understand model usage** | **See what this workspace used.** Open **Analytics** to see turns, token counts, errors and any USD costs your providers reported for this workspace. [Read usage](docs/WORKSPACE.md#read-workspace-usage-in-analytics) |
+
+The [capability guide](docs/CAPABILITIES.md) also covers sharing and importing bots, skill reviews, activity, meeting notes, local plugin bundles and screen capture. Availability depends on your model, enabled tools and permissions.
+
+## More ways to work with fai
+
+- **Write in English and Arabic together.** Right-click an underlined word for suggestions or choose **Learn Spelling**. Both dictionaries work locally. Remove saved words in **Settings → General → Personal dictionary**.
+- **Ask someone outside the chat.** Type `@`, choose a specialist and review its brief and files. Use `$` to choose an assigned skill or `/` to find an action or saved workflow. [Try a reviewed assignment](#ask-a-specialist)
+- **Make a file without an account.** Type `/file` for [Word, Excel, PowerPoint or PDF](docs/OFFICE-EXPORT.md). Export [charts and diagrams](docs/VISUAL-EXPORT.md) as PNG or SVG, or include them in a document or presentation. [PowerPoint example](#examples)
+- **Talk to fai.** Enable [push-to-talk](docs/VOICE.md) in a direct chat and hold **Ctrl+Space**. Local Whisper runs on your computer after a one-time model download. Optional OpenAI transcription uses your own API key and may incur charges.
+- **Check and resume work.** See missing values and stale data before publishing a report. Reopen the exact workflow run from **Threads → Task activity**. A failed database upgrade or interrupted restore now has a [recovery path](docs/PACKAGING.md#database-ownership-during-upgrades).
+
+New specialists start without connector access. Review grants in the bot's profile. Your local display name stays off model requests by default. Keep private names, file paths and sensitive data out of anything you choose to send.
 
 ## What's new in 1.3.4
 
@@ -31,28 +74,13 @@ The demo shows a fictional launch in 1.3.0. Build a workflow on the canvas, add 
 - **Manage a plugin's connections.** Open an installed bundle and select the connection you want to review. Return to the same bundle when you're done.
 - **Upgrade older workspaces with fewer disk writes.** faibots applies pending database changes in one transaction on a separate copy and checks it before replacing the original.
 
-## More ways to work with fai
+## Quick start
 
-- **Write in English and Arabic together.** Right-click an underlined word for suggestions or choose **Learn Spelling**. Both dictionaries work locally. Remove saved words in **Settings → General → Personal dictionary**.
-- **Ask someone outside the chat.** Type `@`, choose a specialist and review its brief and files. Use `$` to choose an assigned skill or `/` to find an action or saved workflow. [Try a reviewed assignment](#ask-a-specialist)
-- **Make a file without an account.** Type `/file` for [Word, Excel, PowerPoint or PDF](docs/OFFICE-EXPORT.md). Export [charts and diagrams](docs/VISUAL-EXPORT.md) as PNG or SVG, or include them in a document or presentation.
-- **Talk to fai.** Enable [push-to-talk](docs/VOICE.md) in a direct chat and hold **Ctrl+Space**. Local Whisper runs on your computer after a one-time model download. Optional OpenAI transcription uses your own API key and may incur charges.
-- **Check and resume work.** See missing values and stale data before publishing a report. Reopen the exact workflow run from **Threads → Task activity**. A failed database upgrade or interrupted restore now has a [recovery path](docs/PACKAGING.md#database-ownership-during-upgrades).
+1. **Download and install.** Open the [latest release](https://github.com/fai-qa/faibots/releases/latest), quit faibots from the tray, and run the Setup executable. You can upgrade the installed app in place and keep your existing workspace. For a portable copy, extract the entire ZIP and run `Open faibots.cmd`. [Checksums and the unsigned installer note](#download)
+2. **Connect a model in Settings.** Open **Settings → Models & providers**, choose **Add provider**, connect a provider you already use, and press **Test**. Choose its model on **Profile** for fai. [Model setup](#start-with-fai)
+3. **Give fai a task.** Ask fai for a result in chat. When a new bot is needed, review its role and model before it starts. [Example task](#start-with-fai)
 
-New specialists start without connector access. Review grants in the bot's profile. Your local display name stays off model requests by default. Keep private names, file paths and sensitive data out of anything you choose to send.
-
-Your chosen model receives your messages and the context included with them. When a bot calls a connected service, that service receives the data used in the action. [Connection permissions and data](docs/CONNECTIONS.md#your-credentials-and-data)
-
-<p align="center">
-  <img alt="faibots: Your AI team. One conversation. With fai, the floating open-frame companion." src="docs/media/faibots-fai-hero.svg" width="100%">
-</p>
-
-<p align="center">
-  <a href="https://github.com/fai-qa/faibots/actions/workflows/windows-checks.yml"><img alt="Windows checks" src="https://github.com/fai-qa/faibots/actions/workflows/windows-checks.yml/badge.svg"></a>
-  <a href="LICENSE"><img alt="license" src="https://img.shields.io/github/license/fai-qa/faibots?color=2868F0&labelColor=222222"></a>
-  <a href="https://github.com/fai-qa/faibots/releases/latest"><img alt="latest stable release" src="https://img.shields.io/github/v/release/fai-qa/faibots?color=2868F0&labelColor=222222"></a>
-  <img alt="platform: Windows" src="https://img.shields.io/badge/platform-Windows-2868F0?labelColor=222222">
-</p>
+You do not need Git or Node.js to use the packaged app. [Setup guide](https://fai-qa.github.io/faibots/#docs) · [Website](https://fai-qa.github.io/faibots/)
 
 ## Download
 
@@ -73,23 +101,15 @@ In the desktop app, open **Settings → About → Check for updates** to compare
 
 For chat, connect Codex with an eligible ChatGPT account, use a supported API provider or connect a compatible local model. Hosted providers apply their own prices and limits.
 
-## What you can do
+## Examples
 
-| Start with a goal | Work toward a useful result |
-| --- | --- |
-| **Build a small team** | Give a developer, researcher, reviewer or QA engineer its own role and model. Chat directly or bring bots into a group. |
-| **Let fai coordinate** | Review proposed specialists and follow their assignments. Pin a live task board on the Dashboard to answer questions or accept finished work. |
-| **Open the output** | Build a self-contained webpage, interactive app or visual report. Interact with it inside faibots, inspect the code and save the HTML. |
-| **Keep project context** | Organize selected sources in a Library and save reviewed results as Pages in the project's Space. |
-| **Choose access** | Connect MCP tools, set permissions and review actions that require approval. |
-| **Bring your work apps** | Connect supported apps directly through MCP, use Composio where offered, or add your team’s own server. |
-| **Automate a handoff** | Arrange bot tasks, decisions and app actions on the workflow canvas. Use a manual start or receive an event from another local app. [How to connect steps](docs/WORKSPACE.md#reuse-a-workflow) |
-| **Share a useful answer** | Ask for a summary, select completed messages, edit the text and copy or save Markdown. Nothing is published automatically. |
-| **Reuse what works** | Add reviewed marketplace bots, keep instructions as skills and run repeat tasks as routines. Scheduled routines need the app to stay open. |
-| **Review a delivery or team report** | Chart a local CSV, check the figures and publish a fixed report to your Library. [Try the weekly delivery example](docs/client-kit/README.md). |
-| **Understand model usage** | Open **Analytics** to see turns, token counts, errors and any USD costs your providers reported for this workspace. |
+### Create a PowerPoint deck with /file
 
-The [capability guide](docs/CAPABILITIES.md) also covers sharing and importing bots, skill reviews, activity, meeting notes, local plugin bundles and screen capture. Availability depends on your model, enabled tools and permissions.
+1. In a chat, type `/file` and choose **Create a file → New PowerPoint presentation**. You can also press **Ctrl+K** and search for PowerPoint.
+2. Choose **Use example** and edit the outline. Start each section with `## ` followed by a heading.
+3. Choose **Review contents**, check the text, then choose **PowerPoint** under **Save as**. Save before closing the editor. The file draft is temporary.
+
+Use `/export` to select existing chat messages instead. Review private information before saving or sharing any output. [Word, Excel, PowerPoint and PDF](docs/OFFICE-EXPORT.md)
 
 ## Meet fai
 
@@ -98,16 +118,6 @@ fai is your main bot and the floating companion you see across faibots. Its open
 The fai character identifies the Windows app, installer, shortcuts and tray icon. Larger avatars use 3D when available. Smaller icons use a vector rendering, and motion respects your system’s reduced-motion setting. You can choose your own image in fai’s avatar editor.
 
 For developers, see the [character component and integration notes](src/renderer/src/components/avatar/fai/README.md). The renderer and motion source are included in this repository. The character and other brand assets retain the terms in [Notice](NOTICE.md).
-
-## Quick start
-
-1. In a chat, type `/file` and choose **Create a file → New PowerPoint presentation**. You can also press **Ctrl+K** and search for PowerPoint.
-2. Choose **Use example** and edit the outline. Start each section with `## ` followed by a heading.
-3. Choose **Review contents**, check the text, then choose **PowerPoint** under **Save as**. Save before closing the editor. The file draft is temporary.
-
-Use `/export` to select existing chat messages instead. Review private information before saving or sharing any output.
-
-You do not need Git or Node.js to use the packaged app. [Setup guide](https://fai-qa.github.io/faibots/#docs) · [Website](https://fai-qa.github.io/faibots/)
 
 ## Ask a specialist
 
@@ -198,7 +208,7 @@ If Electron exits immediately on Windows, run `npm run prestart` to download the
 
 ## Licensing
 
-The fai.qa-owned code and documentation are available under the [MIT License](LICENSE). The brand assets and the integrated affectUI Pro components (Agent Trail, Approval Card and Agent Graph) keep their separate terms and are not covered by the MIT license. See [Notice](NOTICE.md) and [third-party notices](THIRD_PARTY_LICENSES/README.md).
+The fai.qa-owned code and documentation are available under the [Apache License, Version 2.0](LICENSE). The brand assets and the integrated affectUI Pro components (Agent Trail, Approval Card and Agent Graph) keep their separate terms and are not covered by the Apache License. See [Notice](NOTICE.md) and [third-party notices](THIRD_PARTY_LICENSES/README.md).
 
 On Windows, open the `licenses` folder beside `faibots.exe` to read the notices. The portable ZIP also includes them beside its launcher.
 
