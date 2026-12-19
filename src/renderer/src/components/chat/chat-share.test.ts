@@ -234,6 +234,43 @@ describe('reviewable chat shares', () => {
     }
   })
 
+  it('masks lowercase, title-case and Arabic multi-word credentials up to a clear boundary', () => {
+    const cases: [string, string][] = [
+      ['password = my secret phrase', 'password = [credential removed]'],
+      ['password = Secret Passphrase', 'password = [credential removed]'],
+      ['access_token: abc def', 'access_token: [credential removed]'],
+      ['api_key = foo bar baz', 'api_key = [credential removed]'],
+      ['كلمة المرور = سر قوي جدا', 'كلمة المرور = [credential removed]'],
+      ['الرمز السري = كود سري', 'الرمز السري = [credential removed]'],
+      ['كلمة المرور =\nسر قوي جدا', 'كلمة المرور =\n[credential removed]'],
+      ['كلمة المرور = SECRET1، ثم راجع', 'كلمة المرور = [credential removed]، ثم راجع'],
+      ['كلمة المرور = سر قوي؛ ثم راجع', 'كلمة المرور = [credential removed]؛ ثم راجع'],
+      ['password: my secret phrase\naccess_token: abc def', 'password: [credential removed]\naccess_token: [credential removed]'],
+      ['password=my secret phrase\napi_key=foo bar baz', 'password=[credential removed]\napi_key=[credential removed]'],
+      ['```\npassword = my secret phrase\nكلمة المرور = سر قوي جدا\n```', '```\npassword = [credential removed]\nكلمة المرور = [credential removed]\n```'],
+      ['password = my secret phrase. Review the plan.', 'password = [credential removed]. Review the plan.'],
+      ['Use (password = my secret phrase) today.', 'Use (password = [credential removed]) today.'],
+      ['password = SECRET1 then review the output', 'password = [credential removed] then review the output'],
+      ['كلمة المرور = سر قوي جدا ثم راجع', 'كلمة المرور = [credential removed] ثم راجع'],
+      ['Please choose a password before Friday.', 'Please choose a password before Friday.'],
+      ['The access token policy is documented.', 'The access token policy is documented.'],
+      ['كلمة المرور مطلوبة قبل الاجتماع.', 'كلمة المرور مطلوبة قبل الاجتماع.'],
+      ['راجع الرمز السري بعد تسجيل الدخول.', 'راجع الرمز السري بعد تسجيل الدخول.']
+    ]
+    for (const [text, expected] of cases) {
+      const masked = maskShareCredentials(text)
+      expect(masked, text).toBe(expected)
+      expect(maskShareCredentials(masked), text).toBe(masked)
+    }
+    for (const text of ['password = my secret phrase', 'كلمة المرور = سر قوي جدا', 'api_key = foo bar baz']) {
+      const messages = [{ id: 'selected', seq: 1, speaker: 'fai', text }]
+      for (const draft of [shareMarkdown('Review', messages), summaryPrompt(messages)]) {
+        expect(draft).toContain('[credential removed]')
+        expect(draft).not.toMatch(/secret phrase|سر قوي|foo bar|bar baz/)
+      }
+    }
+  })
+
   it('keeps short credential rows private and preserves the next column and following section', () => {
     const input = ['Password|Count', '---|---', 'FIRST_ONLY', 'password|15', '- | -', 'SECOND_ONLY|23', '# Notes', 'Review pending']
     expect(maskShareCredentials(input.join('\n'))).toBe([

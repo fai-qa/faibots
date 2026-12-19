@@ -58,33 +58,41 @@ const isCredentialLabel = (text: string) => credentialLabel.test(normalizeLabel(
 const key = String.raw`(?<![\p{L}\p{N}_])_*${credentialName.source}[*_~\x60"']*\s*[=:](?:[*_~\x60]+(?=\s|$))?\s*`
 const quoted = String.raw`"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\x60(?:\\.|[^\x60\\\n])*\x60`
 const quotedValue = new RegExp('^(?:' + quoted + ')', 'u')
-const secretToken = /^[^\s,;]+/u
+const secretToken = /^[^\s,;،؛)\]}]+/u
 const keyAtStart = new RegExp('^' + key, 'iu')
 const unfinished = new RegExp(key + '$', 'iu')
+// A later word starts the surrounding sentence rather than the credential itself.
+const continuationWord = /^(?:then|before|after|because|however|therefore|ثم|بعد|قبل|لكن|لأن)$/iu
 
-// Extra words stay in the value only while they still look like a secret.
-// An ordinary word, punctuation, a table pipe, or another assignment is surrounding text.
-function isOrdinaryWord(token: string): boolean {
-  const core = token.replace(/[.!?,:;)>\]]+$/u, '')
-  if (!/^[\p{L}'\u2019]+$/u.test(core)) return false
-  return !/^\p{Lu}+$/u.test(core)
-}
-
+// Unquoted assignment values run until a clear boundary. Lowercase, title-case
+// and Arabic words stay in the value; ordinary prose without "=" or ":" is untouched.
 function readCredentialValue(text: string): string {
   if (text.startsWith('[credential removed]')) return '[credential removed]'
   const quotedMatch = quotedValue.exec(text)
   if (quotedMatch) return quotedMatch[0]
-  const first = secretToken.exec(text)
-  if (!first) return ''
-  let end = first[0].length
+  let end = 0
+  let words = 0
   while (end < text.length) {
-    const gap = /^[ \t]+/u.exec(text.slice(end))
-    if (!gap) break
-    const from = end + gap[0].length
-    if (text[from] === '|' || keyAtStart.test(text.slice(from))) break
-    const next = secretToken.exec(text.slice(from))
-    if (!next || /^[\p{P}\p{S}]+$/u.test(next[0]) || isOrdinaryWord(next[0])) break
-    end = from + next[0].length
+    let from = end
+    if (words > 0) {
+      const gap = /^[ \t]+/u.exec(text.slice(end))
+      if (!gap) break
+      from = end + gap[0].length
+    }
+    const next = text[from]
+    if (!next || next === '\n' || next === '\r' || next === '|' || /[,،;؛)\]}]/u.test(next)) break
+    if (words > 0 && keyAtStart.test(text.slice(from))) break
+    const token = secretToken.exec(text.slice(from))
+    if (!token) break
+    const core = token[0].replace(/[.!?؟]+$/u, '')
+    if (words > 0 && continuationWord.test(core)) break
+    end = from + token[0].length
+    words++
+    const sentence = /[.!?؟]+$/u.exec(text.slice(0, end))
+    if (sentence && (end === text.length || /[\s,،;؛)\]}|]/u.test(text[end] ?? ''))) {
+      end -= sentence[0].length
+      break
+    }
   }
   return text.slice(0, end)
 }
