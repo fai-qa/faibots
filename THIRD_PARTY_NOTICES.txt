@@ -330,7 +330,7 @@ faibots 1.3.0 product notices
 
 # faibots licensing and brand
 
-Copyright (c) 2026 fai.qa. The code and documentation owned by fai.qa are available under the [Apache License, Version 2.0](LICENSE).
+Copyright (c) 2026 fai.qa. The code and documentation owned by fai.qa are available under the [Apache License, Version 2.0](https://github.com/fai-qa/faibots/blob/main/LICENSE).
 
 The integrated affectUI Agent Trail (Clean), Approval Card (Clean) and Agent Graph (Clean) components remain under the [affectUI Pro license](https://www.affectui.com/license). Each source file carries its required notice. Tool Call Card (Clean) and Thinking Loader (Clean) are under the MIT license in [THIRD_PARTY_LICENSES/affectui-MIT.txt](THIRD_PARTY_LICENSES/affectui-MIT.txt). Other third-party material follows its own terms. [Third-party notices](THIRD_PARTY_LICENSES/README.md)
 
