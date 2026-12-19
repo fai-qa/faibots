@@ -47,6 +47,10 @@ it.each([
   'Field,Value\nPerson,"password =\nprivate|field"',
   'Field,Value\nSystem password =,private',
   'Account,كلمة المرور\nPerson,private',
+  'Account,الرمز السري\nPerson,private',
+  'Account,رمز الدخول\nPerson,private',
+  'Account,توكن\nPerson,private',
+  'Account,مفتاح الواجهة\nPerson,private',
   `Field,Value\nNotes,"${beginKey}"\nData,private\nMore,"${endKey}"`,
   'Field,Value\nPerson,Bearer fake-example-key'
 ])('stops a recognized credential before converting a table (case %#)', source => {

@@ -46,16 +46,86 @@ export async function readShareSnapshot(conversationId: string, read: PageReader
   throw new Error('This chat is too large for one share draft. Copy the messages you need from the conversation instead.')
 }
 
-const credentialName = /(?:api[_ -]?key|access[_ -]?token|refresh[_ -]?token|client[_ -]?secret|password)/
-const credentialLabel = new RegExp('^' + credentialName.source + '\\s*[=:]?$', 'i')
-const isCredentialLabel = (text: string) => credentialLabel.test(text.trim().replace(/[*_~\x60"']/g, ''))
-const key = String.raw`\b_*${credentialName.source}[*_~\x60"']*\s*[=:](?:[*_~\x60]+(?=\s|$))?\s*`
+const englishCredential = /api[_ -]?key|access[_ -]?token|refresh[_ -]?token|client[_ -]?secret|password/
+// Tatweel and harakat do not make a different label. \b never sees Arabic as a word.
+const arabicMark = '[\\u0640\\u064b-\\u065f]*'
+const arabicCredential = ['كلمة المرور', 'كلمة السر', 'مفتاح الواجهة', 'مفتاح API', 'الرمز السري', 'رمز الدخول', 'رمز الوصول', 'توكن']
+  .map((label) => label.replace(/[\u0600-\u06FF]/g, (ch) => ch + arabicMark)).join('|')
+const credentialName = new RegExp('(?:' + englishCredential.source + '|' + arabicCredential + ')')
+const credentialLabel = new RegExp('^' + credentialName.source + '\\s*[=:]?$', 'iu')
+const normalizeLabel = (text: string) => text.trim().normalize('NFKC').replace(/[\u0640\u064b-\u065f]/g, '').replace(/[*_~\x60"']/g, '')
+const isCredentialLabel = (text: string) => credentialLabel.test(normalizeLabel(text))
+const key = String.raw`(?<![\p{L}\p{N}_])_*${credentialName.source}[*_~\x60"']*\s*[=:](?:[*_~\x60]+(?=\s|$))?\s*`
 const quoted = String.raw`"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\x60(?:\\.|[^\x60\\\n])*\x60`
-const value = String.raw`(?:\[credential removed\]|${quoted}|[^\s,;]+)`
-const assignment = new RegExp('(' + key + ')' + value, 'gi')
-const unfinished = new RegExp(key + '$', 'i')
-const continuation = new RegExp('^(\\s*)' + value, 'i')
-const maskAssignments = (text: string) => text.replace(assignment, '$1[credential removed]')
+const quotedValue = new RegExp('^(?:' + quoted + ')', 'u')
+const secretToken = /^[^\s,;،؛)\]}]+/u
+const keyAtStart = new RegExp('^' + key, 'iu')
+const unfinished = new RegExp(key + '$', 'iu')
+// A later word starts the surrounding sentence rather than the credential itself.
+const continuationWord = /^(?:then|before|after|because|however|therefore|ثم|بعد|قبل|لكن|لأن)$/iu
+
+// Unquoted assignment values run until a clear boundary. Lowercase, title-case
+// and Arabic words stay in the value; ordinary prose without "=" or ":" is untouched.
+function readCredentialValue(text: string): string {
+  if (text.startsWith('[credential removed]')) return '[credential removed]'
+  const quotedMatch = quotedValue.exec(text)
+  if (quotedMatch) return quotedMatch[0]
+  let end = 0
+  let words = 0
+  while (end < text.length) {
+    let from = end
+    if (words > 0) {
+      const gap = /^[ \t]+/u.exec(text.slice(end))
+      if (!gap) break
+      from = end + gap[0].length
+    }
+    const next = text[from]
+    if (!next || next === '\n' || next === '\r' || next === '|' || /[,،;؛)\]}]/u.test(next)) break
+    if (words > 0 && keyAtStart.test(text.slice(from))) break
+    const token = secretToken.exec(text.slice(from))
+    if (!token) break
+    const core = token[0].replace(/[.!?؟]+$/u, '')
+    if (words > 0 && continuationWord.test(core)) break
+    end = from + token[0].length
+    words++
+    const sentence = /[.!?؟]+$/u.exec(text.slice(0, end))
+    if (sentence && (end === text.length || /[\s,،;؛)\]}|]/u.test(text[end] ?? ''))) {
+      end -= sentence[0].length
+      break
+    }
+  }
+  return text.slice(0, end)
+}
+
+function maskAssignments(text: string): string {
+  const re = new RegExp(key, 'giu')
+  let out = ''
+  let index = 0
+  while (index < text.length) {
+    re.lastIndex = index
+    const match = re.exec(text)
+    if (!match) break
+    const value = readCredentialValue(text.slice(match.index + match[0].length))
+    if (!value) {
+      const next = match.index + match[0].length
+      out += text.slice(index, next)
+      index = next > index ? next : index + 1
+      continue
+    }
+    out += text.slice(index, match.index) + match[0] + '[credential removed]'
+    index = match.index + match[0].length + value.length
+  }
+  out += text.slice(index)
+  return out
+}
+
+function maskContinuation(part: string): string {
+  const lead = /^\s*/u.exec(part)?.[0] ?? ''
+  const value = readCredentialValue(part.slice(lead.length))
+  if (!value) return part
+  return lead + '[credential removed]' + part.slice(lead.length + value.length)
+}
+
 const divider = /^\|?\s*:?-+:?(?:\s*\|\s*:?-+:?)*\s*\|?$/
 const newBlock = /^ {0,3}(?:#{1,6}(?:\s|$)|>|[\x60~]{3,}|(?:[-*+]|\d+[.)])\s)/
 
@@ -91,7 +161,7 @@ function maskCredentialCells(text: string): string {
     const trimmed = part.trim()
     if (!trimmed) return part
     if (wrapped) {
-      part = cell ? part.replace(trimmed, '[credential removed]') : part.replace(continuation, '$1[credential removed]')
+      part = cell ? part.replace(trimmed, '[credential removed]') : maskContinuation(part)
     }
     const tail = unfinished.exec(part)
     wrapped = !!tail
@@ -178,7 +248,7 @@ export function sensitiveTableCell(text: string): boolean {
   const label = text.trim().normalize('NFKC').replace(/[\u0640\u064b-\u065f]/g, '')
   return isCredentialLabel(label) || unfinished.test(label) ||
     /-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----/i.test(label) ||
-    /(?:^|\s)(?:كلمة (?:المرور|السر)|مفتاح (?:API|الواجهة)|رمز الوصول)(?:\s*[:=]|$)/i.test(label) ||
+    /(?:^|\s)(?:كلمة (?:المرور|السر)|مفتاح (?:API|الواجهة)|الرمز السري|رمز الدخول|رمز الوصول|توكن)(?:\s*[:=]|$)/iu.test(label) ||
     maskShareCredentials(text) !== text
 }
 
